@@ -49,7 +49,7 @@ jobs:
             echo "source=Permanent Release Keystore (app/mexc_release.jks)" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Build Signed Release APK (v25.0.${{ github.run_number }})
+      - name: Build Signed Release APK (v25.1.${{ github.run_number }})
         env:
           KEYSTORE_FILE: ${{ steps.keystore.outputs.ks_path }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -57,26 +57,27 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           gradle assembleRelease --no-daemon --stacktrace
-          APK_OUT="mexc-ai-trader-v25.0.${{ github.run_number }}.apk"
+          APK_OUT="mexc-ai-trader-v25.1.${{ github.run_number }}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$APK_OUT"
           ls -lh "$APK_OUT"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: mexc-ai-trader-apk-v25.0.${{ github.run_number }}
-          path: mexc-ai-trader-v25.0.${{ github.run_number }}.apk
+          name: mexc-ai-trader-apk-v25.1.${{ github.run_number }}
+          path: mexc-ai-trader-v25.1.${{ github.run_number }}.apk
           retention-days: 30
 
       - name: Publish GitHub Release (Phone OTA Auto-Update)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v25.0.${{ github.run_number }}
-          name: MEXC AI Trader v25.0.${{ github.run_number }} ULTRA
+          tag_name: v25.1.${{ github.run_number }}
+          name: MEXC AI Trader v25.1.${{ github.run_number }} ULTRA
           body: |
-            MEXC AI Trader v25.0.${{ github.run_number }} ULTRA (Signed Release)
-            - AI Ризик-Менеджмент: ручний депозит (USDT), авто-розрахунок плеча (Liquidation-Safe), розміру позиції, маржі, кількості монет та грейду угоди (A+/A/B/C)
-            - 4-Core Self-Learning AI (32 ознаки) + BTC Correlation Shock Guard (r≥0.50) + Mid-Cap Universe (без 36 мажорів і TradFi)
-            - android:largeHeap=true + In-RAM MTF Cache + 25k Experience Replay Buffer + паралельний скан
+            MEXC AI Trader v25.1.${{ github.run_number }} ULTRA (Signed Release)
+            - Smart Top-K Ліміт: денний ліміт рахує лише заповнені (Maker Fill) та підтверджені вручну угоди
+            - A+ SNIPER Bypass: елітні сигнали A+ SNIPER (P ≥ 70%) у сесії NY_PM проходять поверх ліміту (до +3/день)
+            - Кнопки «🧹 Очистити журнал» (зберігає Telegram, депозит і ваги ШІ) та «🛡 Скинути DD Shield» у вкладці ШІ+Журнал
+            - Точніший DD Shield (ігнорує дрібні scratch-закриття) + відкалібрований грейд A+ SNIPER
             - Підпис: ${{ steps.keystore.outputs.source }}
-          files: mexc-ai-trader-v25.0.${{ github.run_number }}.apk
+          files: mexc-ai-trader-v25.1.${{ github.run_number }}.apk
