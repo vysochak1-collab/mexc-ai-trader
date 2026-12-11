@@ -94,6 +94,19 @@
     font-size: 12px; padding: 4px 8px; background: var(--card2); border-radius: 8px; margin-top: 4px;
   }
 
+  .live-price-bar {
+    display: flex; justify-content: space-between; align-items: center;
+    background: #0D1524; border: 1px solid var(--border); border-radius: 10px;
+    padding: 8px 10px; margin-bottom: 8px;
+  }
+  .live-price-val {
+    font-family: ui-monospace, monospace; font-size: 20px; font-weight: 900;
+    letter-spacing: 0.2px; color: var(--green);
+  }
+  .live-dot {
+    display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+    background: var(--green); margin-right: 4px; vertical-align: middle;
+  }
   /* Chart */
   .chart-wrap {
     position: relative; width: 100%; height: 320px; background: #070B12;
@@ -196,6 +209,17 @@
       <button class="btn-blue" style="padding:9px 10px" onclick="requestChartLoad()">🔄</button>
     </div>
 
+    <div class="live-price-bar">
+      <div>
+        <div class="muted"><span class="live-dot"></span>Актуальна ціна (<span id="liveSymLbl">BTCUSDT</span>)</div>
+        <div class="live-price-val" id="livePriceBig">--</div>
+      </div>
+      <div style="text-align:right">
+        <div class="badge" id="liveChangeBadge">24h: --</div>
+        <div class="muted" id="liveTickTime" style="margin-top:4px">Оновлення...</div>
+      </div>
+    </div>
+
     <div class="chart-wrap">
       <canvas id="priceChart"></canvas>
       <div class="chart-overlay-badge">
@@ -287,7 +311,7 @@
     <div class="muted" id="otaStatusTxt" style="margin-top:4px">Поточна версія: v23</div>
     <div class="row" style="margin-top:8px">
       <button class="btn-blue" style="flex:1" onclick="checkOta()">🔄 Перевірити оновлення</button>
-      <button class="btn-green" id="otaInstallBtn" style="display:none;flex:1" onclick="installOta()">⬇ Встановити APK</button>
+      <button class="btn-green" id="otaInstallBtn" style="display:none;flex:1" onclick="installOta()">⬇ Завантажити APK</button>
     </div>
     <button class="btn-full" style="margin-top:8px" onclick="callBridge('openBatterySettings')">🔋 Вимкнути обмеження батареї (Фоновий режим)</button>
   </div>
@@ -543,6 +567,69 @@ function requestChartLoad() {
   callBridge("loadChartData", sym, tf);
 }
 
+let liveTickTimer = null;
+
+function updateLivePriceHud(price, change24hPct, tsMs) {
+  if (!price || price <= 0) return;
+  const sym = (chartData && chartData.symbol) || document.getElementById("chartSymbol").value || "BTCUSDT";
+  document.getElementById("liveSymLbl").textContent = sym;
+  const bigEl = document.getElementById("livePriceBig");
+  const lastCandle = chartData && chartData.candles && chartData.candles.length
+    ? chartData.candles[chartData.candles.length - 1]
+    : null;
+  const isUp = lastCandle ? price >= lastCandle.o : (Number(change24hPct || 0) >= 0);
+  bigEl.textContent = fmtP(price);
+  bigEl.style.color = isUp ? "var(--green)" : "var(--red)";
+
+  const chg = Number(change24hPct || 0);
+  const chgEl = document.getElementById("liveChangeBadge");
+  chgEl.textContent = `24h: ${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%`;
+  chgEl.className = "badge " + (chg >= 0 ? "LONG" : "SHORT");
+
+  const t = tsMs ? new Date(tsMs) : new Date();
+  document.getElementById("liveTickTime").textContent =
+    "LIVE " + t.toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+  if (chartData) {
+    document.getElementById("chartLiveInfo").textContent =
+      `${chartData.symbol} (${chartData.interval}) • ${fmtP(price)}`;
+  }
+}
+
+function startChartLivePolling() {
+  if (liveTickTimer) clearInterval(liveTickTimer);
+  liveTickTimer = setInterval(() => {
+    const chartTab = document.getElementById("tab-chart");
+    if (!chartTab || !chartTab.classList.contains("active")) return;
+    const sym = document.getElementById("chartSymbol").value || (chartData && chartData.symbol) || "BTCUSDT";
+    callBridge("fetchLivePrice", sym);
+  }, 3000);
+}
+
+window.onLivePriceTick = function(jsonStr) {
+  try {
+    const tick = JSON.parse(jsonStr);
+    if (!tick || !tick.ok || !tick.livePrice) return;
+    const activeSym = document.getElementById("chartSymbol").value || "";
+    if (chartData && tick.symbol === chartData.symbol) {
+      chartData.livePrice = tick.livePrice;
+      if (typeof tick.change24hPct === "number") chartData.change24hPct = tick.change24hPct;
+      if (chartData.candles && chartData.candles.length > 0) {
+        const last = chartData.candles[chartData.candles.length - 1];
+        last.c = tick.livePrice;
+        if (tick.livePrice > last.h) last.h = tick.livePrice;
+        if (tick.livePrice < last.l) last.l = tick.livePrice;
+      }
+      updateLivePriceHud(tick.livePrice, chartData.change24hPct, tick.ts);
+      drawChart();
+    } else if (tick.symbol === activeSym) {
+      updateLivePriceHud(tick.livePrice, tick.change24hPct, tick.ts);
+    }
+  } catch (e) {
+    console.error(e);
+  }
+};
+
 window.onChartData = function(jsonStr) {
   try {
     chartData = JSON.parse(jsonStr);
@@ -551,8 +638,16 @@ window.onChartData = function(jsonStr) {
       return;
     }
     chartOffset = 0;
+    const lastC = chartData.candles && chartData.candles.length ? chartData.candles[chartData.candles.length - 1] : null;
+    if (!chartData.livePrice && lastC) chartData.livePrice = lastC.c;
+    if (lastC && chartData.livePrice > 0) {
+      lastC.c = chartData.livePrice;
+      if (chartData.livePrice > lastC.h) lastC.h = chartData.livePrice;
+      if (chartData.livePrice < lastC.l) lastC.l = chartData.livePrice;
+    }
+
     const sig = chartData.activeTrade || chartData.evaluatedSignal;
-    document.getElementById("chartLiveInfo").textContent = `${chartData.symbol} (${chartData.interval}) • ${fmtP(chartData.livePrice)}`;
+    updateLivePriceHud(chartData.livePrice, chartData.change24hPct || 0, Date.now());
     document.getElementById("chartSessBadge").textContent = `Сесія: ${chartData.currentSession}`;
 
     if (sig) {
@@ -579,6 +674,7 @@ window.onChartData = function(jsonStr) {
       banner.className = "entry-banner";
     }
     drawChart();
+    startChartLivePolling();
   } catch (e) {
     console.error(e);
   }
@@ -589,7 +685,6 @@ function confirmChartEntry() {
   const sig = Object.assign({}, chartData.evaluatedSignal, {
     actualEntryPrice: chartData.livePrice || chartData.evaluatedSignal.entryPrice
   });
-  // Immediately show Strategy & Session banner on the chart
   const banner = document.getElementById("chartEntryBanner");
   banner.className = "entry-banner show";
   banner.style.borderColor = sig.direction === "LONG" ? "var(--green)" : "var(--red)";
@@ -639,7 +734,6 @@ function openMexcOverlay(sigId) {
 function openMexcOverlayFromChart() {
   const sig = chartData && (chartData.activeTrade || chartData.evaluatedSignal);
   if (sig && !chartData.activeTrade) {
-    // Save evaluated signal as tracking so overlay has exact coin data
     callBridge("confirmTradeEntry", JSON.stringify(Object.assign({}, sig, { actualEntryPrice: chartData.livePrice || sig.entryPrice })));
   }
   callBridge("openMexcWithOverlay", sig ? sig.id : "");
@@ -650,6 +744,7 @@ function drawChart() {
   if (!canvas || !chartData || !chartData.candles || chartData.candles.length < 5) return;
   const dpr = window.devicePixelRatio || 1;
   const rect = canvas.getBoundingClientRect();
+  if (rect.width < 50 || rect.height < 50) return;
   canvas.width = Math.max(300, rect.width * dpr);
   canvas.height = Math.max(240, rect.height * dpr);
   const ctx = canvas.getContext("2d");
@@ -660,6 +755,7 @@ function drawChart() {
   ctx.fillRect(0, 0, W, H);
 
   const all = chartData.candles;
+  const livePrice = Number(chartData.livePrice || all[all.length - 1].c || 0);
   const endIdx = Math.max(20, all.length - chartOffset);
   const startIdx = Math.max(0, endIdx - chartVisible);
   const slice = all.slice(startIdx, endIdx);
@@ -676,6 +772,10 @@ function drawChart() {
 
   let lo = Infinity, hi = -Infinity;
   slice.forEach(c => { if (c.l < lo) lo = c.l; if (c.h > hi) hi = c.h; });
+  if (livePrice > 0) {
+    lo = Math.min(lo, livePrice);
+    hi = Math.max(hi, livePrice);
+  }
   const sig = chartData.activeTrade || chartData.evaluatedSignal;
   if (sig) {
     lo = Math.min(lo, sig.slPrice, sig.tpPrice, sig.makerEntryPrice);
@@ -684,12 +784,14 @@ function drawChart() {
   const pad = (hi - lo) * 0.08 || hi * 0.01;
   lo -= pad; hi += pad;
 
-  const padTop = 36, padBot = 20, padRight = 58;
+  const padTop = 34, padBot = 20, padRight = 76;
   const plotW = W - padRight, plotH = H - padTop - padBot;
   const yOf = p => padTop + ((hi - p) / (hi - lo)) * plotH;
 
-  // Grid
+  // Right price axis separator & horizontal grid
   ctx.strokeStyle = "#162033"; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(plotW, 0); ctx.lineTo(plotW, H); ctx.stroke();
+
   ctx.fillStyle = "#64748B"; ctx.font = "10px monospace";
   for (let g = 0; g <= 4; g++) {
     const y = padTop + (plotH * g) / 4;
@@ -729,24 +831,52 @@ function drawChart() {
   // Strategy Maker Entry / TP / SL lines
   function drawLevel(price, color, label) {
     if (!price) return;
-    const y = yOf(price);
+    const y = Math.max(padTop, Math.min(H - padBot, yOf(price)));
     ctx.save();
-    ctx.strokeStyle = color; ctx.lineWidth = 1.2; ctx.setLineDash([5, 4]);
+    ctx.strokeStyle = color; ctx.lineWidth = 1.1; ctx.setLineDash([5, 4]);
     ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(plotW, y); ctx.stroke();
     ctx.restore();
     ctx.fillStyle = color;
-    ctx.fillRect(plotW, y - 8, padRight, 16);
+    ctx.fillRect(plotW + 1, y - 8, padRight - 2, 15);
     ctx.fillStyle = "#04101C"; ctx.font = "bold 9px monospace";
-    ctx.fillText(label, plotW + 3, y + 3);
+    ctx.fillText(label + " " + fmtP(price).slice(0, 7), plotW + 3, y + 3);
   }
 
   if (sig) {
     drawLevel(sig.tpPrice, "#00E676", "TP");
-    drawLevel(sig.makerEntryPrice, "#38BDF8", "MKR");
+    drawLevel(sig.makerEntryPrice, "#38BDF8", "MK");
     drawLevel(sig.slPrice, "#FF5252", "SL");
     if (chartData.activeTrade && chartData.activeTrade.userEntryPrice) {
       drawLevel(chartData.activeTrade.userEntryPrice, "#FBBF24", "IN");
     }
+  }
+
+  // HIGH-VISIBILITY LIVE CURRENT PRICE LINE & RIGHT-AXIS PILL (drawn ON TOP of everything)
+  if (livePrice > 0) {
+    const lastCandle = all[all.length - 1];
+    const liveBull = lastCandle ? livePrice >= lastCandle.o : true;
+    const liveCol = liveBull ? "#00E676" : "#FF5252";
+    const ly = Math.max(padTop, Math.min(H - padBot, yOf(livePrice)));
+
+    ctx.save();
+    ctx.strokeStyle = liveCol;
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(0, ly);
+    ctx.lineTo(plotW, ly);
+    ctx.stroke();
+    ctx.restore();
+
+    // Glowing Price Pill on Y-axis
+    ctx.fillStyle = liveCol;
+    ctx.fillRect(plotW, ly - 10, padRight, 20);
+    ctx.strokeStyle = "#FFFFFF";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(plotW + 0.5, ly - 9.5, padRight - 1, 19);
+    ctx.fillStyle = liveBull ? "#041E11" : "#FFFFFF";
+    ctx.font = "bold 10px monospace";
+    ctx.fillText(fmtP(livePrice), plotW + 3, ly + 4);
   }
 }
 

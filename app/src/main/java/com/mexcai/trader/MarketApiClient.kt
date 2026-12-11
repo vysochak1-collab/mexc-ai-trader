@@ -237,6 +237,59 @@ class MarketApiClient {
         return 0.0
     }
 
+
+    /**
+     * Fast single-symbol real-time ticker fetch for live chart price line (MEXC primary, Binance fallback).
+     */
+    fun fetchLiveTicker(symbol: String): TickerSnapshot? {
+        val normSym = symbol.uppercase().replace("_", "")
+        val mexcSym = toMexcSymbol(normSym)
+        val mexcRaw = httpGet("https://contract.mexc.com/api/v1/contract/ticker?symbol=$mexcSym", 5_000)
+        if (!mexcRaw.isNullOrBlank()) {
+            try {
+                val root = JSONObject(mexcRaw)
+                val item = root.optJSONObject("data")
+                if (item != null) {
+                    val lastPrice = item.optDouble("lastPrice", 0.0)
+                    if (lastPrice > 0.0) {
+                        return TickerSnapshot(
+                            symbol = normSym,
+                            mexcSymbol = mexcSym,
+                            lastPrice = lastPrice,
+                            fundingRate = item.optDouble("fundingRate", 0.0),
+                            nextFundingTime = estimateNextFundingUtc(),
+                            openInterest = item.optDouble("holdVol", 0.0),
+                            volume24h = item.optDouble("amount24", item.optDouble("volume24", 0.0)),
+                            change24hPct = item.optDouble("riseFallRate", 0.0) * 100.0
+                        )
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+        val binRaw = httpGet("https://fapi.binance.com/fapi/v1/ticker/price?symbol=$normSym", 5_000)
+        if (!binRaw.isNullOrBlank()) {
+            try {
+                val obj = JSONObject(binRaw)
+                val px = obj.optString("price", "0").toDoubleOrNull() ?: 0.0
+                if (px > 0.0) {
+                    return TickerSnapshot(
+                        symbol = normSym,
+                        mexcSymbol = mexcSym,
+                        lastPrice = px,
+                        fundingRate = 0.0,
+                        nextFundingTime = estimateNextFundingUtc(),
+                        openInterest = 0.0,
+                        volume24h = 0.0,
+                        change24hPct = 0.0
+                    )
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return null
+    }
+
     private fun estimateNextFundingUtc(): Long {
         val now = System.currentTimeMillis()
         val eightHours = 8L * 3600L * 1000L

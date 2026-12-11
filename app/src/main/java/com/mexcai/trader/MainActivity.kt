@@ -76,7 +76,9 @@ class MainActivity : AppCompatActivity() {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.cacheMode = WebSettings.LOAD_NO_CACHE
-            settings.allowFileAccess = true
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             webChromeClient = WebChromeClient()
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
@@ -167,7 +169,11 @@ class MainActivity : AppCompatActivity() {
                     val tickers = if (AppRuntime.latestTickers.isEmpty()) {
                         AppRuntime.api.fetchAllTickers().also { AppRuntime.latestTickers.putAll(it) }
                     } else AppRuntime.latestTickers
-                    val tick = tickers[norm]
+                    val freshTick = AppRuntime.api.fetchLiveTicker(norm)
+                    if (freshTick != null) {
+                        AppRuntime.latestTickers[norm] = freshTick
+                    }
+                    val tick = freshTick ?: tickers[norm]
                     val obImb = AppRuntime.api.fetchOrderBookImbalance(norm)
                     val green = tickers.values.count { it.change24hPct > 0.0 }
                     val breadth = if (tickers.isNotEmpty()) green.toDouble() / tickers.size else 0.5
@@ -194,6 +200,7 @@ class MainActivity : AppCompatActivity() {
                         put("interval", interval)
                         put("candles", cArr)
                         put("livePrice", tick?.lastPrice ?: candles.lastOrNull()?.close ?: 0.0)
+                        put("change24hPct", tick?.change24hPct ?: 0.0)
                         put("fundingBps", (tick?.fundingRate ?: 0.0) * 10000.0)
                         put("openInterest", tick?.openInterest ?: 0.0)
                         put("obImbalance", obImb)
@@ -205,6 +212,30 @@ class MainActivity : AppCompatActivity() {
                 } catch (e: Exception) {
                     val err = JSONObject().put("ok", false).put("error", e.message ?: "API Error")
                     sendJsEvent("onChartData", err.toString())
+                }
+            }.start()
+        }
+
+
+        @JavascriptInterface
+        fun fetchLivePrice(symbol: String) {
+            Thread {
+                try {
+                    val norm = symbol.uppercase().replace("_", "")
+                    val fresh = AppRuntime.api.fetchLiveTicker(norm)
+                    if (fresh != null) {
+                        AppRuntime.latestTickers[norm] = fresh
+                        val payload = JSONObject().apply {
+                            put("ok", true)
+                            put("symbol", norm)
+                            put("livePrice", fresh.lastPrice)
+                            put("change24hPct", fresh.change24hPct)
+                            put("fundingBps", fresh.fundingRate * 10000.0)
+                            put("ts", System.currentTimeMillis())
+                        }
+                        sendJsEvent("onLivePriceTick", payload.toString())
+                    }
+                } catch (_: Exception) {
                 }
             }.start()
         }
@@ -292,37 +323,6 @@ class MainActivity : AppCompatActivity() {
                         Toast.makeText(this@MainActivity, "🚀 Відкрито MEXC App ($sym)", Toast.LENGTH_SHORT).show()
                         launched = true
                         break
-                    }
-                }
-
-                // 2) Dynamic launcher scan for any regional/APK MEXC build (excluding our own app)
-                if (!launched) {
-                    try {
-                        val mainIntent = Intent(Intent.ACTION_MAIN).apply {
-                            addCategory(Intent.CATEGORY_LAUNCHER)
-                        }
-                        val resolved = packageManager.queryIntentActivities(mainIntent, 0)
-                        val mexcMatch = resolved.firstOrNull { info ->
-                            val pkg = info.activityInfo?.packageName ?: ""
-                            if (pkg.isBlank() || pkg == packageName) return@firstOrNull false
-                            val pkgLow = pkg.lowercase(Locale.US)
-                            val lblLow = (info.loadLabel(packageManager)?.toString() ?: "").lowercase(Locale.US)
-                            pkgLow.contains("mexc") || pkgLow.contains("mxc") || lblLow.contains("mexc")
-                        }
-                        if (mexcMatch != null) {
-                            val targetPkg = mexcMatch.activityInfo.packageName
-                            val targetCls = mexcMatch.activityInfo.name
-                            val dynIntent = packageManager.getLaunchIntentForPackage(targetPkg)
-                                ?: Intent(Intent.ACTION_MAIN).apply {
-                                    addCategory(Intent.CATEGORY_LAUNCHER)
-                                    setClassName(targetPkg, targetCls)
-                                }
-                            dynIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-                            startActivity(dynIntent)
-                            Toast.makeText(this@MainActivity, "🚀 Відкрито MEXC App ($sym)", Toast.LENGTH_SHORT).show()
-                            launched = true
-                        }
-                    } catch (_: Exception) {
                     }
                 }
 

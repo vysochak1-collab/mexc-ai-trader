@@ -2,11 +2,9 @@ package com.mexcai.trader
 
 import android.content.Context
 import android.content.Intent
-import androidx.core.content.FileProvider
+import android.net.Uri
 import org.json.JSONObject
 import java.io.BufferedReader
-import java.io.File
-import java.io.FileOutputStream
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
@@ -43,14 +41,14 @@ class GitHubUpdater(private val context: Context) {
             val json = JSONObject(raw)
             val tag = json.optString("tag_name", current).removePrefix("v")
             val notes = json.optString("body", "")
-            var apkUrl = ""
+            var apkUrl = json.optString("html_url", "")
             val assets = json.optJSONArray("assets")
             if (assets != null) {
                 for (i in 0 until assets.length()) {
                     val a = assets.optJSONObject(i) ?: continue
                     val name = a.optString("name", "")
                     if (name.endsWith(".apk", ignoreCase = true)) {
-                        apkUrl = a.optString("browser_download_url", "")
+                        apkUrl = a.optString("browser_download_url", apkUrl)
                         break
                     }
                 }
@@ -64,49 +62,20 @@ class GitHubUpdater(private val context: Context) {
         }
     }
 
+    /**
+     * Play-Protect compliant OTA update: opens the official GitHub Release APK link
+     * in the system browser so Android handles download & install without REQUEST_INSTALL_PACKAGES.
+     */
     fun downloadAndInstall(downloadUrl: String, onProgress: (Int) -> Unit): String {
-        var conn: HttpURLConnection? = null
         return try {
-            val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
-            val apkFile = File(updatesDir, "mexc_ai_update.apk")
-            if (apkFile.exists()) apkFile.delete()
-
-            val url = URL(downloadUrl)
-            conn = (url.openConnection() as HttpURLConnection).apply {
-                instanceFollowRedirects = true
-                connectTimeout = 15_000
-                readTimeout = 30_000
-                setRequestProperty("User-Agent", "MexcAiTrader-OTA")
+            onProgress(100)
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(downloadUrl)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            val total = conn.contentLength.coerceAtLeast(1)
-            var downloaded = 0
-            conn.inputStream.use { input ->
-                FileOutputStream(apkFile).use { output ->
-                    val buf = ByteArray(8192)
-                    var read: Int
-                    while (input.read(buf).also { read = it } != -1) {
-                        output.write(buf, 0, read)
-                        downloaded += read
-                        onProgress(((downloaded * 100L) / total).toInt().coerceIn(0, 100))
-                    }
-                }
-            }
-
-            val apkUri = FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
-                apkFile
-            )
-            val installIntent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(apkUri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            context.startActivity(installIntent)
+            context.startActivity(intent)
             "OK"
         } catch (e: Exception) {
-            "Помилка завантаження APK: ${e.message}"
-        } finally {
-            conn?.disconnect()
+            "Помилка відкриття завантаження: ${e.message}"
         }
     }
 

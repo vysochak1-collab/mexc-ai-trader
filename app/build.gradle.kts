@@ -4,7 +4,7 @@ plugins {
 }
 
 val versionMajor = 23
-val versionMinor = 1
+val versionMinor = 2
 val versionPatch = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
 
 android {
@@ -20,35 +20,39 @@ android {
     }
 
     signingConfigs {
-        create("release") {
-            val ksPath = System.getenv("KEYSTORE_FILE")
-            if (!ksPath.isNullOrBlank() && file(ksPath).exists()) {
-                storeFile = file(ksPath)
+        create("permanent") {
+            val envKs = System.getenv("KEYSTORE_FILE")
+            if (!envKs.isNullOrBlank() && file(envKs).exists()) {
+                storeFile = file(envKs)
                 storePassword = System.getenv("KEYSTORE_PASSWORD") ?: ""
                 keyAlias = System.getenv("KEY_ALIAS") ?: ""
                 keyPassword = System.getenv("KEY_PASSWORD") ?: ""
-                enableV1Signing = true
-                enableV2Signing = true
-                enableV3Signing = true
+            } else {
+                storeFile = file("mexc_release.jks")
+                storePassword = "MexcAiRelease2026!"
+                keyAlias = "mexc_ai_release"
+                keyPassword = "MexcAiRelease2026!"
             }
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
         }
     }
 
     buildTypes {
         release {
+            isDebuggable = false
             isMinifyEnabled = false
             isShrinkResources = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            val ksPath = System.getenv("KEYSTORE_FILE")
-            if (!ksPath.isNullOrBlank() && file(ksPath).exists()) {
-                signingConfig = signingConfigs.getByName("release")
-            }
+            signingConfig = signingConfigs.getByName("permanent")
         }
         debug {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("permanent")
         }
     }
 
