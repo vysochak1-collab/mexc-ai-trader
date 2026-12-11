@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -27,7 +31,7 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Prepare Release Signing Keystore
+      - name: Verify Project & Release Keystore
         id: keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -37,11 +41,15 @@ jobs:
             echo "ks_path=$RUNNER_TEMP/release.jks" >> "$GITHUB_OUTPUT"
             echo "source=GitHub Secret Keystore" >> "$GITHUB_OUTPUT"
           else
+            if [ ! -f "app/mexc_release.jks" ]; then
+              echo "::error::Missing app/mexc_release.jks! Upload app/mexc_release.jks or configure KEYSTORE_BASE64 secret."
+              exit 1
+            fi
             echo "ks_path=" >> "$GITHUB_OUTPUT"
             echo "source=Permanent Release Keystore (app/mexc_release.jks)" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Build Signed Release APK
+      - name: Build Signed Release APK (v25.0.${{ github.run_number }})
         env:
           KEYSTORE_FILE: ${{ steps.keystore.outputs.ks_path }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -49,22 +57,26 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           gradle assembleRelease --no-daemon --stacktrace
-          cp app/build/outputs/apk/release/app-release.apk mexc-ai-trader-v24.0.${{ github.run_number }}.apk
+          APK_OUT="mexc-ai-trader-v25.0.${{ github.run_number }}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$APK_OUT"
+          ls -lh "$APK_OUT"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: mexc-ai-trader-apk-v24.0.${{ github.run_number }}
-          path: mexc-ai-trader-*.apk
+          name: mexc-ai-trader-apk-v25.0.${{ github.run_number }}
+          path: mexc-ai-trader-v25.0.${{ github.run_number }}.apk
+          retention-days: 30
 
-      - name: Publish GitHub Release (Phone OTA Update)
+      - name: Publish GitHub Release (Phone OTA Auto-Update)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v24.0.${{ github.run_number }}
-          name: MEXC AI Trader v24.0.${{ github.run_number }}
+          tag_name: v25.0.${{ github.run_number }}
+          name: MEXC AI Trader v25.0.${{ github.run_number }} ULTRA
           body: |
-            MEXC AI Trader v24.0.${{ github.run_number }} PRO (Signed Release)
-            - 3-Core AI + Zero-Leak Closed Bars + Повні фільтри v22.0 (Top-7/д, 6 слотів, Max 3 Same-Dir, DD Shield, Strict Maker TTL)
-            - Оновлений інтерфейс + графік із Volume/Zoom/Live-ціною
-            - Очищено дозволи та FileProvider під Play Protect
-          files: mexc-ai-trader-*.apk
+            MEXC AI Trader v25.0.${{ github.run_number }} ULTRA (Signed Release)
+            - AI Ризик-Менеджмент: ручний депозит (USDT), авто-розрахунок плеча (Liquidation-Safe), розміру позиції, маржі, кількості монет та грейду угоди (A+/A/B/C)
+            - 4-Core Self-Learning AI (32 ознаки) + BTC Correlation Shock Guard (r≥0.50) + Mid-Cap Universe (без 36 мажорів і TradFi)
+            - android:largeHeap=true + In-RAM MTF Cache + 25k Experience Replay Buffer + паралельний скан
+            - Підпис: ${{ steps.keystore.outputs.source }}
+          files: mexc-ai-trader-v25.0.${{ github.run_number }}.apk
