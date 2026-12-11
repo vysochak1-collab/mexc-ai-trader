@@ -49,23 +49,22 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           gradle assembleRelease --no-daemon --stacktrace
-          cp app/build/outputs/apk/release/app-release.apk mexc-ai-trader-v23.2.${{ github.run_number }}.apk
+          cp app/build/outputs/apk/release/app-release.apk mexc-ai-trader-v24.0.${{ github.run_number }}.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: mexc-ai-trader-apk-v23.2.${{ github.run_number }}
+          name: mexc-ai-trader-apk-v24.0.${{ github.run_number }}
           path: mexc-ai-trader-*.apk
 
       - name: Publish GitHub Release (Phone OTA Update)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v23.2.${{ github.run_number }}
-          name: MEXC AI Trader v23.2.${{ github.run_number }}
+          tag_name: v24.0.${{ github.run_number }}
+          name: MEXC AI Trader v24.0.${{ github.run_number }}
           body: |
-            Релізна підписана збірка MEXC AI Trader v23.2.${{ github.run_number }}
-            - Підпис: ${{ steps.keystore.outputs.source }}
-            - Виправлено конфлікт пакетів при оновленні (постійний Release-ключ)
-            - Очищено дозволи під Play Protect (прибрано REQUEST_INSTALL_PACKAGES та сканування пакетів)
-            - Жива актуальна ціна на графіку в реальному часі (лінія + шкала + оновлення кожні 3 сек)
+            MEXC AI Trader v24.0.${{ github.run_number }} PRO (Signed Release)
+            - 3-Core AI + Zero-Leak Closed Bars + Повні фільтри v22.0 (Top-7/д, 6 слотів, Max 3 Same-Dir, DD Shield, Strict Maker TTL)
+            - Оновлений інтерфейс + графік із Volume/Zoom/Live-ціною
+            - Очищено дозволи та FileProvider під Play Protect
           files: mexc-ai-trader-*.apk
