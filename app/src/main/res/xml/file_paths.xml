@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path name="updates" path="updates/" />
+    <cache-path name="exports" path="exports/" />
+    <files-path name="ai_data" path="ai/" />
+    <files-path name="root_files" path="." />
+</paths>

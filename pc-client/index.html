@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>MEXC AI Trader — PC Live Bridge & Mini-Widget</title>
+<style>
+  :root {
+    --bg: #0B0F17; --card: #121A29; --card2: #1A2438; --border: #253450;
+    --text: #E2E8F0; --muted: #94A3B8; --green: #00E676; --red: #FF5252; --blue: #38BDF8; --amber: #FBBF24;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: "Segoe UI", system-ui, sans-serif; padding: 18px; }
+  .header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; border-bottom: 1px solid var(--border); padding-bottom: 12px; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  button { border: 1px solid var(--border); background: var(--card2); color: var(--text); padding: 9px 14px; border-radius: 10px; font-weight: 700; cursor: pointer; }
+  button:hover { filter: brightness(1.12); }
+  .btn-pip { background: linear-gradient(135deg, #38BDF8, #00E676); color: #041621; border: none; font-size: 14px; padding: 11px 18px; }
+  .btn-green { background: var(--green); color: #041E11; border: none; }
+  .btn-red { background: var(--red); color: #fff; border: none; }
+  input { background: var(--card2); border: 1px solid var(--border); color: var(--text); padding: 9px 12px; border-radius: 9px; width: 240px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 14px; }
+  .sig-card { border-left: 4px solid var(--blue); }
+  .sig-card.LONG { border-left-color: var(--green); }
+  .sig-card.SHORT { border-left-color: var(--red); }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; background: var(--card2); color: var(--blue); border: 1px solid var(--border); }
+  .badge.LONG { color: var(--green); }
+  .badge.SHORT { color: var(--red); }
+  .badge.SESS { color: var(--amber); }
+  .lvl { display: flex; justify-content: space-between; font-family: monospace; background: var(--card2); padding: 6px 10px; border-radius: 8px; margin-top: 6px; cursor: pointer; }
+  .lvl:hover { border: 1px solid var(--blue); }
+
+  /* Movable in-page fallback mini-widget */
+  #floatingFallback {
+    display: none; position: fixed; top: 80px; right: 24px; width: 320px; z-index: 9999;
+    background: rgba(13, 21, 36, 0.97); border: 2px solid var(--blue); border-radius: 14px;
+    box-shadow: 0 14px 40px rgba(0,0,0,0.65); overflow: hidden;
+  }
+  #floatingFallback.show { display: block; }
+  .drag-bar {
+    background: #16233A; padding: 8px 12px; cursor: move; display: flex; justify-content: space-between;
+    align-items: center; user-select: none; font-weight: 800; font-size: 13px;
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div>
+    <h2 style="margin:0">⚡ MEXC AI Trader — PC Live Bridge</h2>
+    <div style="color:var(--muted);font-size:12px" id="connStatus">Підключення до телефону...</div>
+  </div>
+  <div class="row">
+    <input id="apiBaseInput" placeholder="http://192.168.1.x:8765" />
+    <button onclick="applyHost()">🔌 Підключити</button>
+    <button class="btn-pip" onclick="openPcMiniWidget()">🪟 Міні-вкладка поверх вікон (PC Widget)</button>
+  </div>
+</div>
+
+<div class="row" style="margin-bottom:14px">
+  <span class="badge SESS" id="pcSess">Сесія: --</span>
+  <span class="badge" id="pcWr">Live WR: --</span>
+  <span class="badge" id="pcLearned">ШІ навчено: --</span>
+  <span class="badge" id="pcScan">Статус: --</span>
+</div>
+
+<div class="grid" id="pcSignalsGrid"></div>
+
+<!-- In-page draggable mini-widget fallback -->
+<div id="floatingFallback">
+  <div class="drag-bar" id="fallbackDrag">
+    <span>📡 MEXC AI Mini-Tab (Перетягни мене)</span>
+    <button style="padding:2px 8px" onclick="document.getElementById('floatingFallback').classList.remove('show')">✕</button>
+  </div>
+  <div id="fallbackBody" style="padding:12px"></div>
+</div>
+
+<script>
+let apiBase = (location.protocol === "http:" || location.protocol === "https:") && location.hostname
+  ? location.origin
+  : (localStorage.getItem("mexc_ai_pc_host") || "http://192.168.1.100:8765");
+document.getElementById("apiBaseInput").value = apiBase;
+
+let state = null;
+let selectedId = "";
+let pipWin = null;
+
+function applyHost() {
+  apiBase = document.getElementById("apiBaseInput").value.trim().replace(/\/$/, "");
+  localStorage.setItem("mexc_ai_pc_host", apiBase);
+  pollPhone();
+}
+
+function fmtP(p) {
+  p = Number(p || 0);
+  if (p >= 1000) return p.toFixed(2);
+  if (p >= 1) return p.toFixed(4);
+  return p.toFixed(6);
+}
+
+async function copyVal(v) {
+  try { await navigator.clipboard.writeText(String(v)); } catch (_) {}
+}
+
+async function sendAction(action, signalId, price) {
+  try {
+    await fetch(apiBase + "/api/action", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action, signalId, price })
+    });
+    pollPhone();
+  } catch (e) {
+    alert("Помилка зв'язку з телефоном: " + e.message);
+  }
+}
+
+function getActiveSignal() {
+  if (!state || !state.signals) return null;
+  if (selectedId) {
+    const f = state.signals.find(s => s.id === selectedId);
+    if (f) return f;
+  }
+  return state.signals.find(s => s.status === "ACTIVE_USER")
+    || state.signals.find(s => s.status === "TRACKING")
+    || state.signals[0] || null;
+}
+
+function renderMiniWidgetHtml(sig) {
+  if (!sig) {
+    return `<div style="color:#94A3B8;text-align:center;padding:24px;font-size:13px">Очікування активного сигналу з телефону...</div>`;
+  }
+  const pnl = Number(sig.livePnlPct || 0);
+  const pnlCol = pnl >= 0 ? "#00E676" : "#FF5252";
+  const dirCol = sig.direction === "LONG" ? "#00E676" : "#FF5252";
+  return `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+      <div>
+        <span style="font-size:17px;font-weight:800">${sig.symbol}</span>
+        <span style="margin-left:6px;padding:2px 7px;border-radius:6px;font-size:11px;font-weight:800;color:${dirCol};border:1px solid ${dirCol}">${sig.direction}</span>
+      </div>
+      <div style="text-align:right">
+        <div style="color:#38BDF8;font-weight:800;font-size:14px">AI ${(sig.aiProb * 100).toFixed(1)}%</div>
+        <div style="color:${pnlCol};font-size:12px;font-weight:700">${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}%</div>
+      </div>
+    </div>
+    <div style="font-size:11px;color:#94A3B8;margin-bottom:8px">
+      🎯 <b style="color:#38BDF8">${sig.strategy}</b> &nbsp;|&nbsp; 🕒 <b style="color:#FBBF24">${sig.session}</b>
+    </div>
+    <div style="font-size:13px;font-weight:700;margin-bottom:6px">Live ціна: ${fmtP(sig.livePrice || sig.entryPrice)}</div>
+    <div onclick="window.pcCopy('${fmtP(sig.makerEntryPrice)}')" style="cursor:pointer;display:flex;justify-content:space-between;background:#1A2438;padding:6px 9px;border-radius:8px;margin-bottom:5px;font-family:monospace;color:#38BDF8">
+      <span>Maker Вхід</span><b>${fmtP(sig.makerEntryPrice)} 📋</b>
+    </div>
+    <div onclick="window.pcCopy('${fmtP(sig.tpPrice)}')" style="cursor:pointer;display:flex;justify-content:space-between;background:#1A2438;padding:6px 9px;border-radius:8px;margin-bottom:5px;font-family:monospace;color:#00E676">
+      <span>Take Profit</span><b>${fmtP(sig.tpPrice)} 📋</b>
+    </div>
+    <div onclick="window.pcCopy('${fmtP(sig.slPrice)}')" style="cursor:pointer;display:flex;justify-content:space-between;background:#1A2438;padding:6px 9px;border-radius:8px;margin-bottom:10px;font-family:monospace;color:#FF5252">
+      <span>Stop Loss</span><b>${fmtP(sig.slPrice)} 📋</b>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+      <button onclick="window.pcAct('enter','${sig.id}',${sig.livePrice || sig.entryPrice})" style="padding:9px;border:none;border-radius:8px;background:#00E676;color:#041E11;font-weight:800;cursor:pointer">✅ Зайшов</button>
+      <button onclick="window.pcAct('exit','${sig.id}',${sig.livePrice || sig.entryPrice})" style="padding:9px;border:none;border-radius:8px;background:#FF5252;color:#fff;font-weight:800;cursor:pointer">🏁 Вийшов</button>
+    </div>
+  `;
+}
+
+window.pcCopy = copyVal;
+window.pcAct = sendAction;
+
+async function openPcMiniWidget() {
+  // Prefer Chrome Document Picture-in-Picture (real always-on-top movable OS window!)
+  if ("documentPictureInPicture" in window) {
+    try {
+      pipWin = await window.documentPictureInPicture.requestWindow({ width: 350, height: 390 });
+      pipWin.document.body.style.cssText = "margin:0;padding:12px;background:#0B0F17;color:#E2E8F0;font-family:'Segoe UI',system-ui,sans-serif;";
+      pipWin.pcCopy = copyVal;
+      pipWin.pcAct = sendAction;
+      pipWin.document.body.innerHTML = `<div id="pipRoot"></div>`;
+      updateMiniWidgets();
+      return;
+    } catch (e) {
+      console.warn("PiP failed, using fallback", e);
+    }
+  }
+  // Fallback: Movable floating widget inside browser
+  document.getElementById("floatingFallback").classList.add("show");
+  updateMiniWidgets();
+}
+
+function updateMiniWidgets() {
+  const html = renderMiniWidgetHtml(getActiveSignal());
+  if (pipWin && !pipWin.closed) {
+    const r = pipWin.document.getElementById("pipRoot");
+    if (r) r.innerHTML = html;
+  }
+  document.getElementById("fallbackBody").innerHTML = html;
+}
+
+function renderDashboard() {
+  if (!state) return;
+  document.getElementById("pcSess").textContent = "Сесія: " + (state.currentSession || "--");
+  const st = state.journalStats || {};
+  document.getElementById("pcWr").textContent = "Live WR: " + Number(st.winrate || 0).toFixed(1) + "%";
+  document.getElementById("pcLearned").textContent = "ШІ навчено: " + ((state.brain && state.brain.learnedTrades) || 0);
+  document.getElementById("pcScan").textContent = state.lastScanStatus || "--";
+
+  const grid = document.getElementById("pcSignalsGrid");
+  const sigs = state.signals || [];
+  grid.innerHTML = sigs.slice(0, 18).map(s => {
+    const pnl = Number(s.livePnlPct || 0);
+    return `<div class="card sig-card ${s.direction}">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div>
+          <b style="font-size:16px">${s.symbol}</b>
+          <span class="badge ${s.direction}">${s.direction}</span>
+          <span class="badge">${s.status}</span>
+        </div>
+        <div style="text-align:right">
+          <b style="color:var(--blue)">AI ${(s.aiProb * 100).toFixed(1)}%</b>
+          <div style="font-size:12px;color:${pnl >= 0 ? 'var(--green)' : 'var(--red)'}">${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}%</div>
+        </div>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <span class="badge">🎯 ${s.strategy}</span>
+        <span class="badge SESS">🕒 ${s.session}</span>
+      </div>
+      <div class="lvl" onclick="copyVal('${fmtP(s.makerEntryPrice)}')"><span>Maker Вхід</span><b style="color:var(--blue)">${fmtP(s.makerEntryPrice)} 📋</b></div>
+      <div class="lvl" onclick="copyVal('${fmtP(s.tpPrice)}')"><span>Take Profit</span><b style="color:var(--green)">${fmtP(s.tpPrice)} 📋</b></div>
+      <div class="lvl" onclick="copyVal('${fmtP(s.slPrice)}')"><span>Stop Loss</span><b style="color:var(--red)">${fmtP(s.slPrice)} 📋</b></div>
+      <div class="row" style="margin-top:10px">
+        <button class="btn-green" style="flex:1" onclick="sendAction('enter','${s.id}',${s.livePrice || s.entryPrice})">✅ Зайшов</button>
+        <button class="btn-red" style="flex:1" onclick="sendAction('exit','${s.id}',${s.livePrice || s.entryPrice})">🏁 Вийшов</button>
+        <button onclick="selectedId='${s.id}';openPcMiniWidget()">🪟 У віджет</button>
+      </div>
+    </div>`;
+  }).join("") || "<div class='card'>Очікування сигналів з телефону...</div>";
+
+  updateMiniWidgets();
+}
+
+async function pollPhone() {
+  try {
+    const r = await fetch(apiBase + "/api/state", { cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    state = await r.json();
+    document.getElementById("connStatus").innerHTML = `<span style="color:var(--green)">● Онлайн: ${apiBase}</span> • Оновлено ${new Date().toLocaleTimeString()}`;
+    renderDashboard();
+  } catch (e) {
+    document.getElementById("connStatus").innerHTML = `<span style="color:var(--red)">● Немає зв'язку (${apiBase})</span> — перевірте, що телефон у тій самій Wi-Fi мережі і сканер запущено.`;
+  }
+}
+
+// Make fallback panel draggable on PC
+(function() {
+  const box = document.getElementById("floatingFallback");
+  const bar = document.getElementById("fallbackDrag");
+  let sx = 0, sy = 0, ox = 0, oy = 0, down = false;
+  bar.addEventListener("mousedown", e => {
+    down = true; sx = e.clientX; sy = e.clientY;
+    const r = box.getBoundingClientRect(); ox = r.left; oy = r.top;
+    box.style.right = "auto";
+  });
+  window.addEventListener("mousemove", e => {
+    if (!down) return;
+    box.style.left = (ox + e.clientX - sx) + "px";
+    box.style.top = (oy + e.clientY - sy) + "px";
+  });
+  window.addEventListener("mouseup", () => { down = false; });
+})();
+
+pollPhone();
+setInterval(pollPhone, 2000);
+</script>
+</body>
+</html>

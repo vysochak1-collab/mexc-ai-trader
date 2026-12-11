@@ -1,0 +1,101 @@
+package com.mexcai.trader
+
+import org.json.JSONObject
+import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Locale
+
+class TelegramNotifier {
+
+    fun sendHtml(settings: AppSettings, htmlMessage: String, force: Boolean = false): Boolean {
+        if (!force && !settings.telegramEnabled) return false
+        if (settings.telegramBotToken.isBlank() || settings.telegramChatId.isBlank()) return false
+        var conn: HttpURLConnection? = null
+        return try {
+            val url = URL("https://api.telegram.org/bot${settings.telegramBotToken}/sendMessage")
+            conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 8_000
+                readTimeout = 8_000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            }
+            val body = JSONObject().apply {
+                put("chat_id", settings.telegramChatId)
+                put("text", htmlMessage)
+                put("parse_mode", "HTML")
+                put("disable_web_page_preview", true)
+            }
+            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body.toString()) }
+            conn.responseCode in 200..299
+        } catch (_: Exception) {
+            false
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    fun sendNewSignal(settings: AppSettings, s: SignalRecord) {
+        val dirEmoji = if (s.direction == "LONG") "🟢 LONG" else "🔴 SHORT"
+        val msg = buildString {
+            append("<b>⚡ MEXC AI SIGNAL: ${s.symbol} $dirEmoji</b>
+")
+            append("🧠 AI P_dir: <b>${fmt(s.aiProb * 100, 1)}%</b>
+")
+            append("🎯 Стратегія: <code>${s.strategy}</code>
+")
+            append("🕒 Сесія: <b>${s.session}</b>
+")
+            append("💰 Maker Вхід: <code>${fmtPrice(s.makerEntryPrice)}</code> (Ринк: ${fmtPrice(s.entryPrice)})
+")
+            append("✅ TP: <code>${fmtPrice(s.tpPrice)}</code>
+")
+            append("🛑 SL: <code>${fmtPrice(s.slPrice)}</code>
+")
+            append("💸 Funding: ${fmt(s.fundingBps, 2)} bps | OB: ${fmt(s.obImbalance * 100, 0)}%
+")
+            append("⏳ TTL лімітки: 15 хв")
+        }
+        sendHtml(settings, msg)
+    }
+
+    fun sendTradeEntered(settings: AppSettings, s: SignalRecord) {
+        val msg = buildString {
+            append("<b>✅ ПІДТВЕРДЖЕНО ВХІД: ${s.symbol} (${s.direction})</b>
+")
+            append("🎯 Стратегія: <code>${s.strategy}</code>
+")
+            append("🕒 Сесія: <b>${s.session}</b>
+")
+            append("💵 Ціна входу: <code>${fmtPrice(s.userEntryPrice)}</code>
+")
+            append("🎯 TP: <code>${fmtPrice(s.tpPrice)}</code> | 🛑 SL: <code>${fmtPrice(s.slPrice)}</code>
+")
+            append("📝 Записано в журнал навчання ШІ.")
+        }
+        sendHtml(settings, msg)
+    }
+
+    fun sendOutcome(settings: AppSettings, s: SignalRecord, wrPct: Double, learnedCount: Int) {
+        val resEmoji = if (s.status == "WIN" || s.pnlPct > 0) "🏆 WIN" else "❌ LOSS"
+        val userTag = if (s.userEntered) " [МОЯ УГОДА]" else " [АВТО-АНАЛІЗ]"
+        val msg = buildString {
+            append("<b>$resEmoji$userTag: ${s.symbol} (${s.direction})</b>
+")
+            append("🎯 ${s.strategy} | 🕒 ${s.session}
+")
+            append("📊 Результат: <b>${fmt(s.pnlPct, 2)}%</b> (${fmt(s.pnlR, 2)}R)
+")
+            append("🧠 ШІ оновлено! Загальний WR: <b>${fmt(wrPct, 1)}%</b> | Навчено: $learnedCount")
+        }
+        sendHtml(settings, msg)
+    }
+
+    private fun fmt(v: Double, dec: Int): String = String.format(Locale.US, "%.${dec}f", v)
+    private fun fmtPrice(p: Double): String = when {
+        p >= 1000.0 -> fmt(p, 2)
+        p >= 1.0 -> fmt(p, 4)
+        else -> fmt(p, 6)
+    }
+}
