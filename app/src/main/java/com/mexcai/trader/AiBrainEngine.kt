@@ -64,10 +64,17 @@ data class GbdtTree(
 
 data class BtcCorrelationMetrics(
     val corr24: Double,
+    val corr72: Double,
+    val corrGuard: Double,      // max(corr24, corr72) — eliminates 24h false-bypass holes
     val beta24: Double,
+    val betaDown72: Double,     // Asymmetric Downside Beta (measured on red BTC hours)
+    val corrLag1: Double,       // 1H Lead-Lag correlation: alt[t] vs btc[t-1]
+    val rs24: Double,           // 24H Relative Strength vs BTC (alt24 - beta24 * btc24)
     val residualAlpha3h: Double,
     val btcImpulse1h: Double,
-    val btcRet3h: Double
+    val btcRet1h: Double,
+    val btcRet3h: Double,
+    val btcLiveIntraRet: Double // Live WebSocket intra-hour forming BTC candle return
 )
 
 class AiBrainEngine(private val context: Context) {
@@ -204,8 +211,8 @@ class AiBrainEngine(private val context: Context) {
 
     fun toBrainJson(): JSONObject = synchronized(lock) {
         JSONObject().apply {
-            put("schema", "25.4-4core-apex-brain")
-            put("version", "v25.4-ultra-apex")
+            put("schema", "25.6-4core-corr-pro-brain")
+            put("version", "v25.6-ultra-corr-pro")
             put("updatedAt", System.currentTimeMillis())
             put("longWeights", JSONArray().apply { longWeights.forEach { put(it) } })
             put("shortWeights", JSONArray().apply { shortWeights.forEach { put(it) } })
@@ -281,10 +288,16 @@ class AiBrainEngine(private val context: Context) {
     private fun computeBtcCorrelationMetrics(
         closedAlt: List<Candle>,
         closedBtc: List<Candle>,
-        altAtrPct: Double
+        altAtrPct: Double,
+        btcLiveIntraRet: Double
     ): BtcCorrelationMetrics {
         if (closedAlt.size < 12 || closedBtc.size < 16) {
-            return BtcCorrelationMetrics(0.0, 1.0, 0.0, 0.0, 0.0)
+            return BtcCorrelationMetrics(
+                corr24 = 0.0, corr72 = 0.0, corrGuard = 0.0,
+                beta24 = 1.0, betaDown72 = 1.2, corrLag1 = 0.0, rs24 = 0.0,
+                residualAlpha3h = 0.0, btcImpulse1h = 0.0, btcRet1h = 0.0, btcRet3h = 0.0,
+                btcLiveIntraRet = btcLiveIntraRet.coerceIn(-0.15, 0.15)
+            )
         }
 
         // Map BTC returns by exact hourly bucket (time / 3_600_000L) for zero-drift alignment
@@ -297,42 +310,85 @@ class AiBrainEngine(private val context: Context) {
             }
         }
 
-        val altRets = ArrayList<Double>(24)
-        val btcRets = ArrayList<Double>(24)
-        val startIdx = max(1, closedAlt.size - 24)
+        val altRets72 = ArrayList<Double>(72)
+        val btcRets72 = ArrayList<Double>(72)
+        val altLag = ArrayList<Double>(72)
+        val btcLagPrev = ArrayList<Double>(72)
+
+        val startIdx = max(1, closedAlt.size - 72)
         for (i in startIdx until closedAlt.size) {
             val prevC = closedAlt[i - 1].close
             val curC = closedAlt[i].close
             if (prevC <= 0.0 || curC <= 0.0) continue
             val hrKey = closedAlt[i].time / 3_600_000L
-            val bRet = btcRetByHour[hrKey] ?: continue
-            altRets.add(ln(curC / prevC))
-            btcRets.add(bRet)
+            val aRet = ln(curC / prevC)
+            val bRet = btcRetByHour[hrKey]
+            if (bRet != null) {
+                altRets72.add(aRet)
+                btcRets72.add(bRet)
+            }
+            val bPrevRet = btcRetByHour[hrKey - 1L]
+            if (bPrevRet != null) {
+                altLag.add(aRet)
+                btcLagPrev.add(bPrevRet)
+            }
         }
 
-        var corr24 = 0.0
-        var beta24 = 1.0
-        if (altRets.size >= 8) {
-            val n = altRets.size.toDouble()
-            val meanA = altRets.sum() / n
-            val meanB = btcRets.sum() / n
-            var cov = 0.0
-            var varA = 0.0
-            var varB = 0.0
-            for (i in altRets.indices) {
-                val da = altRets[i] - meanA
-                val db = btcRets[i] - meanB
+        fun pearsonAndBeta(a: List<Double>, b: List<Double>): Pair<Double, Double> {
+            if (a.size < 8) return Pair(0.0, 1.0)
+            val n = a.size.toDouble()
+            val meanA = a.sum() / n
+            val meanB = b.sum() / n
+            var cov = 0.0; var varA = 0.0; var varB = 0.0
+            for (i in a.indices) {
+                val da = a[i] - meanA
+                val db = b[i] - meanB
                 cov += da * db
                 varA += da * da
                 varB += db * db
             }
-            if (varA > 1e-12 && varB > 1e-12) {
-                corr24 = (cov / sqrt(varA * varB)).coerceIn(-1.0, 1.0)
-                beta24 = (cov / varB).coerceIn(-1.5, 3.0)
-            }
+            if (varA <= 1e-12 || varB <= 1e-12) return Pair(0.0, 1.0)
+            val r = (cov / sqrt(varA * varB)).coerceIn(-1.0, 1.0)
+            val beta = (cov / varB).coerceIn(-1.5, 3.0)
+            return Pair(r, beta)
         }
 
-        // 3H cumulative log returns for Residual Alpha
+        val a24 = if (altRets72.size > 24) altRets72.subList(altRets72.size - 24, altRets72.size) else altRets72
+        val b24 = if (btcRets72.size > 24) btcRets72.subList(btcRets72.size - 24, btcRets72.size) else btcRets72
+
+        val (corr24, beta24) = pearsonAndBeta(a24, b24)
+        val (corr72, _) = pearsonAndBeta(altRets72, btcRets72)
+        val corrGuard = max(corr24, corr72)
+        val (corrLag1, _) = pearsonAndBeta(altLag, btcLagPrev)
+
+        // Asymmetric Downside Beta (measured strictly on negative BTC 1H candles < -0.15%)
+        val dnAlt = ArrayList<Double>(40)
+        val dnBtc = ArrayList<Double>(40)
+        for (i in btcRets72.indices) {
+            if (btcRets72[i] < -0.0015) {
+                dnAlt.add(altRets72[i])
+                dnBtc.add(btcRets72[i])
+            }
+        }
+        val betaDown72 = if (dnBtc.size >= 6) {
+            val meanA = dnAlt.average()
+            val meanB = dnBtc.average()
+            var cov = 0.0; var varB = 0.0
+            for (i in dnBtc.indices) {
+                cov += (dnAlt[i] - meanA) * (dnBtc[i] - meanB)
+                varB += (dnBtc[i] - meanB) * (dnBtc[i] - meanB)
+            }
+            if (varB > 1e-10) (cov / varB).coerceIn(0.25, 3.2) else max(0.5, beta24)
+        } else {
+            max(0.5, beta24)
+        }
+
+        // 24H Relative Strength vs BTC (alt24 return minus beta-adjusted BTC24 return)
+        val rs24 = if (a24.size >= 8) {
+            (a24.sum() - beta24 * b24.sum()).coerceIn(-0.40, 0.40)
+        } else 0.0
+
+        // 3H & 1H cumulative log returns for Residual Alpha & Closed-bar Impulse
         val alt3h = if (closedAlt.size >= 4 && closedAlt[closedAlt.size - 4].close > 0.0) {
             ln(closedAlt.last().close / closedAlt[closedAlt.size - 4].close)
         } else 0.0
@@ -352,10 +408,17 @@ class AiBrainEngine(private val context: Context) {
 
         return BtcCorrelationMetrics(
             corr24 = corr24,
+            corr72 = corr72,
+            corrGuard = corrGuard,
             beta24 = beta24,
+            betaDown72 = betaDown72,
+            corrLag1 = corrLag1,
+            rs24 = rs24,
             residualAlpha3h = residual3h,
             btcImpulse1h = btcImpulse1h,
-            btcRet3h = btc3h
+            btcRet1h = btc1h,
+            btcRet3h = btc3h,
+            btcLiveIntraRet = btcLiveIntraRet.coerceIn(-0.15, 0.15)
         )
     }
 
@@ -469,6 +532,7 @@ class AiBrainEngine(private val context: Context) {
         macroRegime: MarketRegimeSnapshot? = null,
         obSnapshot: OrderBookSnapshot? = null,
         oiDeltaPct: Double = 0.0,
+        btcLivePrice: Double = 0.0,
         nowMs: Long = System.currentTimeMillis()
     ): SignalRecord? {
         // Strict Zero-Leak: evaluate ALL indicators exclusively on completed closed bars
@@ -516,7 +580,15 @@ class AiBrainEngine(private val context: Context) {
         val btcEma200 = if (closedBtc.size >= 120) calcEma(closedBtc, min(200, closedBtc.size - 1)) else btcEma50
         val btcRegime200 = if (btcClose > btcEma200) 1.0 else -1.0
         val btcMidTrend = ((btcClose - btcEma50) / max(btcEma50 * 0.01, 1e-6)).coerceIn(-3.0, 3.0)
-        val btcMetrics = computeBtcCorrelationMetrics(closed1h, closedBtc, altAtrPct)
+        val btcFormingOpen = if (btc1h.size > closedBtc.size && btc1h.last().open > 0.0) {
+            btc1h.last().open
+        } else {
+            btcClose
+        }
+        val btcLiveIntraRet = if (btcLivePrice > 0.0 && btcFormingOpen > 0.0) {
+            ln(btcLivePrice / btcFormingOpen)
+        } else 0.0
+        val btcMetrics = computeBtcCorrelationMetrics(closed1h, closedBtc, altAtrPct, btcLiveIntraRet)
 
         val mtfAlignScore = (
             (if (close > ema20) 0.25 else -0.25) +
@@ -629,8 +701,8 @@ class AiBrainEngine(private val context: Context) {
             dayTrendDir,                                               // 25: 1D macro trend
             fundingDelta,                                              // 26: fundingDelta
             mtfAlignScore,                                             // 27: MTF alignment score
-            btcMetrics.corr24,                                         // 28: TRUE 24H BTC Pearson Correlation
-            ((btcMetrics.beta24 - 1.0) / 1.5).coerceIn(-2.0, 2.0),     // 29: BTC Beta24 centered
+            btcMetrics.corrGuard,                                      // 28: Dual-Window max(r24, r72) BTC Correlation
+            ((btcMetrics.betaDown72 - 1.2) / 1.5).coerceIn(-2.0, 2.0), // 29: Asymmetric Downside Beta (β-) centered
             btcMetrics.residualAlpha3h / 2.0,                          // 30: 3H Residual Alpha vs BTC
             btcMetrics.btcImpulse1h / 2.0,                             // 31: BTC normalized 1H/3H impulse
             (structLevels.distPocAtr / 2.0).coerceIn(-2.0, 2.0),       // 32: distPocAtr (Volume Profile POC)
@@ -699,11 +771,12 @@ class AiBrainEngine(private val context: Context) {
         }
         val s1FundingValid = s1WindowOk && s1EdgeOk && parkinsonVolRatio <= 2.25
 
-        // S2_MTF_4H_SWING_CONT: Genuine pullback/retest zone (-2.0..0.65 ATR, never chasing tops) + BTC Corr alignment
-        val s2BtcOk = if (btcMetrics.corr24 >= 0.55) {
+        // S2_MTF_4H_SWING_CONT: Pullback zone + Dual-Window BTC Corr + 24H Relative Strength (RS24 Leaders/Laggards)
+        val s2BtcOk = if (btcMetrics.corrGuard >= 0.55) {
             if (direction == "LONG") btcMetrics.btcImpulse1h >= -0.75 else btcMetrics.btcImpulse1h <= 0.75
         } else true
-        val s2SwingValid = s2BtcOk && parkinsonVolRatio <= 2.10 && (
+        val s2Rs24Ok = if (direction == "LONG") btcMetrics.rs24 >= -0.012 else btcMetrics.rs24 <= 0.012
+        val s2SwingValid = s2BtcOk && s2Rs24Ok && parkinsonVolRatio <= 2.10 && (
             (direction == "LONG" && midTrendUp && ema20DistAtr in -2.0..0.65 && dayTrendDir >= -0.35 && btcMidTrend >= -1.4) ||
                 (direction == "SHORT" && !midTrendUp && ema20DistAtr in -0.65..2.0 && dayTrendDir <= 0.35 && btcMidTrend <= 1.4)
             )
@@ -741,8 +814,8 @@ class AiBrainEngine(private val context: Context) {
             rejectReason = "Відсіяно фільтром ${AssetFilter.exclusionTag(symbol)} (нижчий WR на мажорах)"
         }
 
-        // HARD FILTER 2: Two-Sided BTC Correlation Shock Guard (ablation-verified: cuts MaxDD & prevents whipsaws)
-        if (setupValid && settings.btcCorrGuardEnabled && btcMetrics.corr24 >= 0.50) {
+        // HARD FILTER 2A: Dual-Window max(r24, r72) Closed-Bar BTC Shock Guard
+        if (setupValid && settings.btcCorrGuardEnabled && btcMetrics.corrGuard >= 0.50) {
             val extremeBtcTurbulence = abs(btcMetrics.btcImpulse1h) >= 1.65 || abs(btcMetrics.btcRet3h) >= 0.020
             val counterBtcShock = if (direction == "LONG") {
                 btcMetrics.btcImpulse1h <= -1.10 || btcMetrics.btcRet3h <= -0.013
@@ -751,10 +824,30 @@ class AiBrainEngine(private val context: Context) {
             }
             if (extremeBtcTurbulence) {
                 setupValid = false
-                rejectReason = "BTC Shock Pause (r=${String.format(Locale.US, "%.2f", btcMetrics.corr24)}, турбулентність BTC)"
+                rejectReason = "BTC Shock Pause (r=${String.format(Locale.US, "%.2f", btcMetrics.corrGuard)}, турбулентність BTC)"
             } else if (counterBtcShock) {
                 setupValid = false
-                rejectReason = "BTC Corr Guard (r=${String.format(Locale.US, "%.2f", btcMetrics.corr24)}, BTC імпульс проти входу)"
+                rejectReason = "BTC Corr Guard (r=${String.format(Locale.US, "%.2f", btcMetrics.corrGuard)}, BTC імпульс проти входу)"
+            }
+        }
+
+        // HARD FILTER 2B: Live WebSocket Intra-Hour BTC Shock Guard (reacts before 1H bar closes!)
+        if (setupValid && settings.btcCorrGuardEnabled && settings.wsBtcIntraGuardEnabled && btcMetrics.corrGuard >= 0.45) {
+            val liveBtc = btcMetrics.btcLiveIntraRet
+            val liveExtreme = abs(liveBtc) >= 0.0130
+            val liveCounter = if (direction == "LONG") liveBtc <= -0.0085 else liveBtc >= 0.0085
+            if (liveExtreme || liveCounter) {
+                setupValid = false
+                rejectReason = "⚡ WS BTC Шок (${String.format(Locale.US, "%+.2f", liveBtc * 100.0)}% за поточну годину, r=${String.format(Locale.US, "%.2f", btcMetrics.corrGuard)})"
+            }
+        }
+
+        // HARD FILTER 2C: 1H Lead-Lag Catch-Up Protection (blocks counter-BTC entry on lagging alts after BTC move)
+        if (setupValid && settings.btcCorrGuardEnabled && btcMetrics.corrLag1 >= 0.16) {
+            val lagCounter = if (direction == "LONG") btcMetrics.btcRet1h <= -0.0075 else btcMetrics.btcRet1h >= 0.0075
+            if (lagCounter) {
+                setupValid = false
+                rejectReason = "BTC Lag-1h Guard (lag r=${String.format(Locale.US, "%.2f", btcMetrics.corrLag1)}, BTC 1h ${String.format(Locale.US, "%+.2f", btcMetrics.btcRet1h * 100.0)}%)"
             }
         }
 
@@ -834,8 +927,10 @@ class AiBrainEngine(private val context: Context) {
             slPrice = slPrice,
             aiProb = calibratedProb,
             expectedEvR = expectedEvR,
-            btcCorr24 = btcMetrics.corr24,
+            btcCorr24 = btcMetrics.corrGuard,
             btcImpulse1h = btcMetrics.btcImpulse1h,
+            btcBeta24 = btcMetrics.beta24,
+            btcBetaDown = btcMetrics.betaDown72,
             parkinsonVolRatio = parkinsonVolRatio,
             session = session,
             settings = settings,
@@ -862,7 +957,11 @@ class AiBrainEngine(private val context: Context) {
             core2Prob = core2Prob,
             core3Prob = core3Prob,
             btcCorr24 = btcMetrics.corr24,
+            btcCorr72 = btcMetrics.corr72,
             btcBeta24 = btcMetrics.beta24,
+            btcBetaDown = btcMetrics.betaDown72,
+            btcLag1Corr = btcMetrics.corrLag1,
+            rs24Pct = btcMetrics.rs24 * 100.0,
             btcResidualAlpha = btcMetrics.residualAlpha3h,
             btcImpulse1h = btcMetrics.btcImpulse1h,
             setupValid = setupValid,

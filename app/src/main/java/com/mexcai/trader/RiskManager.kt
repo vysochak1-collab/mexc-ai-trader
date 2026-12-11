@@ -70,7 +70,9 @@ object RiskManager {
         ddShieldActive: Boolean,
         openSlots: Int,
         regimeRiskMult: Double = 1.0,
-        regimeMaxLevCap: Int = 50
+        regimeMaxLevCap: Int = 50,
+        btcBeta24: Double = 1.0,
+        btcBetaDown: Double = 1.2
     ): RiskPlan {
         val deposit = settings.depositUsdt.coerceIn(10.0, 10_000_000.0)
         val maxRiskPct = settings.maxRiskPct.coerceIn(0.25, 5.0)
@@ -116,7 +118,15 @@ object RiskManager {
         if (openSlots >= 4) {
             targetRiskPct *= 0.80
         }
-        targetRiskPct *= regimeRiskMult.coerceIn(0.45, 1.10)
+        // Asymmetric Downside-Beta (β-) Risk Scaling: gently dampens risk on hyper-volatile β- > 1.35 alts
+        val betaRiskMult = if (direction == "LONG") {
+            val bd = btcBetaDown.coerceIn(0.3, 3.2)
+            if (bd > 1.35) (1.35 / bd).coerceIn(0.55, 1.0) else 1.0
+        } else {
+            val bu = btcBeta24.coerceIn(0.3, 3.0)
+            if (bu > 1.45) (1.45 / bu).coerceIn(0.60, 1.0) else 1.0
+        }
+        targetRiskPct *= regimeRiskMult.coerceIn(0.45, 1.10) * betaRiskMult
         targetRiskPct = targetRiskPct.coerceIn(0.15, maxRiskPct)
 
         var riskUsdt = deposit * (targetRiskPct / 100.0)
@@ -205,7 +215,7 @@ object RiskManager {
             slPrice = sig.slPrice,
             aiProb = sig.aiProb,
             expectedEvR = sig.expectedEvR,
-            btcCorr24 = sig.btcCorr24,
+            btcCorr24 = sig.effectiveBtcCorr(),
             btcImpulse1h = sig.btcImpulse1h,
             parkinsonVolRatio = parkVol,
             session = sig.session,
@@ -213,7 +223,9 @@ object RiskManager {
             ddShieldActive = ddShieldActive,
             openSlots = openSlots,
             regimeRiskMult = rMult,
-            regimeMaxLevCap = rLevCap
+            regimeMaxLevCap = rLevCap,
+            btcBeta24 = sig.btcBeta24,
+            btcBetaDown = sig.btcBetaDown
         )
     }
 }

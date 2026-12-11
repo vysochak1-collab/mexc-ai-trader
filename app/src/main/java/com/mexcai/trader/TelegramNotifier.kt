@@ -42,7 +42,7 @@ class TelegramNotifier {
         val msg = buildString {
             val bypassTag = if (s.sniperBypass) " [🎯 SNIPER BYPASS]" else ""
             val rrLbl = if (s.targetRr >= 2.0) "🔥 SWING 1:${fmt(s.targetRr, 1).replace(".0", "")} (${s.maxHoldHours}h)" else "P_S86 (48h)"
-            append("<b>⚡ MEXC AI v25.5 WS: ${s.symbol} $dirEmoji (${s.aiLeverage}x)$bypassTag</b>\n")
+            append("<b>⚡ MEXC AI v25.6 CORR-PRO: ${s.symbol} $dirEmoji (${s.aiLeverage}x)$bypassTag</b>\n")
             append("🧠 4-Core AI: <b>${fmt(s.aiProb * 100, 1)}%</b> | EV: <b>$evSign${fmt(s.expectedEvR, 2)}R</b> | ⭐ <b>${s.riskGrade}</b>\n")
             val regLbl = MarketRegimeSnapshot.shortBadge(s.marketRegime)
             append("🎯 Стратегія: <code>${s.strategy}</code> | 📐 <b>$rrLbl</b>\n")
@@ -59,7 +59,8 @@ class TelegramNotifier {
             if (s.belowMinNotional) {
                 append("⚠️ <i>Позиція &lt;$5 (мін. ліміт MEXC) — перевірте обсяг ордера</i>\n")
             }
-            append("💸 Fund: ${fmt(s.fundingBps, 2)}bp | OI Δ: <b>${fmt(s.oiDeltaPct, 1)}%</b> | Спред: ${fmt(s.spreadPct, 2)}% | BTC r=<b>${fmt(s.btcCorr24, 2)}</b>\n")
+            append("💸 Fund: ${fmt(s.fundingBps, 2)}bp | OI Δ: <b>${fmt(s.oiDeltaPct, 1)}%</b> | Спред: ${fmt(s.spreadPct, 2)}%\n")
+            append("🔗 BTC r_max=<b>${fmt(s.effectiveBtcCorr(), 2)}</b> (72h:${fmt(s.btcCorr72, 2)}) | β-=<b>${fmt(s.btcBetaDown, 2)}</b> | RS24: ${fmt(s.rs24Pct, 1)}%\n")
             append("⏳ TTL лімітки: 15 хв (Strict Maker)")
         }
         sendHtml(settings, msg)

@@ -233,7 +233,7 @@ class MainActivity : AppCompatActivity() {
             AppRuntime.prefs.resetToMidCapWatchlist()
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
-                    Toast.makeText(this@MainActivity, "✅ Завантажено 35 Mid-Cap монет (без мажорів BTC/ETH/SOL)", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, "✅ Завантажено 45 оптимальних Mid-Cap монет (без мажорів і BTC-клонів)", Toast.LENGTH_LONG).show()
                     pushStateToJs()
                 }
             }
@@ -341,7 +341,8 @@ class MainActivity : AppCompatActivity() {
                         openSlots = AppRuntime.journal.countOpenSlots(),
                         macroRegime = macroRegime,
                         obSnapshot = obSnap,
-                        oiDeltaPct = oiDelta
+                        oiDeltaPct = oiDelta,
+                        btcLivePrice = AppRuntime.getTicker("BTCUSDT")?.lastPrice ?: 0.0
                     )
 
                     val activeUserSig = AppRuntime.journal.getActiveUserTrades().firstOrNull { it.symbol == norm }

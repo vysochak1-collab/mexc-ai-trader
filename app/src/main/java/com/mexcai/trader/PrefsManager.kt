@@ -12,12 +12,14 @@ class PrefsManager(context: Context) {
             ?: AppSettings.DEFAULT_WATCHLIST
 
         if (savedWl == AppSettings.LEGACY_MAJOR_WATCHLIST ||
-            (savedWl.startsWith("BTCUSDT,ETHUSDT,SOLUSDT") && !prefs.getBoolean("migratedMidCapWl", false))
+            (savedWl.startsWith("BTCUSDT,ETHUSDT,SOLUSDT") && !prefs.getBoolean("migratedMidCapWl", false)) ||
+            (savedWl == AppSettings.LEGACY_35_WATCHLIST && !prefs.getBoolean("migratedOpt45Wl", false))
         ) {
             savedWl = AppSettings.DEFAULT_WATCHLIST
             prefs.edit()
                 .putString("watchlistCsv", savedWl)
                 .putBoolean("migratedMidCapWl", true)
+                .putBoolean("migratedOpt45Wl", true)
                 .apply()
         }
 
@@ -56,6 +58,8 @@ class PrefsManager(context: Context) {
             minVolume24hUsd = prefs.getFloat("minVolume24hUsd", 15_000_000f).toDouble().coerceIn(1_000_000.0, 200_000_000.0),
             excludeMajorsAndTradFi = prefs.getBoolean("excludeMajorsAndTradFi", true),
             btcCorrGuardEnabled = prefs.getBoolean("btcCorrGuardEnabled", true),
+            wsBtcIntraGuardEnabled = prefs.getBoolean("wsBtcIntraGuardEnabled", true),
+            maxDirBtcBeta = prefs.getFloat("maxDirBtcBeta", 2.65f).toDouble().coerceIn(1.2, 6.0),
             scanIntervalSec = prefs.getInt("scanIntervalSec", 60),
             pcPort = prefs.getInt("pcPort", 8765),
             pcBroadcastEnabled = prefs.getBoolean("pcBroadcastEnabled", true),
@@ -111,6 +115,8 @@ class PrefsManager(context: Context) {
             minVolume24hUsd = o.optDouble("minVolume24hUsd", cur.minVolume24hUsd).coerceIn(1_000_000.0, 200_000_000.0),
             excludeMajorsAndTradFi = o.optBoolean("excludeMajorsAndTradFi", cur.excludeMajorsAndTradFi),
             btcCorrGuardEnabled = o.optBoolean("btcCorrGuardEnabled", cur.btcCorrGuardEnabled),
+            wsBtcIntraGuardEnabled = o.optBoolean("wsBtcIntraGuardEnabled", cur.wsBtcIntraGuardEnabled),
+            maxDirBtcBeta = o.optDouble("maxDirBtcBeta", cur.maxDirBtcBeta).coerceIn(1.2, 6.0),
             scanIntervalSec = o.optInt("scanIntervalSec", cur.scanIntervalSec).coerceIn(20, 600),
             pcPort = o.optInt("pcPort", cur.pcPort).coerceIn(1024, 65000),
             pcBroadcastEnabled = o.optBoolean("pcBroadcastEnabled", cur.pcBroadcastEnabled),
@@ -147,6 +153,9 @@ class PrefsManager(context: Context) {
             .putFloat("minVolume24hUsd", updated.minVolume24hUsd.toFloat())
             .putBoolean("excludeMajorsAndTradFi", updated.excludeMajorsAndTradFi)
             .putBoolean("btcCorrGuardEnabled", updated.btcCorrGuardEnabled)
+            .putBoolean("wsBtcIntraGuardEnabled", updated.wsBtcIntraGuardEnabled)
+            .putFloat("maxDirBtcBeta", updated.maxDirBtcBeta.toFloat())
+            .putBoolean("migratedOpt45Wl", true)
             .putInt("scanIntervalSec", updated.scanIntervalSec)
             .putInt("pcPort", updated.pcPort)
             .putBoolean("pcBroadcastEnabled", updated.pcBroadcastEnabled)

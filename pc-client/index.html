@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>MEXC AI Trader v25.5 ULTRA WS — PC Bridge & Mini-Widget</title>
+<title>MEXC AI Trader v25.6 ULTRA CORR-PRO — PC Bridge & Mini-Widget</title>
 <style>
   :root {
     --bg: #060A13; --card: #0F182B; --card2: #16233C; --border: rgba(148,163,184,0.18);
@@ -83,7 +83,7 @@
 <div id="fullView">
   <div class="header">
     <div>
-      <h2 style="margin:0;font-size:19px">⚡ MEXC AI Trader v25.5 ULTRA WS — PC Bridge</h2>
+      <h2 style="margin:0;font-size:19px">⚡ MEXC AI Trader v25.6 ULTRA CORR-PRO — PC Bridge</h2>
       <div style="color:var(--muted);font-size:12px;margin-top:2px" id="connStatus">Підключення до телефону...</div>
     </div>
     <div class="row">
@@ -115,7 +115,7 @@
 
 <div id="miniOnlyView" style="display:none">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border)">
-    <b style="font-size:13px;color:var(--blue)">⚡ MEXC AI v25.5 WS</b>
+    <b style="font-size:13px;color:var(--blue)">⚡ MEXC AI v25.6 CORR-PRO</b>
     <span id="miniConnDot" style="font-size:11px;color:var(--green)">● LIVE</span>
   </div>
   <div id="miniOnlyBody"></div>
@@ -393,7 +393,7 @@ function renderDashboard(force = false) {
   document.getElementById("pcSess").textContent = "Сесія: " + (state.currentSession || "--");
   document.getElementById("pcWr").textContent = "Live WR: " + Number(st.winrate || 0).toFixed(1) + "%";
   document.getElementById("pcPf").textContent = "PF: " + Number(st.profitFactor || 0).toFixed(2);
-  document.getElementById("pcSlots").textContent = `Слоти: ${st.openSlots || 0}/${set.maxSlots || 6} (Fill24h: ${st.dailyCount24h || 0}/${set.dailyTarget || 7}` + (st.sniperBypass24h ? ` +${st.sniperBypass24h}🎯)` : ")");
+  document.getElementById("pcSlots").textContent = `Слоти: ${st.openSlots || 0}/${set.maxSlots || 6} • β ${Number(st.openLongBeta||0).toFixed(1)}L/${Number(st.openShortBeta||0).toFixed(1)}S ≤${Number(set.maxDirBtcBeta||2.65).toFixed(1)} (Fill24h: ${st.dailyCount24h || 0}/${set.dailyTarget || 7}` + (st.sniperBypass24h ? ` +${st.sniperBypass24h}🎯)` : ")");
   document.getElementById("pcShield").textContent = st.ddShieldActive ? "🛡 DD-SHIELD ON" : "🛡 Shield OK";
   const wsPc = state.ws || {};
   const pcWsEl = document.getElementById("pcWs");
@@ -450,7 +450,7 @@ function renderDashboard(force = false) {
             <span class="badge">🎯 ${s.strategy}</span>
             ${s.rrProfile==="DEF_P_S86" ? '<span class="badge LOSS">⛈️ ЗАХИСТ</span>' : (Number(s.targetRr||0.35)>=2.4 ? `<span class="badge" style="color:#A78BFA;border-color:rgba(167,139,250,0.5)">🔥 1:${Number(s.targetRr).toFixed(1).replace(".0","")} (${s.maxHoldHours||120}h)</span>` : (Number(s.targetRr||0.35)>=1.9 ? `<span class="badge" style="color:#38BDF8;border-color:rgba(56,189,248,0.5)">🍃 1:${Number(s.targetRr).toFixed(1)} (${s.maxHoldHours||72}h)</span>` : '<span class="badge">P_S86</span>'))}
             <span class="badge SESS">🕒 ${s.session}</span>
-            <span class="badge">🔗 BTC r=${Number(s.btcCorr24 || 0).toFixed(2)}</span>
+            <span class="badge">🔗 BTC r=${Math.max(Number(s.btcCorr24 || 0), Number(s.btcCorr72 || 0)).toFixed(2)} • β-${Number(s.btcBetaDown || s.btcBeta24 || 1).toFixed(1)}</span>
             <span class="badge">OI ${Number(s.oiDeltaPct || 0) >= 0 ? "+" : ""}${Number(s.oiDeltaPct || 0).toFixed(1)}%</span>
           </div>
           <div class="lvl" style="border-color:rgba(251,191,36,0.38);background:rgba(251,191,36,0.08)" data-act="copy" data-val="${Number(s.positionSizeUsdt || 0).toFixed(2)}" data-lbl="Позиція USDT">

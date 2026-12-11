@@ -1,6 +1,6 @@
 {
-  "schema": "25.4-4core-apex-brain",
-  "version": "v25.4-ultra-apex",
+  "schema": "25.6-4core-corr-pro-brain",
+  "version": "v25.6-ultra-corr-pro",
   "featureNames": [
     "distPdlAtr",
     "distPdhAtr",
@@ -30,8 +30,8 @@
     "dayTrendDir",
     "fundingDelta",
     "mtfAlignScore",
-    "btcCorr24",
-    "btcBeta24",
+    "btcCorrGuardMax",
+    "btcBetaDown72",
     "btcResidualAlpha3h",
     "btcImpulse1h",
     "distPocAtr",
@@ -447,6 +447,8 @@
     "hotCoinsEnabled": true,
     "maxSpreadPct": 0.12,
     "minVolume24hUsd": 15000000.0,
-    "m15KnifeGuardEnabled": true
+    "m15KnifeGuardEnabled": true,
+    "maxDirBtcBeta": 2.65,
+    "wsBtcIntraGuardEnabled": true
   }
 }

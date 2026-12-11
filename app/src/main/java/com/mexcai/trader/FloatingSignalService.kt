@@ -126,7 +126,7 @@ class FloatingSignalService : Service() {
         }
 
         titleText = TextView(this).apply {
-            text = "⚡ MEXC AI v25.5"
+            text = "⚡ MEXC AI v25.6"
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
@@ -385,7 +385,7 @@ class FloatingSignalService : Service() {
             sized.makerFilled -> "⚡ MAKER FILL"
             else -> sized.status
         }
-        val rTxt = String.format(Locale.US, "%.2f", sized.btcCorr24)
+        val rTxt = String.format(Locale.US, "%.2f", sized.effectiveBtcCorr()) + "/β-" + String.format(Locale.US, "%.1f", sized.btcBetaDown)
         val rrBadge = if (sized.targetRr >= 2.0) "🔥1:${String.format(Locale.US, "%.1f", sized.targetRr).replace(".0", "")}" else "P_S86"
         val regBadge = MarketRegimeSnapshot.shortBadge(sized.marketRegime)
         val advPart = if (sized.tradeAdvisory.isNotBlank()) "\n${sized.tradeAdvisory}" else ""

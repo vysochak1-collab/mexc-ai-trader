@@ -87,7 +87,11 @@ data class SignalRecord(
     val core2Prob: Double = 0.5,
     val core3Prob: Double = 0.5,
     val btcCorr24: Double = 0.0,
+    val btcCorr72: Double = 0.0,
     val btcBeta24: Double = 1.0,
+    val btcBetaDown: Double = 1.2,
+    val btcLag1Corr: Double = 0.0,
+    val rs24Pct: Double = 0.0,
     val btcResidualAlpha: Double = 0.0,
     val btcImpulse1h: Double = 0.0,
     val setupValid: Boolean = true,
@@ -143,6 +147,14 @@ data class SignalRecord(
     val features: DoubleArray = DoubleArray(FEATURE_COUNT),
     var note: String = ""
 ) {
+    fun effectiveBtcCorr(): Double = maxOf(btcCorr24, btcCorr72)
+
+    fun btcPortfolioExposure(): Double {
+        val rEff = effectiveBtcCorr().coerceIn(0.0, 1.0)
+        val effBeta = if (direction == "LONG") btcBetaDown.coerceIn(0.3, 3.2) else btcBeta24.coerceIn(0.3, 3.0)
+        return rEff * effBeta
+    }
+
     fun isSniperBypassEligible(): Boolean {
         return riskGrade == "A+ SNIPER" && aiProb >= 0.70 && session == "NY_PM"
     }
@@ -177,7 +189,11 @@ data class SignalRecord(
         put("core2Prob", core2Prob)
         put("core3Prob", core3Prob)
         put("btcCorr24", btcCorr24)
+        put("btcCorr72", btcCorr72)
         put("btcBeta24", btcBeta24)
+        put("btcBetaDown", btcBetaDown)
+        put("btcLag1Corr", btcLag1Corr)
+        put("rs24Pct", rs24Pct)
         put("btcResidualAlpha", btcResidualAlpha)
         put("btcImpulse1h", btcImpulse1h)
         put("setupValid", setupValid)
@@ -266,7 +282,11 @@ data class SignalRecord(
                 core2Prob = o.optDouble("core2Prob", 0.55),
                 core3Prob = o.optDouble("core3Prob", 0.55),
                 btcCorr24 = o.optDouble("btcCorr24", 0.0),
+                btcCorr72 = o.optDouble("btcCorr72", o.optDouble("btcCorr24", 0.0)),
                 btcBeta24 = o.optDouble("btcBeta24", 1.0),
+                btcBetaDown = o.optDouble("btcBetaDown", o.optDouble("btcBeta24", 1.2)),
+                btcLag1Corr = o.optDouble("btcLag1Corr", 0.0),
+                rs24Pct = o.optDouble("rs24Pct", 0.0),
                 btcResidualAlpha = o.optDouble("btcResidualAlpha", 0.0),
                 btcImpulse1h = o.optDouble("btcImpulse1h", 0.0),
                 setupValid = o.optBoolean("setupValid", true),
@@ -355,6 +375,8 @@ data class AppSettings(
     val minVolume24hUsd: Double = 15_000_000.0,
     val excludeMajorsAndTradFi: Boolean = true,
     val btcCorrGuardEnabled: Boolean = true,
+    val wsBtcIntraGuardEnabled: Boolean = true,
+    val maxDirBtcBeta: Double = 2.65,
     val scanIntervalSec: Int = 60,
     val pcPort: Int = 8765,
     val pcBroadcastEnabled: Boolean = true,
@@ -390,6 +412,8 @@ data class AppSettings(
         put("minVolume24hUsd", minVolume24hUsd)
         put("excludeMajorsAndTradFi", excludeMajorsAndTradFi)
         put("btcCorrGuardEnabled", btcCorrGuardEnabled)
+        put("wsBtcIntraGuardEnabled", wsBtcIntraGuardEnabled)
+        put("maxDirBtcBeta", maxDirBtcBeta)
         put("scanIntervalSec", scanIntervalSec)
         put("pcPort", pcPort)
         put("pcBroadcastEnabled", pcBroadcastEnabled)
@@ -401,7 +425,11 @@ data class AppSettings(
         const val LEGACY_MAJOR_WATCHLIST =
             "BTCUSDT,ETHUSDT,SOLUSDT,XRPUSDT,ZECUSDT,SUIUSDT,DOGEUSDT,AVAXUSDT,LINKUSDT,ADAUSDT,TONUSDT,APTUSDT,ARBUSDT,OPUSDT,NEARUSDT,INJUSDT,LTCUSDT,TRXUSDT,UNIUSDT,AAVEUSDT,DOTUSDT,TIAUSDT,SEIUSDT,FETUSDT,ENAUSDT"
 
-        const val DEFAULT_WATCHLIST =
+        const val LEGACY_35_WATCHLIST =
             "ZECUSDT,INJUSDT,TIAUSDT,SEIUSDT,FETUSDT,ENAUSDT,WIFUSDT,JUPUSDT,PYTHUSDT,PENDLEUSDT,ONDOUSDT,RENDERUSDT,WLDUSDT,STRKUSDT,STXUSDT,IMXUSDT,RUNEUSDT,GRTUSDT,DYDXUSDT,GALAUSDT,SANDUSDT,CRVUSDT,LDOUSDT,MKRUSDT,ORDIUSDT,JTOUSDT,EIGENUSDT,ARUSDT,JASMYUSDT,NOTUSDT,BOMEUSDT,POPCATUSDT,PNUTUSDT,VIRTUALUSDT,TAOUSDT"
+
+        // Curated 45 Optimal Mid-Cap MEXC Futures Altcoins (excludes 36 Majors, TradFi & heaviest r>0.80 BTC-clones)
+        const val DEFAULT_WATCHLIST =
+            "ZECUSDT,ONDOUSDT,MKRUSDT,CRVUSDT,JASMYUSDT,AXSUSDT,KASUSDT,CFXUSDT,CHZUSDT,SUSHIUSDT,APEUSDT,FETUSDT,RENDERUSDT,TAOUSDT,WLDUSDT,PENDLEUSDT,ENAUSDT,ETHFIUSDT,JUPUSDT,PYTHUSDT,JTOUSDT,EIGENUSDT,STRKUSDT,ZKUSDT,ZROUSDT,TIAUSDT,DYMUSDT,MANTAUSDT,AEVOUSDT,WUSDT,IOUSDT,GALAUSDT,SANDUSDT,WIFUSDT,POPCATUSDT,PNUTUSDT,BOMEUSDT,BRETTUSDT,NEIROUSDT,MEWUSDT,TURBOUSDT,NOTUSDT,VIRTUALUSDT,FLOKIUSDT,BONKUSDT"
     }
 }

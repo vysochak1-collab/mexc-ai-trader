@@ -156,6 +156,12 @@ class SignalJournal(context: Context) {
         records.count { (it.status == "TRACKING" || it.status == "ACTIVE_USER") && it.direction == direction }
     }
 
+    fun sumOpenBtcBetaByDirection(direction: String): Double = synchronized(lock) {
+        records
+            .filter { (it.status == "TRACKING" || it.status == "ACTIVE_USER") && it.direction == direction }
+            .sumOf { it.btcPortfolioExposure() }
+    }
+
     /**
      * Refined Drawdown Shield (v25.1):
      * - Respects manual reset timestamp (ddShieldResetAt)
@@ -416,6 +422,8 @@ class SignalJournal(context: Context) {
             put("openSlots", countOpenSlots())
             put("openLongs", countOpenByDirection("LONG"))
             put("openShorts", countOpenByDirection("SHORT"))
+            put("openLongBeta", sumOpenBtcBetaByDirection("LONG"))
+            put("openShortBeta", sumOpenBtcBetaByDirection("SHORT"))
             put("dailyCount24h", countFilledOrConfirmedLast24h())
             put("sniperBypass24h", countSniperBypassLast24h())
             put("ddShieldActive", ddActive)

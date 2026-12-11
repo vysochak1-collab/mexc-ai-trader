@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>MEXC AI Trader v25.5 ULTRA WS</title>
+<title>MEXC AI Trader v25.6 ULTRA CORR-PRO</title>
 <style>
   :root {
     --bg: #060A13;
@@ -292,7 +292,7 @@
   <div class="brand">
     <div class="brand-logo">⚡</div>
     <span>MEXC AI</span>
-    <span class="ver-chip" id="verLbl">v25.5</span>
+    <span class="ver-chip" id="verLbl">v25.6</span>
   </div>
   <div class="row">
     <span class="pill" id="sessPill">NY_PM</span>
@@ -305,7 +305,7 @@
   <div class="card">
     <div class="between" style="margin-bottom:8px">
       <div>
-        <div class="card-title" style="margin-bottom:2px">⚡ 4-Core WS Live (MEXC WebSocket + OI Δ + Hot-10 + Лікв. 25x/10x)</div>
+        <div class="card-title" style="margin-bottom:2px">⚡ 4-Core CORR-PRO (WS BTC-Шок + β-Cap + OI Δ + Лікв. 25x/10x)</div>
         <div class="muted" id="scanStatusTxt">Готовий до запуску</div>
       </div>
       <span class="pill" id="thrPill">P≥55%</span>
@@ -543,7 +543,7 @@
 
   <div class="card">
     <div class="card-title">🔄 Оновлення з телефону (GitHub Releases OTA)</div>
-    <div class="muted" id="otaStatusTxt">Поточна версія: v25.5</div>
+    <div class="muted" id="otaStatusTxt">Поточна версія: v25.6</div>
     <div class="row" style="margin-top:8px">
       <button class="btn-blue" style="flex:1" onclick="checkOta()">🔄 Перевірити оновлення</button>
       <button class="btn-green" id="otaInstallBtn" style="display:none;flex:1" onclick="installOta()">⬇ Завантажити APK</button>
@@ -660,9 +660,15 @@
       <input type="checkbox" id="setExclMajors" checked />
     </div>
     <div class="switch-row">
-      <span style="font-weight:700">🔗 BTC Correlation Shock Guard (r≥0.50)</span>
+      <span style="font-weight:700">🔗 BTC Correlation Guard (max r24/r72 + Lag-1h + RS24)</span>
       <input type="checkbox" id="setBtcGuard" checked />
     </div>
+    <div class="switch-row">
+      <span style="font-weight:700">⚡ Live WS BTC-Шок захист (всередині поточної години)</span>
+      <input type="checkbox" id="setWsBtcGuard" checked />
+    </div>
+    <label>Макс. сумарна BTC-бета в один бік (Portfolio Beta Cap)</label>
+    <input id="setMaxDirBeta" type="number" step="0.1" min="1.2" max="6.0" value="2.65" />
     <div class="switch-row">
       <span style="font-weight:700">🎯 A+ SNIPER Bypass у NY_PM (P≥70% поверх ліміту)</span>
       <input type="checkbox" id="setSniperBypass" checked />
@@ -705,7 +711,7 @@
       </div>
     </div>
 
-    <div class="between" style="margin-top:9px"><label style="margin:0">Монети для сканування (Mid-Cap без мажорів)</label><button class="btn-blue btn-sm" onclick="resetMidCapWl()">🔄 35 Mid-Cap</button></div>
+    <div class="between" style="margin-top:9px"><label style="margin:0">Монети для сканування (Mid-Cap без мажорів)</label><button class="btn-blue btn-sm" onclick="resetMidCapWl()">🔄 45 Opt Mid-Cap</button></div>
     <textarea id="setWatchlist" rows="3"></textarea>
 
     <button class="btn-green btn-full" style="margin-top:11px" onclick="saveSettingsForm()">💾 Зберегти всі налаштування</button>
@@ -862,7 +868,7 @@ function renderState() {
   const st = appState.journalStats || {};
   const set = appState.settings || {};
 
-  document.getElementById("verLbl").textContent = "v" + (appState.appVersion || "25.5");
+  document.getElementById("verLbl").textContent = "v" + (appState.appVersion || "25.6");
   document.getElementById("sessPill").textContent = appState.currentSession || "--";
   const ws = appState.ws || {};
   const sp = document.getElementById("scanPill");
@@ -935,7 +941,10 @@ function renderState() {
   let baseSlotsUi = (st.ddShieldActive && set.ddShieldEnabled) ? Math.min(3, set.maxSlots || 6) : (set.maxSlots || 6);
   const effSlots = (modeStr === "AUTO" && reg.maxSlotsCap) ? Math.min(baseSlotsUi, reg.maxSlotsCap) : baseSlotsUi;
   document.getElementById("rkSlots").textContent = `${st.openSlots || 0}/${effSlots}`;
-  document.getElementById("rkLS").textContent = `${st.openLongs || 0}L / ${st.openShorts || 0}S`;
+  const lb = Number(st.openLongBeta || 0).toFixed(1);
+  const sb = Number(st.openShortBeta || 0).toFixed(1);
+  const maxB = Number(set.maxDirBtcBeta || 2.65).toFixed(1);
+  document.getElementById("rkLS").textContent = `${st.openLongs || 0}L(β${lb}) / ${st.openShorts || 0}S(β${sb}) ≤${maxB}`;
   const sbCnt = Number(st.sniperBypass24h || 0);
   document.getElementById("rkDaily").textContent = `${st.dailyCount24h || 0}/${set.dailyTarget || 7}` + (sbCnt > 0 ? ` (+${sbCnt}🎯)` : "");
   const shEl = document.getElementById("rkShield");
@@ -968,7 +977,7 @@ function renderState() {
   document.getElementById("kpiSumR").textContent = (sr >= 0 ? "+" : "") + sr.toFixed(1) + "R";
   document.getElementById("kpiTotal").textContent = st.totalSignals || 0;
   document.getElementById("pcUrlTxt").textContent = appState.pcServerUrl || "Запустіть сканер для старту сервера";
-  document.getElementById("otaStatusTxt").textContent = "Поточна версія: v" + (appState.appVersion || "25.5");
+  document.getElementById("otaStatusTxt").textContent = "Поточна версія: v" + (appState.appVersion || "25.6");
 
   // Dynamic Chart symbol dropdown sync (always reflects active watchlist!)
   const sel = document.getElementById("chartSymbol");
@@ -1028,7 +1037,7 @@ function renderState() {
           <span class="badge">${regimeBadgeLabel(s.marketRegime)}</span>
           <span class="badge SESS">🕒 ${s.session}</span>
           <span class="badge">EV ${evR >= 0 ? "+" : ""}${evR.toFixed(2)}R</span>
-          <span class="badge">🔗 BTC r=${Number(s.btcCorr24 || 0).toFixed(2)}</span>
+          <span class="badge">🔗 BTC r=${Math.max(Number(s.btcCorr24 || 0), Number(s.btcCorr72 || 0)).toFixed(2)} • β-=${Number(s.btcBetaDown || s.btcBeta24 || 1).toFixed(1)}</span>
           <span class="badge">OI ${Number(s.oiDeltaPct || 0) >= 0 ? "+" : ""}${Number(s.oiDeltaPct || 0).toFixed(1)}%</span>
           ${Number(s.spreadPct || 0) > 0 ? `<span class="badge">Спред ${Number(s.spreadPct).toFixed(2)}%</span>` : ""}
           <span class="muted">Live: ${fmtP(s.livePrice || s.entryPrice)}</span>
@@ -1134,6 +1143,8 @@ function renderState() {
     document.getElementById("setStrictMaker").checked = s.strictMakerFill !== false;
     document.getElementById("setExclMajors").checked = s.excludeMajorsAndTradFi !== false;
     document.getElementById("setBtcGuard").checked = s.btcCorrGuardEnabled !== false;
+    document.getElementById("setWsBtcGuard").checked = s.wsBtcIntraGuardEnabled !== false;
+    document.getElementById("setMaxDirBeta").value = s.maxDirBtcBeta ?? 2.65;
     document.getElementById("setSniperBypass").checked = s.sniperBypassEnabled !== false;
     document.getElementById("setLiqSweep").checked = s.liqSweepEnabled !== false;
     document.getElementById("setLiqSlShield").checked = s.liqSlShieldEnabled !== false;
@@ -1349,9 +1360,10 @@ window.onChartData = function(jsonStr) {
       document.getElementById("csEv").textContent = `EV ${ev >= 0 ? "+" : ""}${ev.toFixed(2)}R`;
       document.getElementById("csFund").textContent = `Fund ${(chartData.fundingBps || 0).toFixed(2)}bp`;
       document.getElementById("csOb").textContent = `OB ${(Number(chartData.obImbalance || 0) * 100).toFixed(0)}%`;
-      const bc = Number(sig.btcCorr24 || 0);
-      const bb = Number(sig.btcBeta24 || 1);
-      document.getElementById("csBtcCorr").textContent = `BTC r=${bc.toFixed(2)} (β=${bb.toFixed(1)})`;
+      const bc = Math.max(Number(sig.btcCorr24 || 0), Number(sig.btcCorr72 || 0));
+      const bd = Number(sig.btcBetaDown || sig.btcBeta24 || 1);
+      const rs = Number(sig.rs24Pct || 0);
+      document.getElementById("csBtcCorr").textContent = `BTC r=${bc.toFixed(2)} β-=${bd.toFixed(1)} RS=${rs >= 0 ? "+" : ""}${rs.toFixed(1)}%`;
       const oid = Number(sig.oiDeltaPct || 0);
       document.getElementById("csOiDelta").textContent = `OI ${oid >= 0 ? "+" : ""}${oid.toFixed(1)}% • Sp ${Number(sig.spreadPct || 0).toFixed(2)}%`;
       const trr = Number(sig.targetRr || 0.35);
@@ -1735,6 +1747,8 @@ function saveSettingsForm() {
     strictMakerFill: document.getElementById("setStrictMaker").checked,
     excludeMajorsAndTradFi: document.getElementById("setExclMajors").checked,
     btcCorrGuardEnabled: document.getElementById("setBtcGuard").checked,
+    wsBtcIntraGuardEnabled: document.getElementById("setWsBtcGuard").checked,
+    maxDirBtcBeta: parseFloat(document.getElementById("setMaxDirBeta").value) || 2.65,
     sniperBypassEnabled: document.getElementById("setSniperBypass").checked,
     liqSweepEnabled: document.getElementById("setLiqSweep").checked,
     liqSlShieldEnabled: document.getElementById("setLiqSlShield").checked,

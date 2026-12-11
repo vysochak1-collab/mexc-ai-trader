@@ -81,7 +81,7 @@ class MonitorService : Service() {
             pcServer?.stop()
         }
 
-        val notif = buildForegroundNotification("⚡ WS Live v25.5 • ${AppRuntime.brain.detectCurrentSession()}")
+        val notif = buildForegroundNotification("⚡ WS Live v25.6 • ${AppRuntime.brain.detectCurrentSession()}")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(FG_NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
@@ -584,7 +584,8 @@ class MonitorService : Service() {
                                 openSlots = AppRuntime.journal.countOpenSlots(),
                                 macroRegime = macroRegime,
                                 obSnapshot = obSnap,
-                                oiDeltaPct = oiDelta
+                                oiDeltaPct = oiDelta,
+                                btcLivePrice = AppRuntime.getTicker("BTCUSDT")?.lastPrice ?: 0.0
                             )
                             delay(45L)
                             if (cand != null && AppRuntime.brain.passesThreshold(cand, settings, ddShieldActive, macroRegime.thresholdBoost)) {
@@ -606,6 +607,9 @@ class MonitorService : Service() {
             var openSlots = AppRuntime.journal.countOpenSlots()
             var openLongs = AppRuntime.journal.countOpenByDirection("LONG")
             var openShorts = AppRuntime.journal.countOpenByDirection("SHORT")
+            var openLongBeta = AppRuntime.journal.sumOpenBtcBetaByDirection("LONG")
+            var openShortBeta = AppRuntime.journal.sumOpenBtcBetaByDirection("SHORT")
+            val effMaxDirBeta = if (ddShieldActive && settings.ddShieldEnabled) minOf(1.85, settings.maxDirBtcBeta) else settings.maxDirBtcBeta
             val dailyFilled = AppRuntime.journal.countFilledOrConfirmedLast24h()
             var sniperBypassUsed = AppRuntime.journal.countSniperBypassLast24h()
             val maxSniperBypassPer24h = 3
@@ -616,6 +620,13 @@ class MonitorService : Service() {
                 if (openSlots >= effMaxSlots) break
                 if (cand.direction == "LONG" && openLongs >= effMaxSameDir) continue
                 if (cand.direction == "SHORT" && openShorts >= effMaxSameDir) continue
+
+                // Portfolio Net BTC-Beta Cap: prevents 3 simultaneous 2x-beta correlated bets in one direction!
+                val candBetaExp = cand.btcPortfolioExposure()
+                if (settings.btcCorrGuardEnabled) {
+                    if (cand.direction == "LONG" && openLongs > 0 && openLongBeta + candBetaExp > effMaxDirBeta) continue
+                    if (cand.direction == "SHORT" && openShorts > 0 && openShortBeta + candBetaExp > effMaxDirBeta) continue
+                }
 
                 val overDailyCap = dailyFilled >= settings.dailyTarget
                 var finalCand = cand
@@ -638,7 +649,13 @@ class MonitorService : Service() {
                 AppRuntime.selectedOverlaySignalId = finalCand.id
                 admittedCount++
                 openSlots++
-                if (finalCand.direction == "LONG") openLongs++ else openShorts++
+                if (finalCand.direction == "LONG") {
+                    openLongs++
+                    openLongBeta += candBetaExp
+                } else {
+                    openShorts++
+                    openShortBeta += candBetaExp
+                }
 
                 AppRuntime.telegram.sendNewSignal(settings, finalCand)
                 pushSignalNotification(finalCand)
@@ -703,7 +720,7 @@ class MonitorService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CH_FOREGROUND)
-            .setContentTitle("MEXC AI Trader v25.5 WS")
+            .setContentTitle("MEXC AI Trader v25.6 CORR-PRO")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setOngoing(true)
