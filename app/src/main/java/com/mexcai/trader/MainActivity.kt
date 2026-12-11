@@ -13,6 +13,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -65,6 +66,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
+    @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppRuntime.ensureInit(this)
@@ -78,9 +80,17 @@ class MainActivity : AppCompatActivity() {
             settings.cacheMode = WebSettings.LOAD_NO_CACHE
             settings.allowFileAccess = false
             settings.allowContentAccess = false
+            settings.allowFileAccessFromFileURLs = false
+            settings.allowUniversalAccessFromFileURLs = false
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             webChromeClient = WebChromeClient()
             webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                    val u = request?.url?.toString() ?: return true
+                    // Strictly allow only local bundled assets inside privileged WebView
+                    return !u.startsWith("file:///android_asset/")
+                }
+
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     pushStateToJs()
@@ -161,7 +171,7 @@ class MainActivity : AppCompatActivity() {
         fun loadChartData(symbol: String, interval: String) {
             Thread {
                 try {
-                    val norm = symbol.uppercase().replace("_", "")
+                    val norm = symbol.uppercase(Locale.US).replace("_", "")
                     val candles = AppRuntime.api.fetchKlines(norm, interval, 160)
                     val c1h = if (interval == "1h") candles else AppRuntime.api.fetchKlines(norm, "1h", 120)
                     val c4h = if (interval == "4h") candles else AppRuntime.api.fetchKlines(norm, "4h", 60)
@@ -178,6 +188,8 @@ class MainActivity : AppCompatActivity() {
                     val green = tickers.values.count { it.change24hPct > 0.0 }
                     val breadth = if (tickers.isNotEmpty()) green.toDouble() / tickers.size else 0.5
 
+                    val settings = AppRuntime.prefs.load()
+                    val (ddActive, _, _) = AppRuntime.journal.getDrawdownShieldState()
                     val evalSig = AppRuntime.brain.evaluateSymbol(
                         symbol = norm,
                         mexcSymbol = tick?.mexcSymbol ?: AppRuntime.api.toMexcSymbol(norm),
@@ -187,7 +199,7 @@ class MainActivity : AppCompatActivity() {
                         ticker = tick,
                         obImbalance = obImb,
                         altBreadth = breadth,
-                        settings = AppRuntime.prefs.load()
+                        settings = settings
                     )
 
                     val activeUserSig = AppRuntime.journal.getActiveUserTrades().firstOrNull { it.symbol == norm }
@@ -205,7 +217,11 @@ class MainActivity : AppCompatActivity() {
                         put("openInterest", tick?.openInterest ?: 0.0)
                         put("obImbalance", obImb)
                         put("currentSession", AppRuntime.brain.detectCurrentSession())
-                        if (evalSig != null) put("evaluatedSignal", evalSig.toJson())
+                        put("effectiveThreshold", AppRuntime.brain.effectiveThreshold(AppRuntime.brain.detectCurrentSession(), settings, ddActive))
+                        if (evalSig != null) {
+                            put("evaluatedSignal", evalSig.toJson())
+                            put("passesAllFilters", AppRuntime.brain.passesThreshold(evalSig, settings, ddActive))
+                        }
                         if (activeUserSig != null) put("activeTrade", activeUserSig.toJson())
                     }
                     sendJsEvent("onChartData", payload.toString())
@@ -216,12 +232,11 @@ class MainActivity : AppCompatActivity() {
             }.start()
         }
 
-
         @JavascriptInterface
         fun fetchLivePrice(symbol: String) {
             Thread {
                 try {
-                    val norm = symbol.uppercase().replace("_", "")
+                    val norm = symbol.uppercase(Locale.US).replace("_", "")
                     val fresh = AppRuntime.api.fetchLiveTicker(norm)
                     if (fresh != null) {
                         AppRuntime.latestTickers[norm] = fresh
@@ -238,6 +253,15 @@ class MainActivity : AppCompatActivity() {
                 } catch (_: Exception) {
                 }
             }.start()
+        }
+
+        @JavascriptInterface
+        fun pinSignalForOverlay(signalJson: String) {
+            try {
+                val sig = SignalRecord.fromJson(JSONObject(signalJson))
+                AppRuntime.pinPreviewForOverlay(sig)
+            } catch (_: Exception) {
+            }
         }
 
         @JavascriptInterface
@@ -293,17 +317,14 @@ class MainActivity : AppCompatActivity() {
                     return@runOnUiThread
                 }
 
-                // Start movable floating overlay
                 val ovIntent = Intent(this@MainActivity, FloatingSignalService::class.java).apply {
                     putExtra(FloatingSignalService.EXTRA_SIGNAL_ID, AppRuntime.selectedOverlaySignalId)
                 }
                 startService(ovIntent)
 
-                // Launch installed MEXC Android App (official Play Store ID + dynamic scan, web only if not installed)
                 val sym = AppRuntime.getTopSignalForOverlay()?.mexcSymbol ?: "BTC_USDT"
                 var launched = false
 
-                // 1) Known official MEXC package IDs (com.mexcpro.client is the official MEXC Global Play Store app)
                 val knownPackages = listOf(
                     "com.mexcpro.client",
                     "com.mexc.global",
@@ -326,7 +347,6 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
-                // 3) Try mexc:// deep-link scheme if supported by installed MEXC build
                 if (!launched) {
                     try {
                         val deepIntent = Intent(Intent.ACTION_VIEW, Uri.parse("mexc://")).apply {
@@ -340,7 +360,6 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
-                // 4) Fallback to web browser ONLY if MEXC app is not installed on the phone
                 if (!launched) {
                     Toast.makeText(
                         this@MainActivity,
@@ -409,7 +428,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun saveSettings(jsonStr: String) {
-            val saved = AppRuntime.prefs.saveFromJson(jsonStr)
+            AppRuntime.prefs.saveFromJson(jsonStr)
             runOnUiThread {
                 Toast.makeText(this@MainActivity, "✅ Налаштування збережено", Toast.LENGTH_SHORT).show()
                 pushStateToJs()
@@ -439,7 +458,7 @@ class MainActivity : AppCompatActivity() {
         fun checkOtaUpdate() {
             Thread {
                 val s = AppRuntime.prefs.load()
-                val info = updater.checkLatestRelease(s.githubOwner, s.githubRepo)
+                val info = updater.checkLatestRelease(s.githubOwner, s.githubRepo, s.githubToken)
                 val out = JSONObject().apply {
                     put("hasUpdate", info.hasUpdate)
                     put("currentVersion", info.currentVersion)

@@ -39,15 +39,15 @@ class TelegramNotifier {
     fun sendNewSignal(settings: AppSettings, s: SignalRecord) {
         val dirEmoji = if (s.direction == "LONG") "🟢 LONG" else "🔴 SHORT"
         val msg = buildString {
-            append("<b>⚡ MEXC AI SIGNAL: ${s.symbol} $dirEmoji</b>\n")
-            append("🧠 AI P_dir: <b>${fmt(s.aiProb * 100, 1)}%</b>\n")
+            append("<b>⚡ MEXC AI v24 SIGNAL: ${s.symbol} $dirEmoji</b>\n")
+            append("🧠 3-Core AI: <b>${fmt(s.aiProb * 100, 1)}%</b> | EV: <b>+${fmt(s.expectedEvR, 2)}R</b>\n")
             append("🎯 Стратегія: <code>${s.strategy}</code>\n")
             append("🕒 Сесія: <b>${s.session}</b>\n")
             append("💰 Maker Вхід: <code>${fmtPrice(s.makerEntryPrice)}</code> (Ринк: ${fmtPrice(s.entryPrice)})\n")
             append("✅ TP: <code>${fmtPrice(s.tpPrice)}</code>\n")
             append("🛑 SL: <code>${fmtPrice(s.slPrice)}</code>\n")
             append("💸 Funding: ${fmt(s.fundingBps, 2)} bps | OB: ${fmt(s.obImbalance * 100, 0)}%\n")
-            append("⏳ TTL лімітки: 15 хв")
+            append("⏳ TTL лімітки: 15 хв (Strict Maker)")
         }
         sendHtml(settings, msg)
     }
@@ -71,7 +71,7 @@ class TelegramNotifier {
             append("<b>$resEmoji$userTag: ${s.symbol} (${s.direction})</b>\n")
             append("🎯 ${s.strategy} | 🕒 ${s.session}\n")
             append("📊 Результат: <b>${fmt(s.pnlPct, 2)}%</b> (${fmt(s.pnlR, 2)}R)\n")
-            append("🧠 ШІ оновлено! Загальний WR: <b>${fmt(wrPct, 1)}%</b> | Навчено: $learnedCount")
+            append("🧠 3-Core ШІ оновлено! Live WR: <b>${fmt(wrPct, 1)}%</b> | Навчено: $learnedCount")
         }
         sendHtml(settings, msg)
     }

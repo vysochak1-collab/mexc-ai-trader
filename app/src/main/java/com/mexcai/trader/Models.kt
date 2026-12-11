@@ -44,11 +44,18 @@ data class SignalRecord(
     val tpPrice: Double,
     val slPrice: Double,
     val aiProb: Double,
+    val expectedEvR: Double = 0.0,
+    val core1Prob: Double = 0.5,
+    val core2Prob: Double = 0.5,
+    val setupValid: Boolean = true,
+    val rejectReason: String = "",
     val fundingBps: Double,
     val obImbalance: Double,
     val createdAt: Long,
     val ttlExpiresAt: Long,
     var status: String = "TRACKING", // TRACKING, ACTIVE_USER, WIN, LOSS, EXPIRED, CLOSED_MANUAL
+    var makerFilled: Boolean = false,
+    var makerFilledAt: Long = 0L,
     var userEntered: Boolean = false,
     var userEntryPrice: Double = 0.0,
     var userEnteredAt: Long = 0L,
@@ -72,11 +79,18 @@ data class SignalRecord(
         put("tpPrice", tpPrice)
         put("slPrice", slPrice)
         put("aiProb", aiProb)
+        put("expectedEvR", expectedEvR)
+        put("core1Prob", core1Prob)
+        put("core2Prob", core2Prob)
+        put("setupValid", setupValid)
+        put("rejectReason", rejectReason)
         put("fundingBps", fundingBps)
         put("obImbalance", obImbalance)
         put("createdAt", createdAt)
         put("ttlExpiresAt", ttlExpiresAt)
         put("status", status)
+        put("makerFilled", makerFilled)
+        put("makerFilledAt", makerFilledAt)
         put("userEntered", userEntered)
         put("userEntryPrice", userEntryPrice)
         put("userEnteredAt", userEnteredAt)
@@ -112,11 +126,18 @@ data class SignalRecord(
                 tpPrice = o.optDouble("tpPrice", 0.0),
                 slPrice = o.optDouble("slPrice", 0.0),
                 aiProb = o.optDouble("aiProb", 0.55),
+                expectedEvR = o.optDouble("expectedEvR", 0.0),
+                core1Prob = o.optDouble("core1Prob", 0.55),
+                core2Prob = o.optDouble("core2Prob", 0.55),
+                setupValid = o.optBoolean("setupValid", true),
+                rejectReason = o.optString("rejectReason", ""),
                 fundingBps = o.optDouble("fundingBps", 0.0),
                 obImbalance = o.optDouble("obImbalance", 0.0),
                 createdAt = o.optLong("createdAt", System.currentTimeMillis()),
                 ttlExpiresAt = o.optLong("ttlExpiresAt", System.currentTimeMillis() + 900_000L),
                 status = o.optString("status", "TRACKING"),
+                makerFilled = o.optBoolean("makerFilled", false),
+                makerFilledAt = o.optLong("makerFilledAt", 0L),
                 userEntered = o.optBoolean("userEntered", false),
                 userEntryPrice = o.optDouble("userEntryPrice", 0.0),
                 userEnteredAt = o.optLong("userEnteredAt", 0L),
@@ -135,11 +156,17 @@ data class SignalRecord(
 data class AppSettings(
     val githubOwner: String = "vysochak1-collab",
     val githubRepo: String = "mexc-ai-trader",
+    val githubToken: String = "",
     val telegramBotToken: String = "",
     val telegramChatId: String = "",
     val telegramEnabled: Boolean = false,
     val pDirThreshold: Double = 0.55,
     val nyOpenBoost: Double = 0.035,
+    val dailyTarget: Int = 7,
+    val maxSlots: Int = 6,
+    val maxSameDir: Int = 3,
+    val ddShieldEnabled: Boolean = true,
+    val strictMakerFill: Boolean = true,
     val scanIntervalSec: Int = 60,
     val pcPort: Int = 8765,
     val pcBroadcastEnabled: Boolean = true,
@@ -149,11 +176,17 @@ data class AppSettings(
     fun toJson(): JSONObject = JSONObject().apply {
         put("githubOwner", githubOwner)
         put("githubRepo", githubRepo)
+        put("githubToken", githubToken)
         put("telegramBotToken", telegramBotToken)
         put("telegramChatId", telegramChatId)
         put("telegramEnabled", telegramEnabled)
         put("pDirThreshold", pDirThreshold)
         put("nyOpenBoost", nyOpenBoost)
+        put("dailyTarget", dailyTarget)
+        put("maxSlots", maxSlots)
+        put("maxSameDir", maxSameDir)
+        put("ddShieldEnabled", ddShieldEnabled)
+        put("strictMakerFill", strictMakerFill)
         put("scanIntervalSec", scanIntervalSec)
         put("pcPort", pcPort)
         put("pcBroadcastEnabled", pcBroadcastEnabled)

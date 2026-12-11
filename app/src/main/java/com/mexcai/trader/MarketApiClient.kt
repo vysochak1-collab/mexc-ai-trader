@@ -24,7 +24,7 @@ class MarketApiClient {
                 requestMethod = "GET"
                 connectTimeout = timeoutMs
                 readTimeout = timeoutMs
-                setRequestProperty("User-Agent", "MexcAiTrader/23.0")
+                setRequestProperty("User-Agent", "MexcAiTrader/24.0")
                 setRequestProperty("Accept", "application/json")
             }
             if (conn.responseCode in 200..299) {
@@ -37,10 +37,6 @@ class MarketApiClient {
         }
     }
 
-    /**
-     * Fetches real-time MEXC Futures tickers (price, fundingRate, openInterest, 24h volume)
-     * and enriches with Binance Futures premiumIndex for nextFundingTime and fallback coverage.
-     */
     fun fetchAllTickers(): Map<String, TickerSnapshot> {
         val result = HashMap<String, TickerSnapshot>()
         val mexcRaw = httpGet("https://contract.mexc.com/api/v1/contract/ticker", 10_000)
@@ -76,7 +72,6 @@ class MarketApiClient {
             }
         }
 
-        // Supplement or fallback via Binance Futures premiumIndex
         val binRaw = httpGet("https://fapi.binance.com/fapi/v1/premiumIndex", 8_000)
         if (!binRaw.isNullOrBlank()) {
             try {
@@ -110,9 +105,6 @@ class MarketApiClient {
         return result
     }
 
-    /**
-     * Fetches REAL klines from MEXC Futures API with seamless fallback to Binance Futures API.
-     */
     fun fetchKlines(symbol: String, interval: String, limit: Int = 220): List<Candle> {
         val normSym = symbol.uppercase().replace("_", "")
         val mexcSym = toMexcSymbol(normSym)
@@ -174,7 +166,6 @@ class MarketApiClient {
             }
         }
 
-        // Fallback: Binance Futures public klines
         val binUrl = "https://fapi.binance.com/fapi/v1/klines?symbol=$normSym&interval=$interval&limit=$limit"
         val binRaw = httpGet(binUrl, 9_000)
         if (!binRaw.isNullOrBlank()) {
@@ -201,9 +192,6 @@ class MarketApiClient {
         return emptyList()
     }
 
-    /**
-     * Fetches live L2 Order Book top-10 bid/ask imbalance in range [-1.0, +1.0].
-     */
     fun fetchOrderBookImbalance(symbol: String): Double {
         val mexcSym = toMexcSymbol(symbol)
         val raw = httpGet("https://contract.mexc.com/api/v1/contract/depth/$mexcSym?limit=10", 5_000)
@@ -237,10 +225,6 @@ class MarketApiClient {
         return 0.0
     }
 
-
-    /**
-     * Fast single-symbol real-time ticker fetch for live chart price line (MEXC primary, Binance fallback).
-     */
     fun fetchLiveTicker(symbol: String): TickerSnapshot? {
         val normSym = symbol.uppercase().replace("_", "")
         val mexcSym = toMexcSymbol(normSym)

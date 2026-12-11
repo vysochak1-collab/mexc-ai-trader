@@ -32,6 +32,8 @@ object AppRuntime {
     var lastScanStatus: String = "Готовий до запуску"
     @Volatile
     var selectedOverlaySignalId: String = ""
+    @Volatile
+    var pinnedOverlayPreview: SignalRecord? = null
 
     fun ensureInit(context: Context) {
         if (initialized) return
@@ -57,11 +59,22 @@ object AppRuntime {
     fun getTopSignalForOverlay(): SignalRecord? {
         if (selectedOverlaySignalId.isNotBlank()) {
             journal.findById(selectedOverlaySignalId)?.let { return it }
+            pinnedOverlayPreview?.takeIf { it.id == selectedOverlaySignalId }?.let { return it }
         }
         val activeUser = journal.getActiveUserTrades().firstOrNull()
         if (activeUser != null) return activeUser
         return journal.getRecentSignals(10).firstOrNull { it.status == "TRACKING" }
+            ?: pinnedOverlayPreview
             ?: journal.getRecentSignals(1).firstOrNull()
+    }
+
+    /**
+     * Pins a chart preview signal for the floating MEXC overlay WITHOUT marking userEntered=true.
+     */
+    fun pinPreviewForOverlay(signal: SignalRecord) {
+        pinnedOverlayPreview = signal
+        selectedOverlaySignalId = signal.id
+        notifyListeners()
     }
 
     fun confirmUserEntry(signal: SignalRecord, actualEntryPrice: Double): SignalRecord {
@@ -69,6 +82,7 @@ object AppRuntime {
         val entryPx = if (actualEntryPrice > 0.0) actualEntryPrice else livePrice
         val updated = journal.markUserEntry(signal, entryPx)
         selectedOverlaySignalId = updated.id
+        pinnedOverlayPreview = null
         val settings = prefs.load()
         Thread {
             telegram.sendTradeEntered(settings, updated)
@@ -79,6 +93,10 @@ object AppRuntime {
 
     fun confirmUserExit(signalId: String, actualExitPrice: Double): SignalRecord? {
         val sig = journal.findById(signalId) ?: return null
+        // Guard against double-close / double-learning
+        if (sig.status == "WIN" || sig.status == "LOSS" || sig.status == "EXPIRED" || sig.status == "CLOSED_MANUAL") {
+            return null
+        }
         val livePrice = latestTickers[sig.symbol]?.lastPrice ?: sig.entryPrice
         val exitPx = if (actualExitPrice > 0.0) actualExitPrice else livePrice
         val baseEntry = if (sig.userEntryPrice > 0.0) sig.userEntryPrice else sig.entryPrice
@@ -121,13 +139,13 @@ object AppRuntime {
 
     fun buildFullStateJson(): JSONObject {
         val settings = prefs.load()
-        val signals = journal.getRecentSignals(40)
+        val signals = journal.getRecentSignals(50)
         val sigArr = JSONArray()
         for (s in signals) {
             val o = s.toJson()
             val live = latestTickers[s.symbol]?.lastPrice ?: s.entryPrice
             o.put("livePrice", live)
-            val base = if (s.userEntryPrice > 0.0) s.userEntryPrice else s.entryPrice
+            val base = if (s.userEntryPrice > 0.0) s.userEntryPrice else if (s.makerFilled) s.makerEntryPrice else s.entryPrice
             val unrealPct = if (base > 0.0) {
                 if (s.direction == "LONG") ((live - base) / base) * 100.0 else ((base - live) / base) * 100.0
             } else 0.0
@@ -135,16 +153,22 @@ object AppRuntime {
             sigArr.put(o)
         }
 
+        val stats = journal.getSummaryStats()
+        val ddActive = stats.optBoolean("ddShieldActive", false)
+        val sess = brain.detectCurrentSession()
+        val effThr = brain.effectiveThreshold(sess, settings, ddActive)
+
         return JSONObject().apply {
             put("appVersion", BuildConfig.VERSION_NAME)
             put("scannerRunning", scannerRunning.get())
-            put("currentSession", brain.detectCurrentSession())
+            put("currentSession", sess)
+            put("effectiveThreshold", effThr)
             put("pcServerUrl", pcServerUrl)
             put("lastScanTime", lastScanTime)
             put("lastScanStatus", lastScanStatus)
             put("selectedOverlaySignalId", selectedOverlaySignalId)
             put("signals", sigArr)
-            put("journalStats", journal.getSummaryStats())
+            put("journalStats", stats)
             put("brain", brain.toBrainJson())
             put("settings", settings.toJson())
         }

@@ -114,19 +114,18 @@ class FloatingSignalService : Service() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundedBg("#EA0D1524", "#38BDF8", 14)
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-            elevation = dp(8).toFloat()
+            background = roundedBg("#F00A1020", "#38BDF8", 16)
+            setPadding(dp(11), dp(9), dp(11), dp(9))
+            elevation = dp(10).toFloat()
         }
 
-        // Draggable Header Bar
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
 
         titleText = TextView(this).apply {
-            text = "📡 MEXC AI..."
+            text = "⚡ MEXC AI v24"
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
@@ -139,7 +138,7 @@ class FloatingSignalService : Service() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(8), dp(2), dp(8), dp(2))
-            background = roundedBg("#1E293B", "#334155", 8)
+            background = roundedBg("#162238", "#2B3D5E", 8)
             setOnClickListener {
                 expanded = !expanded
                 bodyContainer?.visibility = if (expanded) View.VISIBLE else View.GONE
@@ -153,7 +152,7 @@ class FloatingSignalService : Service() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(8), dp(2), dp(8), dp(2))
-            background = roundedBg("#2A1215", "#7F1D1D", 8)
+            background = roundedBg("#2B1218", "#7F1D1D", 8)
             setOnClickListener { stopSelf() }
         }
 
@@ -166,7 +165,6 @@ class FloatingSignalService : Service() {
         header.addView(spacer)
         header.addView(closeBtn)
 
-        // Expandable Body
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(6), 0, 0)
@@ -180,9 +178,9 @@ class FloatingSignalService : Service() {
 
         livePriceText = TextView(this).apply {
             setTextColor(Color.parseColor("#E2E8F0"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, dp(3), 0, dp(4))
+            setPadding(0, dp(3), 0, dp(5))
         }
 
         entryRow = makeCopyableRow("#38BDF8") {
@@ -206,8 +204,8 @@ class FloatingSignalService : Service() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setPadding(dp(10), dp(6), dp(10), dp(6))
-            background = roundedBg("#00E676", "#00E676", 8)
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            background = roundedBg("#00E676", "#00E676", 9)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginEnd = dp(6)
             }
@@ -230,8 +228,8 @@ class FloatingSignalService : Service() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setPadding(dp(10), dp(6), dp(10), dp(6))
-            background = roundedBg("#EF4444", "#F87171", 8)
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            background = roundedBg("#EF4444", "#F87171", 9)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             setOnClickListener {
                 val sig = currentSignal ?: return@setOnClickListener
@@ -262,7 +260,6 @@ class FloatingSignalService : Service() {
         root.addView(header)
         root.addView(body)
 
-        // Smooth drag-to-move anywhere on screen
         attachDragListener(header)
         attachDragListener(root)
 
@@ -277,8 +274,8 @@ class FloatingSignalService : Service() {
         return TextView(this).apply {
             setTextColor(Color.parseColor(colorHex))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setPadding(dp(6), dp(3), dp(6), dp(3))
-            background = roundedBg("#162033", "#25344F", 6)
+            setPadding(dp(7), dp(4), dp(7), dp(4))
+            background = roundedBg("#131E33", "#253450", 7)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -338,7 +335,7 @@ class FloatingSignalService : Service() {
         val sig = AppRuntime.getTopSignalForOverlay()
         currentSignal = sig
         if (sig == null) {
-            titleText?.text = "📡 MEXC AI • Очікування"
+            titleText?.text = "⚡ MEXC AI • Очікування"
             metaText?.text = "Сесія: ${AppRuntime.brain.detectCurrentSession()}"
             livePriceText?.text = "Активних сигналів поки немає"
             entryRow?.text = "Запустіть сканер у додатку"
@@ -348,20 +345,25 @@ class FloatingSignalService : Service() {
         }
 
         val live = AppRuntime.latestTickers[sig.symbol]?.lastPrice ?: sig.entryPrice
-        val base = if (sig.userEntryPrice > 0.0) sig.userEntryPrice else sig.entryPrice
+        val base = if (sig.userEntryPrice > 0.0) sig.userEntryPrice else if (sig.makerFilled) sig.makerEntryPrice else sig.entryPrice
         val pnlPct = if (base > 0.0) {
             if (sig.direction == "LONG") ((live - base) / base) * 100.0 else ((base - live) / base) * 100.0
         } else 0.0
 
         val dirTag = if (sig.direction == "LONG") "🟢 LONG" else "🔴 SHORT"
         val aiPct = String.format(Locale.US, "%.1f%%", sig.aiProb * 100.0)
+        val evTxt = String.format(Locale.US, "+%.2fR", sig.expectedEvR)
         titleText?.text = "${sig.symbol} $dirTag ($aiPct)"
 
-        val statusBadge = if (sig.userEntered) "✅ В УГОДІ" else sig.status
-        metaText?.text = "🎯 ${sig.strategy}\n🕒 ${sig.session} • $statusBadge"
+        val statusBadge = when {
+            sig.userEntered -> "✅ В УГОДІ"
+            sig.makerFilled -> "⚡ MAKER FILL"
+            else -> sig.status
+        }
+        metaText?.text = "🎯 ${sig.strategy} | EV $evTxt\n🕒 ${sig.session} • $statusBadge"
 
         val sign = if (pnlPct >= 0) "+" else ""
-        livePriceText?.text = "Ціна: ${fmtPrice(live)}  (${sign}${String.format(Locale.US, "%.2f", pnlPct)}%)"
+        livePriceText?.text = "Live: ${fmtPrice(live)}  (${sign}${String.format(Locale.US, "%.2f", pnlPct)}%)"
         livePriceText?.setTextColor(Color.parseColor(if (pnlPct >= 0) "#00E676" else "#F87171"))
 
         entryRow?.text = "Maker Вхід: ${fmtPrice(sig.makerEntryPrice)}  📋"

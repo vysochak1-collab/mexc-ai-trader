@@ -10,6 +10,7 @@ import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URLDecoder
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
 class PcBridgeServer(private val context: Context) {
@@ -23,7 +24,7 @@ class PcBridgeServer(private val context: Context) {
         try {
             context.assets.open("pc_dashboard.html").bufferedReader().use { it.readText() }
         } catch (_: Exception) {
-            "<html><body style='background:#0b0f17;color:#fff;font-family:sans-serif;padding:20px'><h2>MEXC AI Trader PC Bridge</h2><p>API available at /api/state</p></body></html>"
+            "<html><body style='background:#070b14;color:#fff;font-family:sans-serif;padding:20px'><h2>MEXC AI Trader PC Bridge</h2><p>API available at /api/state</p></body></html>"
         }
     }
 
@@ -41,7 +42,11 @@ class PcBridgeServer(private val context: Context) {
                 while (running.get()) {
                     try {
                         val client = ss.accept()
-                        Thread { handleClient(client) }.start()
+                        if (isLocalLanAddress(client.inetAddress?.hostAddress ?: "")) {
+                            Thread { handleClient(client) }.start()
+                        } else {
+                            try { client.close() } catch (_: Exception) {}
+                        }
                     } catch (_: Exception) {
                         if (!running.get()) break
                     }
@@ -69,6 +74,14 @@ class PcBridgeServer(private val context: Context) {
         AppRuntime.pcServerUrl = ""
     }
 
+    private fun isLocalLanAddress(ip: String): Boolean {
+        return ip == "127.0.0.1" ||
+            ip == "::1" ||
+            ip.startsWith("192.168.") ||
+            ip.startsWith("10.") ||
+            ip.startsWith("172.")
+    }
+
     private fun readHttpRequest(input: InputStream): Triple<String, String, String>? {
         val headerBuf = ByteArrayOutputStream()
         var b: Int
@@ -92,7 +105,7 @@ class PcBridgeServer(private val context: Context) {
         val reqLine = lines.firstOrNull()?.trim() ?: return null
         val parts = reqLine.split(" ")
         if (parts.size < 2) return null
-        val method = parts[0].uppercase()
+        val method = parts[0].uppercase(Locale.US)
         val rawTarget = parts[1]
 
         var contentLength = 0
@@ -184,7 +197,7 @@ class PcBridgeServer(private val context: Context) {
     private fun handlePcAction(bodyStr: String, queryParams: Map<String, String>): String {
         return try {
             val req = if (bodyStr.trim().startsWith("{")) JSONObject(bodyStr) else JSONObject()
-            val action = req.optString("action", queryParams["action"] ?: "").trim().lowercase()
+            val action = req.optString("action", queryParams["action"] ?: "").trim().lowercase(Locale.US)
             val signalId = req.optString("signalId", queryParams["signalId"] ?: "").trim()
             val price = if (req.has("price")) {
                 req.optDouble("price", 0.0)
@@ -213,11 +226,11 @@ class PcBridgeServer(private val context: Context) {
                         JSONObject()
                             .put("ok", true)
                             .put("action", "exit")
-                            .put("message", "Вихід: ${upd.symbol} ${upd.status} (${String.format(java.util.Locale.US, "%.2f", upd.pnlPct)}%)")
+                            .put("message", "Вихід: ${upd.symbol} ${upd.status} (${String.format(Locale.US, "%.2f", upd.pnlPct)}%)")
                             .put("signal", upd.toJson())
                             .toString()
                     } else {
-                        JSONObject().put("ok", false).put("error", "Сигнал не знайдено ($signalId)").toString()
+                        JSONObject().put("ok", false).put("error", "Сигнал вже закрито або не знайдено").toString()
                     }
                 }
                 else -> JSONObject().put("ok", false).put("error", "Невідома дія: $action").toString()

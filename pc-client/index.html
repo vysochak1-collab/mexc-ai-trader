@@ -3,14 +3,19 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>MEXC AI Trader — PC Live Bridge & Mini-Widget</title>
+<title>MEXC AI Trader v24 PRO — PC Bridge & Mini-Widget</title>
 <style>
   :root {
-    --bg: #0B0F17; --card: #121A29; --card2: #1A2438; --border: #253450;
-    --text: #E2E8F0; --muted: #94A3B8; --green: #00E676; --red: #FF5252; --blue: #38BDF8; --amber: #FBBF24;
+    --bg: #060A13; --card: #0F182B; --card2: #16233C; --border: rgba(148,163,184,0.18);
+    --text: #F1F5F9; --muted: #8FA3BF; --green: #00E676; --red: #FF5263; --blue: #38BDF8; --amber: #FBBF24; --purple: #A78BFA;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); font-family: "Segoe UI", system-ui, sans-serif; padding: 16px; }
+  body {
+    margin: 0; padding: 18px;
+    background: radial-gradient(circle at 12% -10%, rgba(56,189,248,0.12), transparent 40%), var(--bg);
+    color: var(--text); font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
   body.mini-mode { padding: 10px; }
   .header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; border-bottom: 1px solid var(--border); padding-bottom: 12px; }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -21,54 +26,54 @@
   }
   button:hover { filter: brightness(1.14); }
   button:active { transform: scale(0.97); }
-  button:disabled { opacity: 0.55; cursor: not-allowed; }
   .btn-pip { background: linear-gradient(135deg, #38BDF8, #00E676); color: #041621; border: none; font-size: 13px; padding: 10px 15px; }
   .btn-mexc { background: linear-gradient(135deg, #FBBF24, #F59E0B); color: #1C1202; border: none; }
-  .btn-green { background: var(--green); color: #041E11; border: none; }
-  .btn-red { background: var(--red); color: #fff; border: none; }
-  .btn-blue { background: var(--blue); color: #041621; border: none; }
-  input { background: var(--card2); border: 1px solid var(--border); color: var(--text); padding: 9px 12px; border-radius: 9px; width: 230px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; }
-  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 14px; }
+  .btn-green { background: linear-gradient(135deg, #00E676, #00C853); color: #041E11; border: none; }
+  .btn-red { background: linear-gradient(135deg, #FF5263, #E11D48); color: #fff; border: none; }
+  input { background: rgba(8,14,26,0.9); border: 1px solid var(--border); color: var(--text); padding: 9px 12px; border-radius: 10px; width: 230px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(345px, 1fr)); gap: 13px; }
+  .card {
+    background: linear-gradient(180deg, rgba(17,27,48,0.95), rgba(11,18,34,0.98));
+    border: 1px solid var(--border); border-radius: 16px; padding: 14px;
+    box-shadow: 0 8px 26px rgba(0,0,0,0.3);
+  }
   .sig-card { border-left: 4px solid var(--blue); }
   .sig-card.LONG { border-left-color: var(--green); }
   .sig-card.SHORT { border-left-color: var(--red); }
   .sig-card.ACTIVE_USER { box-shadow: 0 0 0 1.5px var(--amber); }
-  .badge { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; background: var(--card2); color: var(--blue); border: 1px solid var(--border); }
-  .badge.LONG { color: var(--green); border-color: rgba(0,230,118,0.4); }
-  .badge.SHORT { color: var(--red); border-color: rgba(255,82,82,0.4); }
-  .badge.SESS { color: var(--amber); border-color: rgba(251,191,36,0.4); }
+  .badge { display: inline-block; padding: 3px 8px; border-radius: 7px; font-size: 11px; font-weight: 800; background: var(--card2); color: var(--blue); border: 1px solid var(--border); }
+  .badge.LONG { color: var(--green); border-color: rgba(0,230,118,0.4); background: rgba(0,230,118,0.12); }
+  .badge.SHORT { color: var(--red); border-color: rgba(255,82,99,0.4); background: rgba(255,82,99,0.12); }
+  .badge.SESS { color: var(--amber); border-color: rgba(251,191,36,0.4); background: rgba(251,191,36,0.12); }
   .badge.ACTIVE_USER { color: #1C1202; background: var(--amber); border-color: var(--amber); }
   .badge.WIN { color: var(--green); background: rgba(0,230,118,0.16); }
-  .badge.LOSS { color: var(--red); background: rgba(255,82,82,0.16); }
+  .badge.LOSS { color: var(--red); background: rgba(255,82,99,0.16); }
   .lvl {
     display: flex; justify-content: space-between; font-family: ui-monospace, monospace;
-    background: var(--card2); padding: 6px 10px; border-radius: 8px; margin-top: 6px;
-    cursor: pointer; border: 1px solid transparent;
+    background: rgba(8,14,26,0.85); padding: 7px 10px; border-radius: 9px; margin-top: 6px;
+    cursor: pointer; border: 1px solid var(--border);
   }
   .lvl:hover { border-color: var(--blue); }
 
-  /* Toast notification */
   #toastBar {
     position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
-    background: #16233A; color: #fff; border: 1.5px solid var(--blue);
-    padding: 10px 16px; border-radius: 10px; font-weight: 700; font-size: 13px;
-    box-shadow: 0 10px 30px rgba(0,0,0,0.6); z-index: 10000;
+    background: #132038; color: #fff; border: 1.5px solid var(--blue);
+    padding: 10px 18px; border-radius: 11px; font-weight: 700; font-size: 13px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.65); z-index: 10000;
     opacity: 0; pointer-events: none; transition: opacity 0.18s;
   }
   #toastBar.show { opacity: 1; }
   #toastBar.ok { border-color: var(--green); color: var(--green); }
   #toastBar.err { border-color: var(--red); color: #FCA5A5; }
 
-  /* Movable in-page mini-widget */
   #floatingFallback {
-    display: none; position: fixed; top: 76px; right: 20px; width: 335px; z-index: 9999;
-    background: rgba(13, 21, 36, 0.98); border: 2px solid var(--blue); border-radius: 14px;
-    box-shadow: 0 14px 40px rgba(0,0,0,0.7); overflow: hidden;
+    display: none; position: fixed; top: 76px; right: 20px; width: 340px; z-index: 9999;
+    background: rgba(11, 18, 34, 0.98); border: 2px solid var(--blue); border-radius: 15px;
+    box-shadow: 0 14px 40px rgba(0,0,0,0.75); overflow: hidden;
   }
   #floatingFallback.show { display: block; }
   .drag-bar {
-    background: #16233A; padding: 8px 12px; cursor: move; display: flex; justify-content: space-between;
+    background: #16233C; padding: 9px 12px; cursor: move; display: flex; justify-content: space-between;
     align-items: center; user-select: none; font-weight: 800; font-size: 13px;
   }
 </style>
@@ -78,8 +83,8 @@
 <div id="fullView">
   <div class="header">
     <div>
-      <h2 style="margin:0">⚡ MEXC AI Trader — PC Live Bridge</h2>
-      <div style="color:var(--muted);font-size:12px" id="connStatus">Підключення до телефону...</div>
+      <h2 style="margin:0;font-size:19px">⚡ MEXC AI Trader v24 PRO — PC Bridge</h2>
+      <div style="color:var(--muted);font-size:12px;margin-top:2px" id="connStatus">Підключення до телефону...</div>
     </div>
     <div class="row">
       <input id="apiBaseInput" placeholder="http://192.168.1.x:8765" />
@@ -93,26 +98,26 @@
   <div class="row" style="margin-bottom:14px">
     <span class="badge SESS" id="pcSess">Сесія: --</span>
     <span class="badge" id="pcWr">Live WR: --</span>
-    <span class="badge" id="pcLearned">ШІ навчено: --</span>
+    <span class="badge" id="pcPf">PF: --</span>
+    <span class="badge" id="pcSlots">Слоти: --</span>
+    <span class="badge" id="pcShield">Shield: --</span>
     <span class="badge" id="pcScan">Статус: --</span>
   </div>
 
   <div class="grid" id="pcSignalsGrid"></div>
 </div>
 
-<!-- Standalone mini-window root (when opened with ?mode=mini) -->
 <div id="miniOnlyView" style="display:none">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border)">
-    <b style="font-size:13px;color:var(--blue)">📡 MEXC AI Mini-Widget</b>
+    <b style="font-size:13px;color:var(--blue)">⚡ MEXC AI v24 Mini-Widget</b>
     <span id="miniConnDot" style="font-size:11px;color:var(--green)">● LIVE</span>
   </div>
   <div id="miniOnlyBody"></div>
 </div>
 
-<!-- In-page draggable mini-widget -->
 <div id="floatingFallback">
   <div class="drag-bar" id="fallbackDrag">
-    <span>📡 MEXC AI Mini-Tab (Перетягни)</span>
+    <span>⚡ MEXC AI Mini-Tab (Перетягни)</span>
     <button id="btnCloseFallback" style="padding:2px 8px">✕</button>
   </div>
   <div id="fallbackBody" style="padding:12px"></div>
@@ -129,7 +134,6 @@ let apiBase = (location.protocol === "http:" || location.protocol === "https:") 
   ? location.origin
   : (localStorage.getItem("mexc_ai_pc_host") || "http://192.168.1.100:8765");
 if (urlParams.get("host")) apiBase = urlParams.get("host");
-
 document.getElementById("apiBaseInput").value = apiBase;
 
 if (isMiniMode) {
@@ -146,7 +150,6 @@ let actionBusy = false;
 let pipWin = null;
 let toastTimer = null;
 
-// Prevent DOM re-rendering while user is pressing mouse/touch on any button
 window.addEventListener("pointerdown", () => { pointerActive = true; }, true);
 window.addEventListener("pointerup", () => { setTimeout(() => { pointerActive = false; }, 120); }, true);
 window.addEventListener("pointercancel", () => { pointerActive = false; }, true);
@@ -201,7 +204,6 @@ async function sendAction(action, signalId, price) {
   const qs = `action=${encodeURIComponent(action)}&signalId=${encodeURIComponent(signalId)}&price=${encodeURIComponent(numPrice)}`;
 
   try {
-    // Use text/plain to avoid CORS preflight AND keep GET query params as bulletproof backup
     const r = await fetch(`${apiBase}/api/action?${qs}`, {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=UTF-8" },
@@ -211,21 +213,18 @@ async function sendAction(action, signalId, price) {
     const data = await r.json();
     if (data && data.ok) {
       showToast("✅ " + (data.message || "Збережено на телефоні!"), "ok");
-      lastGridHash = "";
-      lastMiniHash = "";
+      lastGridHash = ""; lastMiniHash = "";
       await pollPhone(true);
     } else {
       showToast("❌ " + ((data && data.error) || "Помилка дії"), "err");
     }
   } catch (e1) {
-    // Second attempt: pure GET request (zero CORS/body edge cases)
     try {
       const r2 = await fetch(`${apiBase}/api/action?${qs}`, { cache: "no-store" });
       const data2 = await r2.json();
       if (data2 && data2.ok) {
         showToast("✅ " + (data2.message || "Збережено!"), "ok");
-        lastGridHash = "";
-        lastMiniHash = "";
+        lastGridHash = ""; lastMiniHash = "";
         await pollPhone(true);
       } else {
         showToast("❌ " + ((data2 && data2.error) || "Помилка дії"), "err");
@@ -251,7 +250,7 @@ function getActiveSignal() {
 
 function buildMiniWidgetHtml(sig) {
   if (!sig) {
-    return `<div style="color:#94A3B8;text-align:center;padding:18px;font-size:13px">
+    return `<div style="color:#8FA3BF;text-align:center;padding:18px;font-size:13px">
       Очікування активного сигналу з телефону...
       <div style="margin-top:12px">
         <button data-act="mexc" data-mexc="BTC_USDT" class="btn-mexc" style="width:100%;padding:10px;border-radius:9px;font-weight:800;cursor:pointer">🚀 Перейти в MEXC Futures</button>
@@ -261,10 +260,11 @@ function buildMiniWidgetHtml(sig) {
   const mSym = toMexcSym(sig);
   const pnl = Number(sig.livePnlPct || 0);
   const livePx = Number(sig.livePrice || sig.entryPrice || 0);
-  const pnlCol = pnl >= 0 ? "#00E676" : "#FF5252";
-  const dirCol = sig.direction === "LONG" ? "#00E676" : "#FF5252";
-  const isClosed = sig.status === "WIN" || sig.status === "LOSS" || sig.status === "CLOSED_MANUAL";
-  const statusTag = sig.status === "ACTIVE_USER" ? "✅ В УГОДІ" : sig.status;
+  const evR = Number(sig.expectedEvR || 0);
+  const pnlCol = pnl >= 0 ? "#00E676" : "#FF5263";
+  const dirCol = sig.direction === "LONG" ? "#00E676" : "#FF5263";
+  const isClosed = sig.status === "WIN" || sig.status === "LOSS" || sig.status === "EXPIRED" || sig.status === "CLOSED_MANUAL";
+  const statusTag = sig.status === "ACTIVE_USER" ? "✅ В УГОДІ" : (sig.makerFilled ? "⚡ MAKER FILL" : sig.status);
 
   return `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
@@ -273,46 +273,43 @@ function buildMiniWidgetHtml(sig) {
         <span style="margin-left:5px;padding:2px 7px;border-radius:6px;font-size:11px;font-weight:800;color:${dirCol};border:1px solid ${dirCol}">${sig.direction}</span>
       </div>
       <div style="text-align:right">
-        <div style="color:#38BDF8;font-weight:800;font-size:13px">AI ${(sig.aiProb * 100).toFixed(1)}%</div>
+        <div style="color:#38BDF8;font-weight:800;font-size:13px">AI ${(sig.aiProb * 100).toFixed(1)}% (${evR >= 0 ? "+" : ""}${evR.toFixed(2)}R)</div>
         <div style="color:${pnlCol};font-size:12px;font-weight:700">${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}%</div>
       </div>
     </div>
-    <div style="font-size:11px;color:#94A3B8;margin-bottom:7px;display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap">
+    <div style="font-size:11px;color:#8FA3BF;margin-bottom:7px;display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap">
       <span>🎯 <b style="color:#38BDF8">${sig.strategy}</b></span>
       <span>🕒 <b style="color:#FBBF24">${sig.session}</b> • <b>${statusTag}</b></span>
     </div>
     <div style="font-size:13px;font-weight:700;margin-bottom:6px">Live ціна: ${fmtP(livePx)}</div>
-    <div data-act="copy" data-val="${fmtP(sig.makerEntryPrice)}" data-lbl="Maker" style="cursor:pointer;display:flex;justify-content:space-between;background:#1A2438;padding:6px 9px;border-radius:8px;margin-bottom:5px;font-family:monospace;color:#38BDF8">
+    <div data-act="copy" data-val="${fmtP(sig.makerEntryPrice)}" data-lbl="Maker" style="cursor:pointer;display:flex;justify-content:space-between;background:#132038;padding:6px 9px;border-radius:8px;margin-bottom:5px;font-family:monospace;color:#38BDF8">
       <span>Maker Вхід</span><b>${fmtP(sig.makerEntryPrice)} 📋</b>
     </div>
-    <div data-act="copy" data-val="${fmtP(sig.tpPrice)}" data-lbl="TP" style="cursor:pointer;display:flex;justify-content:space-between;background:#1A2438;padding:6px 9px;border-radius:8px;margin-bottom:5px;font-family:monospace;color:#00E676">
+    <div data-act="copy" data-val="${fmtP(sig.tpPrice)}" data-lbl="TP" style="cursor:pointer;display:flex;justify-content:space-between;background:#132038;padding:6px 9px;border-radius:8px;margin-bottom:5px;font-family:monospace;color:#00E676">
       <span>Take Profit</span><b>${fmtP(sig.tpPrice)} 📋</b>
     </div>
-    <div data-act="copy" data-val="${fmtP(sig.slPrice)}" data-lbl="SL" style="cursor:pointer;display:flex;justify-content:space-between;background:#1A2438;padding:6px 9px;border-radius:8px;margin-bottom:9px;font-family:monospace;color:#FF5252">
+    <div data-act="copy" data-val="${fmtP(sig.slPrice)}" data-lbl="SL" style="cursor:pointer;display:flex;justify-content:space-between;background:#132038;padding:6px 9px;border-radius:8px;margin-bottom:9px;font-family:monospace;color:#FF5263">
       <span>Stop Loss</span><b>${fmtP(sig.slPrice)} 📋</b>
     </div>
     <button data-act="mexc" data-mexc="${mSym}" style="width:100%;margin-bottom:7px;padding:9px;border:none;border-radius:8px;background:linear-gradient(135deg,#FBBF24,#F59E0B);color:#1C1202;font-weight:800;cursor:pointer">
       🚀 Перейти в MEXC (${mSym})
     </button>
     ${isClosed
-      ? `<div style="text-align:center;padding:8px;border-radius:8px;background:#16233A;font-weight:800;color:${sig.pnlPct >= 0 ? '#00E676' : '#FF5252'}">Закрито: ${sig.status} (${Number(sig.pnlPct || 0).toFixed(2)}% | ${Number(sig.pnlR || 0).toFixed(2)}R)</div>`
+      ? `<div style="text-align:center;padding:8px;border-radius:8px;background:#16233C;font-weight:800;color:${sig.pnlPct >= 0 ? '#00E676' : '#FF5263'}">Закрито: ${sig.status} (${Number(sig.pnlPct || 0).toFixed(2)}% | ${Number(sig.pnlR || 0).toFixed(2)}R)</div>`
       : `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
           <button data-act="enter" data-id="${sig.id}" data-price="${livePx}" style="padding:9px;border:none;border-radius:8px;background:${sig.userEntered ? '#1E3A2F' : '#00E676'};color:${sig.userEntered ? '#00E676' : '#041E11'};border:${sig.userEntered ? '1px solid #00E676' : 'none'};font-weight:800;cursor:pointer">${sig.userEntered ? '✅ У позиції' : '✅ Зайшов'}</button>
-          <button data-act="exit" data-id="${sig.id}" data-price="${livePx}" style="padding:9px;border:none;border-radius:8px;background:#FF5252;color:#fff;font-weight:800;cursor:pointer">🏁 Вийшов</button>
+          <button data-act="exit" data-id="${sig.id}" data-price="${livePx}" style="padding:9px;border:none;border-radius:8px;background:#FF5263;color:#fff;font-weight:800;cursor:pointer">🏁 Вийшов</button>
         </div>`
     }
   `;
 }
 
-// Unified delegated click handler for main page, fallback mini-panel, and standalone ?mode=mini window
 function handleDelegatedClick(e) {
   const target = e.target.closest("[data-act]");
   if (!target) return;
   const act = target.getAttribute("data-act");
   if (act === "enter" || act === "exit") {
-    const id = target.getAttribute("data-id");
-    const price = target.getAttribute("data-price");
-    sendAction(act, id, price);
+    sendAction(act, target.getAttribute("data-id"), target.getAttribute("data-price"));
   } else if (act === "mexc") {
     openMexcPage(target.getAttribute("data-mexc"));
   } else if (act === "copy") {
@@ -323,47 +320,39 @@ function handleDelegatedClick(e) {
     openPcMiniWidget();
   }
 }
-
 document.addEventListener("click", handleDelegatedClick);
 
 async function openPcMiniWidget() {
   const sig = getActiveSignal();
   const sId = sig ? sig.id : selectedId;
-
-  // 1) True Always-on-Top Document Picture-in-Picture (works on https:// or localhost)
   if ("documentPictureInPicture" in window) {
     try {
-      pipWin = await window.documentPictureInPicture.requestWindow({ width: 355, height: 430 });
-      pipWin.document.body.style.cssText = "margin:0;padding:12px;background:#0B0F17;color:#E2E8F0;font-family:'Segoe UI',system-ui,sans-serif;";
+      pipWin = await window.documentPictureInPicture.requestWindow({ width: 355, height: 435 });
+      pipWin.document.body.style.cssText = "margin:0;padding:12px;background:#060A13;color:#F1F5F9;font-family:'Inter','Segoe UI',sans-serif;";
       pipWin.document.body.innerHTML = `<div id="pipRoot"></div>`;
       pipWin.document.addEventListener("click", handleDelegatedClick);
       lastMiniHash = "";
       updateMiniWidgets(true);
       return;
-    } catch (e) {
-      console.warn("PiP unavailable:", e);
-    }
+    } catch (e) {}
   }
-
-  // 2) Standalone compact movable OS browser popup window (works on http://192.168.x.x:8765!)
   const miniUrl = `${apiBase}/?mode=mini&signalId=${encodeURIComponent(sId)}&host=${encodeURIComponent(apiBase)}`;
-  const pop = window.open(miniUrl, "mexc_ai_mini_window", "popup=yes,width=365,height=470,left=80,top=80,resizable=yes,scrollbars=no");
+  const pop = window.open(miniUrl, "mexc_ai_mini_window", "popup=yes,width=365,height=475,left=80,top=80,resizable=yes,scrollbars=no");
   if (pop) {
     pop.focus();
     showToast("🪟 Відкрито окреме міні-вікно — перетягніть поверх MEXC", "ok");
   } else {
-    // 3) Fallback if browser blocked popups: in-page draggable floating card
     document.getElementById("floatingFallback").classList.add("show");
     lastMiniHash = "";
     updateMiniWidgets(true);
-    showToast("📌 Відкрито вбудовану міні-вкладку (дозвольте pop-up для окремого вікна)", "ok");
+    showToast("📌 Відкрито вбудовану міні-вкладку", "ok");
   }
 }
 
 function updateMiniWidgets(force = false) {
   if (pointerActive && !force) return;
   const sig = getActiveSignal();
-  const hash = sig ? `${sig.id}|${sig.status}|${sig.userEntered}|${fmtP(sig.livePrice)}|${Number(sig.livePnlPct||0).toFixed(2)}` : "none";
+  const hash = sig ? `${sig.id}|${sig.status}|${sig.makerFilled}|${sig.userEntered}|${fmtP(sig.livePrice)}|${Number(sig.livePnlPct||0).toFixed(2)}` : "none";
   if (!force && hash === lastMiniHash) return;
   lastMiniHash = hash;
 
@@ -381,37 +370,38 @@ function updateMiniWidgets(force = false) {
 
 function renderDashboard(force = false) {
   if (!state) return;
-  if (isMiniMode) {
-    updateMiniWidgets(force);
-    return;
-  }
+  if (isMiniMode) { updateMiniWidgets(force); return; }
 
-  document.getElementById("pcSess").textContent = "Сесія: " + (state.currentSession || "--");
   const st = state.journalStats || {};
+  const set = state.settings || {};
+  document.getElementById("pcSess").textContent = "Сесія: " + (state.currentSession || "--");
   document.getElementById("pcWr").textContent = "Live WR: " + Number(st.winrate || 0).toFixed(1) + "%";
-  document.getElementById("pcLearned").textContent = "ШІ навчено: " + ((state.brain && state.brain.learnedTrades) || 0);
+  document.getElementById("pcPf").textContent = "PF: " + Number(st.profitFactor || 0).toFixed(2);
+  document.getElementById("pcSlots").textContent = `Слоти: ${st.openSlots || 0}/${set.maxSlots || 6} (24h: ${st.dailyCount24h || 0}/${set.dailyTarget || 7})`;
+  document.getElementById("pcShield").textContent = st.ddShieldActive ? "🛡 DD-SHIELD ON" : "🛡 Shield OK";
   document.getElementById("pcScan").textContent = state.lastScanStatus || "--";
 
   if (!pointerActive || force) {
     const sigs = (state.signals || []).slice(0, 18);
-    const gridHash = sigs.map(s => `${s.id}:${s.status}:${s.userEntered}:${fmtP(s.livePrice)}:${Number(s.livePnlPct||0).toFixed(2)}`).join("|");
+    const gridHash = sigs.map(s => `${s.id}:${s.status}:${s.makerFilled}:${s.userEntered}:${fmtP(s.livePrice)}:${Number(s.livePnlPct||0).toFixed(2)}`).join("|");
     if (force || gridHash !== lastGridHash) {
       lastGridHash = gridHash;
       const grid = document.getElementById("pcSignalsGrid");
       grid.innerHTML = sigs.map(s => {
         const mSym = toMexcSym(s);
         const pnl = Number(s.livePnlPct || 0);
+        const evR = Number(s.expectedEvR || 0);
         const livePx = Number(s.livePrice || s.entryPrice || 0);
-        const isClosed = s.status === "WIN" || s.status === "LOSS" || s.status === "CLOSED_MANUAL";
+        const isClosed = s.status === "WIN" || s.status === "LOSS" || s.status === "EXPIRED" || s.status === "CLOSED_MANUAL";
         return `<div class="card sig-card ${s.direction} ${s.status}">
           <div style="display:flex;justify-content:space-between;align-items:center">
             <div>
               <b style="font-size:16px">${s.symbol}</b>
               <span class="badge ${s.direction}">${s.direction}</span>
-              <span class="badge ${s.status}">${s.status === "ACTIVE_USER" ? "✅ В УГОДІ" : s.status}</span>
+              <span class="badge ${s.status}">${s.status === "ACTIVE_USER" ? "✅ В УГОДІ" : (s.makerFilled ? "⚡ FILL" : s.status)}</span>
             </div>
             <div style="text-align:right">
-              <b style="color:var(--blue)">AI ${(s.aiProb * 100).toFixed(1)}%</b>
+              <b style="color:var(--blue)">AI ${(s.aiProb * 100).toFixed(1)}% (${evR >= 0 ? "+" : ""}${evR.toFixed(2)}R)</b>
               <div style="font-size:12px;color:${pnl >= 0 ? 'var(--green)' : 'var(--red)'}">${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}%</div>
             </div>
           </div>
@@ -455,14 +445,13 @@ async function pollPhone(force = false) {
   } catch (e) {
     if (isMiniMode) {
       document.getElementById("miniConnDot").textContent = "● OFFLINE";
-      document.getElementById("miniConnDot").style.color = "#FF5252";
+      document.getElementById("miniConnDot").style.color = "#FF5263";
     } else {
-      document.getElementById("connStatus").innerHTML = `<span style="color:var(--red)">● Немає зв'язку (${apiBase})</span> — перевірте, що телефон у тій самій Wi-Fi мережі і сканер запущено.`;
+      document.getElementById("connStatus").innerHTML = `<span style="color:var(--red)">● Немає зв'язку (${apiBase})</span> — перевірте Wi-Fi та чи запущено сканер.`;
     }
   }
 }
 
-// Header controls
 document.getElementById("btnConnect").addEventListener("click", () => {
   apiBase = document.getElementById("apiBaseInput").value.trim().replace(/\/$/, "");
   localStorage.setItem("mexc_ai_pc_host", apiBase);
@@ -479,7 +468,6 @@ document.getElementById("btnCloseFallback").addEventListener("click", () => {
   document.getElementById("floatingFallback").classList.remove("show");
 });
 
-// Make in-page fallback panel draggable on PC
 (function() {
   const box = document.getElementById("floatingFallback");
   const bar = document.getElementById("fallbackDrag");

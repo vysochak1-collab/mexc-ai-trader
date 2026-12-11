@@ -19,7 +19,7 @@ class GitHubUpdater(private val context: Context) {
         val releaseNotes: String
     )
 
-    fun checkLatestRelease(owner: String, repo: String): UpdateInfo {
+    fun checkLatestRelease(owner: String, repo: String, token: String = ""): UpdateInfo {
         val current = BuildConfig.VERSION_NAME
         if (owner.isBlank() || repo.isBlank()) {
             return UpdateInfo(false, current, current, "", "Вкажіть GitHub Owner та Repo у Налаштуваннях.")
@@ -33,9 +33,18 @@ class GitHubUpdater(private val context: Context) {
                 readTimeout = 10_000
                 setRequestProperty("Accept", "application/vnd.github+json")
                 setRequestProperty("User-Agent", "MexcAiTrader/$current")
+                if (token.isNotBlank()) {
+                    setRequestProperty("Authorization", "Bearer $token")
+                }
             }
-            if (conn.responseCode !in 200..299) {
-                return UpdateInfo(false, current, current, "", "GitHub API відповів HTTP ${conn.responseCode}. Перевірте назву репозиторію або наявність Release.")
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                val hint = if (code == 404) {
+                    "HTTP 404: репозиторій приватний (додайте GitHub Token) або ще немає опублікованого Release."
+                } else {
+                    "GitHub API відповів HTTP $code."
+                }
+                return UpdateInfo(false, current, current, "", hint)
             }
             val raw = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
             val json = JSONObject(raw)
@@ -43,7 +52,7 @@ class GitHubUpdater(private val context: Context) {
             val notes = json.optString("body", "")
             var apkUrl = json.optString("html_url", "")
             val assets = json.optJSONArray("assets")
-            if (assets != null) {
+            if (assets != null && token.isBlank()) {
                 for (i in 0 until assets.length()) {
                     val a = assets.optJSONObject(i) ?: continue
                     val name = a.optString("name", "")
@@ -63,8 +72,8 @@ class GitHubUpdater(private val context: Context) {
     }
 
     /**
-     * Play-Protect compliant OTA update: opens the official GitHub Release APK link
-     * in the system browser so Android handles download & install without REQUEST_INSTALL_PACKAGES.
+     * Play-Protect compliant OTA update: opens the official GitHub Release APK link in the system browser
+     * without requiring the restricted REQUEST_INSTALL_PACKAGES permission.
      */
     fun downloadAndInstall(downloadUrl: String, onProgress: (Int) -> Unit): String {
         return try {
@@ -79,7 +88,7 @@ class GitHubUpdater(private val context: Context) {
         }
     }
 
-    private fun isNewerVersion(latest: String, current: String): Boolean {
+    fun isNewerVersion(latest: String, current: String): Boolean {
         val lParts = latest.split(".").map { it.filter { ch -> ch.isDigit() }.toIntOrNull() ?: 0 }
         val cParts = current.split(".").map { it.filter { ch -> ch.isDigit() }.toIntOrNull() ?: 0 }
         val maxLen = maxOf(lParts.size, cParts.size)
