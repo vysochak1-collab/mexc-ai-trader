@@ -49,7 +49,7 @@ jobs:
             echo "source=Permanent Release Keystore (app/mexc_release.jks)" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Build Signed Release APK (v25.6.${{ github.run_number }})
+      - name: Build Signed Release APK (v25.7.${{ github.run_number }})
         env:
           KEYSTORE_FILE: ${{ steps.keystore.outputs.ks_path }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -57,26 +57,26 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           gradle assembleRelease --no-daemon --stacktrace
-          APK_OUT="mexc-ai-trader-v25.6.${{ github.run_number }}.apk"
+          APK_OUT="mexc-ai-trader-v25.7.${{ github.run_number }}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$APK_OUT"
           ls -lh "$APK_OUT"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: mexc-ai-trader-apk-v25.6.${{ github.run_number }}
-          path: mexc-ai-trader-v25.6.${{ github.run_number }}.apk
+          name: mexc-ai-trader-apk-v25.7.${{ github.run_number }}
+          path: mexc-ai-trader-v25.7.${{ github.run_number }}.apk
           retention-days: 30
 
       - name: Publish GitHub Release (Phone OTA Auto-Update)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v25.6.${{ github.run_number }}
-          name: MEXC AI Trader v25.6.${{ github.run_number }} ULTRA CORR-PRO
+          tag_name: v25.7.${{ github.run_number }}
+          name: MEXC AI Trader v25.7.${{ github.run_number }} ULTRA-100 REALTIME
           body: |
-            MEXC AI Trader v25.6.${{ github.run_number }} ULTRA CORR-PRO (Signed Release)
-            - Dual-Window BTC Correlation Matrix: max(r24, r72), Downside Beta (β-), Lag-1h Guard, RS24 для S2
-            - Live WebSocket Intra-Hour BTC Shock Guard + Portfolio Net BTC-Beta Cap (<=2.65) + асиметричний ризик за β-
-            - Оновлений пул 45 оптимальних Mid-Cap монет MEXC + 4-Core 40-ознаковий ШІ + MEXC WebSocket
+            MEXC AI Trader v25.7.${{ github.run_number }} ULTRA-100 REALTIME (Signed Release)
+            - Виправлено 4с затримку графіка: ChartLiveStream (MEXC sub.deal + Binance @aggTrade) оновлює ціну та свічку кожні ~200мс навіть при вимкненому сканері + авто-перехід на нову свічку
+            - Розширений пул до 100 монет: 75 відібраних Mid-Cap + до 25 гарячих монет дня (Hot-25 MEXC), Semaphore(6) та Zero-API пре-фільтр обсягу
+            - Виправлено race condition у MexcWebSocketClient + точне скидання кешу на закритті свічки
             - Підпис: ${{ steps.keystore.outputs.source }}
-          files: mexc-ai-trader-v25.6.${{ github.run_number }}.apk
+          files: mexc-ai-trader-v25.7.${{ github.run_number }}.apk
