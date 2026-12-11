@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>MEXC AI Trader v24 PRO — PC Bridge & Mini-Widget</title>
+<title>MEXC AI Trader v25 ULTRA — PC Bridge & Mini-Widget</title>
 <style>
   :root {
     --bg: #060A13; --card: #0F182B; --card2: #16233C; --border: rgba(148,163,184,0.18);
@@ -83,12 +83,14 @@
 <div id="fullView">
   <div class="header">
     <div>
-      <h2 style="margin:0;font-size:19px">⚡ MEXC AI Trader v24 PRO — PC Bridge</h2>
+      <h2 style="margin:0;font-size:19px">⚡ MEXC AI Trader v25 ULTRA — PC Bridge</h2>
       <div style="color:var(--muted);font-size:12px;margin-top:2px" id="connStatus">Підключення до телефону...</div>
     </div>
     <div class="row">
-      <input id="apiBaseInput" placeholder="http://192.168.1.x:8765" />
-      <button id="btnConnect">🔌 Підключити</button>
+      <input id="apiBaseInput" placeholder="http://192.168.1.x:8765" style="width:190px" />
+      <button id="btnConnect">🔌 Підкл.</button>
+      <input id="pcDepositInput" type="number" step="10" min="10" placeholder="Депозит $" style="width:108px;color:var(--green);font-weight:800" />
+      <button class="btn-green" id="btnSavePcDeposit">💵 Депозит</button>
       <button class="btn-mexc" id="btnHeaderMexc">🚀 Перейти в MEXC</button>
       <button class="btn-pip" id="btnOpenPopup">🪟 Міні-вікно (окреме)</button>
       <button id="btnOpenInline">📌 Вкладка тут</button>
@@ -101,6 +103,8 @@
     <span class="badge" id="pcPf">PF: --</span>
     <span class="badge" id="pcSlots">Слоти: --</span>
     <span class="badge" id="pcShield">Shield: --</span>
+    <span class="badge SESS" id="pcDepositBadge">Депозит: --</span>
+    <span class="badge" id="pcRam">RAM: --</span>
     <span class="badge" id="pcScan">Статус: --</span>
   </div>
 
@@ -109,7 +113,7 @@
 
 <div id="miniOnlyView" style="display:none">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border)">
-    <b style="font-size:13px;color:var(--blue)">⚡ MEXC AI v24 Mini-Widget</b>
+    <b style="font-size:13px;color:var(--blue)">⚡ MEXC AI v25 Mini-Widget</b>
     <span id="miniConnDot" style="font-size:11px;color:var(--green)">● LIVE</span>
   </div>
   <div id="miniOnlyBody"></div>
@@ -279,9 +283,19 @@ function buildMiniWidgetHtml(sig) {
     </div>
     <div style="font-size:11px;color:#8FA3BF;margin-bottom:7px;display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap">
       <span>🎯 <b style="color:#38BDF8">${sig.strategy}</b></span>
-      <span>🕒 <b style="color:#FBBF24">${sig.session}</b> • <b>${statusTag}</b></span>
+      <span>🕒 <b style="color:#FBBF24">${sig.session}</b> • BTC r=${Number(sig.btcCorr24 || 0).toFixed(2)} • <b>${statusTag}</b></span>
     </div>
     <div style="font-size:13px;font-weight:700;margin-bottom:6px">Live ціна: ${fmtP(livePx)}</div>
+    <div data-act="copy" data-val="${Number(sig.positionSizeUsdt || 0).toFixed(2)}" data-lbl="Позиція" style="cursor:pointer;background:rgba(251,191,36,0.12);border:1px solid rgba(251,191,36,0.38);padding:6px 9px;border-radius:8px;margin-bottom:6px;font-family:monospace;font-size:11.5px">
+      <div style="display:flex;justify-content:space-between;color:#FBBF24;font-weight:800">
+        <span>⚖️ ${sig.aiLeverage || 5}x • ${sig.riskGrade || "B"}</span>
+        <span>Маржа $${Number(sig.marginUsdt || 0).toFixed(1)} | Поз $${Number(sig.positionSizeUsdt || 0).toFixed(1)} 📋</span>
+      </div>
+      <div style="display:flex;justify-content:space-between;color:#94A3B8;margin-top:3px;font-size:10.5px">
+        <span style="color:#FF5263">SL -$${Number(sig.riskUsdt || 0).toFixed(2)} (${Number(sig.riskPct || 0).toFixed(2)}%)</span>
+        <span style="color:#00E676">TP +$${Number(sig.estProfitUsdt || 0).toFixed(2)}</span>
+      </div>
+    </div>
     <div data-act="copy" data-val="${fmtP(sig.makerEntryPrice)}" data-lbl="Maker" style="cursor:pointer;display:flex;justify-content:space-between;background:#132038;padding:6px 9px;border-radius:8px;margin-bottom:5px;font-family:monospace;color:#38BDF8">
       <span>Maker Вхід</span><b>${fmtP(sig.makerEntryPrice)} 📋</b>
     </div>
@@ -352,7 +366,7 @@ async function openPcMiniWidget() {
 function updateMiniWidgets(force = false) {
   if (pointerActive && !force) return;
   const sig = getActiveSignal();
-  const hash = sig ? `${sig.id}|${sig.status}|${sig.makerFilled}|${sig.userEntered}|${fmtP(sig.livePrice)}|${Number(sig.livePnlPct||0).toFixed(2)}` : "none";
+  const hash = sig ? `${sig.id}|${sig.status}|${sig.makerFilled}|${sig.userEntered}|${sig.aiLeverage}|${Number(sig.positionSizeUsdt||0).toFixed(1)}|${fmtP(sig.livePrice)}|${Number(sig.livePnlPct||0).toFixed(2)}` : "none";
   if (!force && hash === lastMiniHash) return;
   lastMiniHash = hash;
 
@@ -379,11 +393,18 @@ function renderDashboard(force = false) {
   document.getElementById("pcPf").textContent = "PF: " + Number(st.profitFactor || 0).toFixed(2);
   document.getElementById("pcSlots").textContent = `Слоти: ${st.openSlots || 0}/${set.maxSlots || 6} (24h: ${st.dailyCount24h || 0}/${set.dailyTarget || 7})`;
   document.getElementById("pcShield").textContent = st.ddShieldActive ? "🛡 DD-SHIELD ON" : "🛡 Shield OK";
+  const ram = state.ram || {};
+  document.getElementById("pcRam").textContent = `RAM: ${Number(ram.usedMb||0).toFixed(0)}/${Number(ram.maxMb||0).toFixed(0)}MB • 🌳${(state.brain && state.brain.gbdtTreeCount) || 0}`;
+  const rs = state.riskSummary || {};
+  const dep = Number(rs.depositUsdt ?? set.depositUsdt ?? 500);
+  document.getElementById("pcDepositBadge").textContent = `💵 Деп: $${dep.toFixed(0)} (Вільно $${Number(rs.freeDepositUsdt ?? dep).toFixed(0)})`;
+  const depInp = document.getElementById("pcDepositInput");
+  if (depInp && document.activeElement !== depInp) depInp.value = Math.round(dep * 100) / 100;
   document.getElementById("pcScan").textContent = state.lastScanStatus || "--";
 
   if (!pointerActive || force) {
     const sigs = (state.signals || []).slice(0, 18);
-    const gridHash = sigs.map(s => `${s.id}:${s.status}:${s.makerFilled}:${s.userEntered}:${fmtP(s.livePrice)}:${Number(s.livePnlPct||0).toFixed(2)}`).join("|");
+    const gridHash = sigs.map(s => `${s.id}:${s.status}:${s.makerFilled}:${s.userEntered}:${s.aiLeverage}:${Number(s.positionSizeUsdt||0).toFixed(1)}:${fmtP(s.livePrice)}:${Number(s.livePnlPct||0).toFixed(2)}`).join("|");
     if (force || gridHash !== lastGridHash) {
       lastGridHash = gridHash;
       const grid = document.getElementById("pcSignalsGrid");
@@ -408,6 +429,16 @@ function renderDashboard(force = false) {
           <div class="row" style="margin-top:8px">
             <span class="badge">🎯 ${s.strategy}</span>
             <span class="badge SESS">🕒 ${s.session}</span>
+            <span class="badge">🔗 BTC r=${Number(s.btcCorr24 || 0).toFixed(2)}</span>
+          </div>
+          <div class="lvl" style="border-color:rgba(251,191,36,0.38);background:rgba(251,191,36,0.08)" data-act="copy" data-val="${Number(s.positionSizeUsdt || 0).toFixed(2)}" data-lbl="Позиція USDT">
+            <span style="color:var(--amber)">⚖️ <b>${s.aiLeverage || 5}x</b> • ${s.riskGrade || "B"} • Маржа $${Number(s.marginUsdt || 0).toFixed(2)}</span>
+            <b style="color:var(--blue)">Поз $${Number(s.positionSizeUsdt || 0).toFixed(1)} 📋</b>
+          </div>
+          <div style="display:flex;justify-content:space-between;font-size:11px;font-family:monospace;margin-top:4px;padding:0 4px">
+            <span style="color:var(--red)">Ризик SL: -$${Number(s.riskUsdt || 0).toFixed(2)} (${Number(s.riskPct || 0).toFixed(2)}%)</span>
+            <span style="color:var(--green)">TP: +$${Number(s.estProfitUsdt || 0).toFixed(2)}</span>
+            <span style="color:var(--muted)">Лікв ~${fmtP(s.estLiqPrice)}</span>
           </div>
           <div class="lvl" data-act="copy" data-val="${fmtP(s.makerEntryPrice)}" data-lbl="Maker"><span>Maker Вхід</span><b style="color:var(--blue)">${fmtP(s.makerEntryPrice)} 📋</b></div>
           <div class="lvl" data-act="copy" data-val="${fmtP(s.tpPrice)}" data-lbl="TP"><span>Take Profit</span><b style="color:var(--green)">${fmtP(s.tpPrice)} 📋</b></div>
@@ -456,6 +487,21 @@ document.getElementById("btnConnect").addEventListener("click", () => {
   apiBase = document.getElementById("apiBaseInput").value.trim().replace(/\/$/, "");
   localStorage.setItem("mexc_ai_pc_host", apiBase);
   pollPhone(true);
+});
+document.getElementById("btnSavePcDeposit").addEventListener("click", async () => {
+  const v = parseFloat(document.getElementById("pcDepositInput").value);
+  if (!isFinite(v) || v < 10) { showToast("❌ Мінімальний депозит — $10", "err"); return; }
+  try {
+    const r = await fetch(`${apiBase}/api/action?action=set_deposit&deposit=${encodeURIComponent(v)}`, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=UTF-8" },
+      body: JSON.stringify({ action: "set_deposit", deposit: v }),
+      cache: "no-store"
+    });
+    const d = await r.json();
+    if (d && d.ok) { showToast("✅ " + d.message, "ok"); lastGridHash = ""; lastMiniHash = ""; await pollPhone(true); }
+    else { showToast("❌ " + ((d && d.error) || "Помилка"), "err"); }
+  } catch (e) { showToast("❌ Помилка зв'язку: " + e.message, "err"); }
 });
 document.getElementById("btnHeaderMexc").addEventListener("click", () => openMexcPage());
 document.getElementById("btnOpenPopup").addEventListener("click", openPcMiniWidget);

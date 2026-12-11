@@ -5,6 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.Calendar
+import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.abs
 import kotlin.math.exp
@@ -14,34 +15,95 @@ import kotlin.math.min
 import kotlin.math.sqrt
 import kotlin.math.tanh
 
+data class GbdtTree(
+    val rootFeat: Int,
+    val rootThr: Double,
+    val leftFeat: Int,
+    val leftThr: Double,
+    val rightFeat: Int,
+    val rightThr: Double,
+    val leafLL: Double,
+    val leafLR: Double,
+    val leafRL: Double,
+    val leafRR: Double
+) {
+    fun predict(x: DoubleArray): Double {
+        val rv = x.getOrElse(rootFeat) { 0.0 }
+        return if (rv <= rootThr) {
+            val lv = x.getOrElse(leftFeat) { 0.0 }
+            if (lv <= leftThr) leafLL else leafLR
+        } else {
+            val rrv = x.getOrElse(rightFeat) { 0.0 }
+            if (rrv <= rightThr) leafRL else leafRR
+        }
+    }
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("rf", rootFeat); put("rt", rootThr)
+        put("lf", leftFeat); put("lt", leftThr)
+        put("qf", rightFeat); put("qt", rightThr)
+        put("ll", leafLL); put("lr", leafLR)
+        put("rl", leafRL); put("rr", leafRR)
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject): GbdtTree = GbdtTree(
+            rootFeat = o.optInt("rf", 0),
+            rootThr = o.optDouble("rt", 0.0),
+            leftFeat = o.optInt("lf", 0),
+            leftThr = o.optDouble("lt", 0.0),
+            rightFeat = o.optInt("qf", 0),
+            rightThr = o.optDouble("qt", 0.0),
+            leafLL = o.optDouble("ll", 0.0),
+            leafLR = o.optDouble("lr", 0.0),
+            leafRL = o.optDouble("rl", 0.0),
+            leafRR = o.optDouble("rr", 0.0)
+        )
+    }
+}
+
+data class BtcCorrelationMetrics(
+    val corr24: Double,
+    val beta24: Double,
+    val residualAlpha3h: Double,
+    val btcImpulse1h: Double,
+    val btcRet3h: Double
+)
+
 class AiBrainEngine(private val context: Context) {
 
     private val aiDir = File(context.filesDir, "ai").apply { mkdirs() }
     val liveBrainFile = File(aiDir, "ai_brain_live.json")
 
     private val lock = Any()
-    private val nFeatures = 24
-    private val nNl = 8
+    private val nFeatures = SignalRecord.FEATURE_COUNT // 32 causal features (incl. BTC Corr/Beta/Residual/Impulse)
+    private val nNl = 12
 
-    // Core 1: Cost-Sensitive Online AdaGrad L2 Directional Classifier
+    // Core 1: Cost-Sensitive Online AdaGrad L2 Directional Classifier (32 features)
     private var longWeights = DoubleArray(nFeatures)
     private var shortWeights = DoubleArray(nFeatures)
-    private var longBias = 0.25
-    private var shortBias = 0.25
+    private var longBias = 0.24
+    private var shortBias = 0.24
     private var longGradSq = DoubleArray(nFeatures) { 2.0 }
     private var shortGradSq = DoubleArray(nFeatures) { 2.0 }
 
-    // Core 2: 8-Interaction Nonlinear Regime Ensemble (GBDT-style leaves)
+    // Core 2: 12-Interaction Nonlinear Regime Network (incl. BTC Correlation & Residual Alpha)
     private var nlLongWeights = DoubleArray(nNl) { 0.18 }
     private var nlShortWeights = DoubleArray(nNl) { 0.18 }
     private var nlLongGradSq = DoubleArray(nNl) { 2.0 }
     private var nlShortGradSq = DoubleArray(nNl) { 2.0 }
 
-    // Core 3: Online Ridge EV-Scorer (predicts Expected R directly)
+    // Core 3: On-Device Depth-2 GBDT Ensemble (up to 16 Trees per direction)
+    private var gbdtLongTrees: List<GbdtTree> = emptyList()
+    private var gbdtShortTrees: List<GbdtTree> = emptyList()
+    private var gbdtLastRetrainAt: Long = 0L
+
+    // Core 4: Huber-Loss Online Ridge EV-Scorer + Multiplicative-Weights Meta-Bandit
     private var evLongWeights = DoubleArray(nFeatures)
     private var evShortWeights = DoubleArray(nFeatures)
     private var evLongBias = 0.10
     private var evShortBias = 0.10
+    private var metaCoreWeights = doubleArrayOf(0.44, 0.34, 0.22)
     private var plattTemp = 1.05
 
     private var learnedTrades = 119983
@@ -66,38 +128,45 @@ class AiBrainEngine(private val context: Context) {
             if (liveBrainFile.exists()) {
                 liveBrainFile.readText()
             } else {
-                if (assetJson != null) liveBrainFile.writeText(assetJson)
+                if (assetJson != null) writeTextAtomic(liveBrainFile, assetJson)
                 assetJson
             }
         } catch (_: Exception) {
             assetJson
         }
-        // Apply baseline first so newly added v24 Core 2/3 weights are initialized even when upgrading from v23 liveBrainFile!
+        // Seed baseline first so upgrading from 24/28-feature saved brains automatically initializes new BTC-Corr indices 28..31!
         if (assetJson != null) {
-            try {
-                applyBrainJsonLocked(JSONObject(assetJson))
-            } catch (_: Exception) {
-            }
+            try { applyBrainJsonLocked(JSONObject(assetJson)) } catch (_: Exception) {}
         }
         if (raw != null && raw != assetJson) {
-            try {
-                applyBrainJsonLocked(JSONObject(raw))
-            } catch (_: Exception) {
-            }
+            try { applyBrainJsonLocked(JSONObject(raw)) } catch (_: Exception) {}
         }
     }
 
     private fun applyBrainJsonLocked(o: JSONObject) {
         readArrayInto(o.optJSONArray("longWeights"), longWeights, 0.0, false)
         readArrayInto(o.optJSONArray("shortWeights"), shortWeights, 0.0, false)
-        readArrayInto(o.optJSONArray("longGradSq"), longGradSq, 1.0, true)
-        readArrayInto(o.optJSONArray("shortGradSq"), shortGradSq, 1.0, true)
+        readArrayInto(o.optJSONArray("longGradSq"), longGradSq, 2.0, true)
+        readArrayInto(o.optJSONArray("shortGradSq"), shortGradSq, 2.0, true)
         readArrayInto(o.optJSONArray("nlLongWeights"), nlLongWeights, 0.18, false)
         readArrayInto(o.optJSONArray("nlShortWeights"), nlShortWeights, 0.18, false)
-        readArrayInto(o.optJSONArray("nlLongGradSq"), nlLongGradSq, 1.0, true)
-        readArrayInto(o.optJSONArray("nlShortGradSq"), nlShortGradSq, 1.0, true)
+        readArrayInto(o.optJSONArray("nlLongGradSq"), nlLongGradSq, 2.0, true)
+        readArrayInto(o.optJSONArray("nlShortGradSq"), nlShortGradSq, 2.0, true)
         readArrayInto(o.optJSONArray("evLongWeights"), evLongWeights, 0.0, false)
         readArrayInto(o.optJSONArray("evShortWeights"), evShortWeights, 0.0, false)
+        readArrayInto(o.optJSONArray("metaCoreWeights"), metaCoreWeights, 0.33, true)
+        normalizeMetaWeightsLocked()
+
+        o.optJSONArray("gbdtLongTrees")?.let { arr ->
+            val list = ArrayList<GbdtTree>(arr.length())
+            for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { list.add(GbdtTree.fromJson(it)) }
+            gbdtLongTrees = list
+        }
+        o.optJSONArray("gbdtShortTrees")?.let { arr ->
+            val list = ArrayList<GbdtTree>(arr.length())
+            for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { list.add(GbdtTree.fromJson(it)) }
+            gbdtShortTrees = list
+        }
 
         if (o.has("longBias")) longBias = o.optDouble("longBias", longBias)
         if (o.has("shortBias")) shortBias = o.optDouble("shortBias", shortBias)
@@ -108,6 +177,7 @@ class AiBrainEngine(private val context: Context) {
         if (o.has("liveLearnedTrades")) liveLearnedTrades = o.optInt("liveLearnedTrades", liveLearnedTrades)
         if (o.has("liveWins")) liveWins = o.optInt("liveWins", liveWins)
         if (o.has("liveLosses")) liveLosses = o.optInt("liveLosses", liveLosses)
+        if (o.has("gbdtLastRetrainAt")) gbdtLastRetrainAt = o.optLong("gbdtLastRetrainAt", gbdtLastRetrainAt)
         o.optJSONObject("strategyStats")?.let { strategyStats = it }
         o.optJSONObject("sessionStats")?.let { sessionStats = it }
     }
@@ -116,14 +186,26 @@ class AiBrainEngine(private val context: Context) {
         if (arr == null) return
         for (i in 0 until min(dst.size, arr.length())) {
             val v = arr.optDouble(i, fallback)
-            dst[i] = if (minPositive) max(0.01, v) else v
+            val safe = if (v.isFinite()) v else fallback
+            dst[i] = if (minPositive) max(0.01, safe) else safe
+        }
+    }
+
+    private fun normalizeMetaWeightsLocked() {
+        var sum = 0.0
+        for (i in metaCoreWeights.indices) {
+            metaCoreWeights[i] = metaCoreWeights[i].coerceIn(0.10, 0.75)
+            sum += metaCoreWeights[i]
+        }
+        if (sum > 0.0) {
+            for (i in metaCoreWeights.indices) metaCoreWeights[i] /= sum
         }
     }
 
     fun toBrainJson(): JSONObject = synchronized(lock) {
         JSONObject().apply {
-            put("schema", "24.0-3core-brain")
-            put("version", "v24.0-3core-online")
+            put("schema", "25.0-4core-btc-corr-brain")
+            put("version", "v25.0-ultra-btccorr")
             put("updatedAt", System.currentTimeMillis())
             put("longWeights", JSONArray().apply { longWeights.forEach { put(it) } })
             put("shortWeights", JSONArray().apply { shortWeights.forEach { put(it) } })
@@ -139,6 +221,11 @@ class AiBrainEngine(private val context: Context) {
             put("evShortWeights", JSONArray().apply { evShortWeights.forEach { put(it) } })
             put("evLongBias", evLongBias)
             put("evShortBias", evShortBias)
+            put("metaCoreWeights", JSONArray().apply { metaCoreWeights.forEach { put(it) } })
+            put("gbdtLongTrees", JSONArray().apply { gbdtLongTrees.forEach { put(it.toJson()) } })
+            put("gbdtShortTrees", JSONArray().apply { gbdtShortTrees.forEach { put(it.toJson()) } })
+            put("gbdtTreeCount", gbdtLongTrees.size + gbdtShortTrees.size)
+            put("gbdtLastRetrainAt", gbdtLastRetrainAt)
             put("plattTemp", plattTemp)
             put("learnedTrades", learnedTrades)
             put("liveLearnedTrades", liveLearnedTrades)
@@ -149,13 +236,20 @@ class AiBrainEngine(private val context: Context) {
         }
     }
 
-    private fun saveBrainLocked() {
+    private fun writeTextAtomic(target: File, text: String) {
         try {
-            val tmp = File(aiDir, "ai_brain_live.json.tmp")
-            tmp.writeText(toBrainJson().toString(2))
-            tmp.renameTo(liveBrainFile)
+            val tmp = File(aiDir, "${target.name}.tmp")
+            tmp.writeText(text)
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
+            }
         } catch (_: Exception) {
         }
+    }
+
+    private fun saveBrainLocked() {
+        writeTextAtomic(liveBrainFile, toBrainJson().toString(2))
     }
 
     fun detectCurrentSession(timestampMs: Long = System.currentTimeMillis()): String {
@@ -170,9 +264,6 @@ class AiBrainEngine(private val context: Context) {
         }
     }
 
-    /**
-     * Zero-Leak Guard: drops the currently open, unclosed candle so indicators strictly use COMPLETED bars.
-     */
     private fun extractCompletedBars(candles: List<Candle>, barDurationMs: Long, nowMs: Long): List<Candle> {
         if (candles.size < 3) return candles
         val last = candles.last()
@@ -184,14 +275,100 @@ class AiBrainEngine(private val context: Context) {
     }
 
     /**
-     * Core 2: 8 Nonlinear Regime Interactions (mirrors GBDT depth-2 interaction leaves from v22.0).
+     * Computes strictly timestamp-aligned 24H Rolling Pearson Correlation, Beta,
+     * 3H Residual Alpha (alt return stripped of BTC Beta), and BTC normalized impulse.
+     */
+    private fun computeBtcCorrelationMetrics(
+        closedAlt: List<Candle>,
+        closedBtc: List<Candle>,
+        altAtrPct: Double
+    ): BtcCorrelationMetrics {
+        if (closedAlt.size < 12 || closedBtc.size < 16) {
+            return BtcCorrelationMetrics(0.0, 1.0, 0.0, 0.0, 0.0)
+        }
+
+        // Map BTC returns by exact hourly bucket (time / 3_600_000L) for zero-drift alignment
+        val btcRetByHour = HashMap<Long, Double>(closedBtc.size)
+        for (i in 1 until closedBtc.size) {
+            val prevC = closedBtc[i - 1].close
+            val curC = closedBtc[i].close
+            if (prevC > 0.0 && curC > 0.0) {
+                btcRetByHour[closedBtc[i].time / 3_600_000L] = ln(curC / prevC)
+            }
+        }
+
+        val altRets = ArrayList<Double>(24)
+        val btcRets = ArrayList<Double>(24)
+        val startIdx = max(1, closedAlt.size - 24)
+        for (i in startIdx until closedAlt.size) {
+            val prevC = closedAlt[i - 1].close
+            val curC = closedAlt[i].close
+            if (prevC <= 0.0 || curC <= 0.0) continue
+            val hrKey = closedAlt[i].time / 3_600_000L
+            val bRet = btcRetByHour[hrKey] ?: continue
+            altRets.add(ln(curC / prevC))
+            btcRets.add(bRet)
+        }
+
+        var corr24 = 0.0
+        var beta24 = 1.0
+        if (altRets.size >= 8) {
+            val n = altRets.size.toDouble()
+            val meanA = altRets.sum() / n
+            val meanB = btcRets.sum() / n
+            var cov = 0.0
+            var varA = 0.0
+            var varB = 0.0
+            for (i in altRets.indices) {
+                val da = altRets[i] - meanA
+                val db = btcRets[i] - meanB
+                cov += da * db
+                varA += da * da
+                varB += db * db
+            }
+            if (varA > 1e-12 && varB > 1e-12) {
+                corr24 = (cov / sqrt(varA * varB)).coerceIn(-1.0, 1.0)
+                beta24 = (cov / varB).coerceIn(-1.5, 3.0)
+            }
+        }
+
+        // 3H cumulative log returns for Residual Alpha
+        val alt3h = if (closedAlt.size >= 4 && closedAlt[closedAlt.size - 4].close > 0.0) {
+            ln(closedAlt.last().close / closedAlt[closedAlt.size - 4].close)
+        } else 0.0
+        val btc3h = if (closedBtc.size >= 4 && closedBtc[closedBtc.size - 4].close > 0.0) {
+            ln(closedBtc.last().close / closedBtc[closedBtc.size - 4].close)
+        } else 0.0
+        val btc1h = if (closedBtc.size >= 2 && closedBtc[closedBtc.size - 2].close > 0.0) {
+            ln(closedBtc.last().close / closedBtc[closedBtc.size - 2].close)
+        } else 0.0
+
+        val btcAtr = calcAtr(closedBtc, 14).coerceAtLeast(closedBtc.last().close * 0.003)
+        val btcAtrPct = (btcAtr / max(closedBtc.last().close, 1e-6)).coerceAtLeast(0.003)
+        val btcImpulse1h = ((0.65 * btc1h + 0.35 * (btc3h / 2.2)) / btcAtrPct).coerceIn(-3.0, 3.0)
+
+        val safeAltAtrPct = altAtrPct.coerceAtLeast(0.005)
+        val residual3h = ((alt3h - beta24 * btc3h) / (safeAltAtrPct * 1.6)).coerceIn(-3.0, 3.0)
+
+        return BtcCorrelationMetrics(
+            corr24 = corr24,
+            beta24 = beta24,
+            residualAlpha3h = residual3h,
+            btcImpulse1h = btcImpulse1h,
+            btcRet3h = btc3h
+        )
+    }
+
+    /**
+     * Core 2: 12 Nonlinear Regime Interactions (incl. BTC-Coupled Trend & Idiosyncratic Residual Alpha).
      */
     private fun computeNonlinearInteractions(f: DoubleArray, isLong: Boolean): DoubleArray {
         val dir = if (isLong) 1.0 else -1.0
         val distPdl = f[0]
         val distPdh = f[1]
-        val fundProx = 1.0 - f[2].coerceIn(0.0, 1.0) // higher near funding settlement
+        val fundProx = 1.0 - f[2].coerceIn(0.0, 1.0)
         val fundBps = f[3]
+        val fundZ30 = f[4]
         val altBreadth = f[5]
         val parkVol = f[6]
         val midRange = f[7]
@@ -204,10 +381,17 @@ class AiBrainEngine(private val context: Context) {
         val obImb = f[19]
         val isAsia = f[20]
         val isNyPm = f[23]
+        val distDo = f[24]
+        val dayTrend = f[25]
+        val fundDelta = f[26]
+        val mtfAlign = f[27]
+        val btcCorr = f.getOrElse(28) { 0.0 }
+        val btcResAlpha = f.getOrElse(30) { 0.0 }
+        val btcImp = f.getOrElse(31) { 0.0 }
 
         return doubleArrayOf(
-            // 0: Funding squeeze proximity (negative funding bullish for LONG, positive bearish for SHORT)
-            tanh((-dir * fundBps) * (0.4 + 0.8 * fundProx)),
+            // 0: Funding squeeze proximity using TRUE fundingZ30
+            tanh((-dir * (0.5 * fundBps + 0.5 * fundZ30)) * (0.4 + 0.8 * fundProx)),
             // 1: ASIA range extreme mean-reversion
             tanh(isAsia * (-dir * midRange) * (1.0 - 0.35 * parkVol.coerceAtLeast(0.0))),
             // 2: 4H/BTC aligned pullback toward EMA20
@@ -218,23 +402,34 @@ class AiBrainEngine(private val context: Context) {
             tanh((0.6 - parkVol) * wick),
             // 5: Live Order Book support + OFI exhaustion fade
             tanh((dir * obImb) * (-dir * ofi) + 0.45 * dir * obImb),
-            // 6: Funding skew + RSI extreme divergence
-            tanh((-dir * rsiNorm) * (0.5 + 0.4 * (-dir * fundBps))),
+            // 6: Funding delta + RSI extreme divergence
+            tanh((-dir * rsiNorm) * (0.45 + 0.35 * (-dir * fundDelta))),
             // 7: NY_PM liquidity magnet (distance from PDL/PDH)
-            tanh(isNyPm * (if (isLong) (distPdl - distPdh) else (distPdh - distPdl)) * 0.45)
+            tanh(isNyPm * (if (isLong) (distPdl - distPdh) else (distPdh - distPdl)) * 0.45),
+            // 8: Day-Open mean-reversion / magnet
+            tanh((-dir * distDo) * (0.65 - 0.25 * parkVol.coerceAtLeast(0.0))),
+            // 9: Full 1H+4H+1D+BTC MTF confluence
+            tanh(dir * mtfAlign * (0.6 + 0.4 * dir * dayTrend)),
+            // 10: BTC Correlation x BTC Impulse alignment (penalizes fighting BTC on high-corr alts!)
+            tanh(dir * btcImp * max(0.0, btcCorr) * 1.15),
+            // 11: Idiosyncratic Residual Alpha mean-reversion (overextended alt independent of BTC)
+            tanh((-dir * btcResAlpha) * (1.0 - 0.25 * abs(btcImp)))
         )
     }
 
-    /**
-     * Empirical-Bayes Expert adjustment based on prior + live winrate of a strategy or session.
-     */
     private fun empiricalBayesBoostLocked(statsObj: JSONObject, key: String): Double {
         val b = statsObj.optJSONObject(key) ?: return 0.0
         val w = b.optInt("wins", 0).toDouble()
         val l = b.optInt("losses", 0).toDouble()
-        // Smooth towards baseline 0.80 WR with pseudo-count prior=40
         val smoothWr = (w + 32.0) / (w + l + 40.0)
         return ((smoothWr - 0.80) * 1.8).coerceIn(-0.18, 0.18)
+    }
+
+    private fun predictGbdtLocked(trees: List<GbdtTree>, f: DoubleArray, fallbackProb: Double): Double {
+        if (trees.isEmpty()) return fallbackProb
+        var logit = 0.0
+        for (t in trees) logit += t.predict(f)
+        return sigmoid(logit / plattTemp)
     }
 
     fun evaluateSymbol(
@@ -247,9 +442,12 @@ class AiBrainEngine(private val context: Context) {
         obImbalance: Double,
         altBreadth: Double,
         settings: AppSettings,
+        fundingHistoryBps: List<Double> = emptyList(),
+        ddShieldActive: Boolean = false,
+        openSlots: Int = 0,
         nowMs: Long = System.currentTimeMillis()
     ): SignalRecord? {
-        // Strict Zero-Leak: evaluate indicators ONLY on closed completed bars!
+        // Strict Zero-Leak: evaluate ALL indicators exclusively on completed closed bars
         val closed1h = extractCompletedBars(candles1h, 3_600_000L, nowMs)
         val closed4h = extractCompletedBars(candles4h, 14_400_000L, nowMs)
         val closedBtc = extractCompletedBars(btc1h, 3_600_000L, nowMs)
@@ -258,18 +456,23 @@ class AiBrainEngine(private val context: Context) {
         val last = closed1h.last()
         val prev = closed1h[closed1h.size - 2]
         val close = last.close
+        if (!close.isFinite() || close <= 0.0) return null
         val livePrice = ticker?.lastPrice?.takeIf { it > 0.0 } ?: candles1h.last().close
         val atr1h = calcAtr(closed1h, 14).coerceAtLeast(close * 0.004)
+        val altAtrPct = atr1h / max(close, 1e-6)
         val ema20 = calcEma(closed1h, 20)
         val ema50 = calcEma(closed1h, 50)
-        val rsi14 = calcRsi(closed1h, 14)
+        val rsi14 = calcRsiWilder(closed1h, 14)
 
-        // Prior 24h completed High/Low (strictly causal PDH/PDL)
+        // Prior 24h completed High/Low + UTC Day Open (causal PDH/PDL/DO)
         val lookback24 = closed1h.dropLast(1).takeLast(24)
         val pdh = lookback24.maxOfOrNull { it.high } ?: close * 1.02
         val pdl = lookback24.minOfOrNull { it.low } ?: close * 0.98
+        val dayStartUtc = (nowMs / 86_400_000L) * 86_400_000L
+        val dayOpen = closed1h.firstOrNull { it.time >= dayStartUtc }?.open ?: lookback24.firstOrNull()?.open ?: close
+        val distDayOpenAtr = ((close - dayOpen) / atr1h).coerceIn(-4.0, 4.0)
 
-        // 4H completed context
+        // 4H completed context + causal 1D macro aggregation
         val midClose = closed4h.lastOrNull()?.close ?: close
         val midEma20 = if (closed4h.size >= 25) calcEma(closed4h, 20) else ema50
         val midAtr = if (closed4h.size >= 16) calcAtr(closed4h, 14) else atr1h * 2.0
@@ -278,12 +481,23 @@ class AiBrainEngine(private val context: Context) {
         val midRangePos = if (midHi > midLo) ((close - midLo) / (midHi - midLo)).coerceIn(0.0, 1.0) else 0.5
         val midTrendUp = midClose > midEma20
 
-        // BTC macro completed regime
+        val dayEmaProxy = if (closed4h.size >= 48) calcEma(closed4h, 48) else midEma20
+        val dayTrendDir = ((close - dayEmaProxy) / max(midAtr, 1e-6)).coerceIn(-2.0, 2.0) / 2.0
+
+        // BTC macro completed regime + Timestamp-Aligned BTC Correlation, Beta & Residual Alpha
         val btcClose = closedBtc.lastOrNull()?.close ?: 1.0
         val btcEma50 = if (closedBtc.size >= 55) calcEma(closedBtc, 50) else btcClose
         val btcEma200 = if (closedBtc.size >= 120) calcEma(closedBtc, min(200, closedBtc.size - 1)) else btcEma50
         val btcRegime200 = if (btcClose > btcEma200) 1.0 else -1.0
         val btcMidTrend = ((btcClose - btcEma50) / max(btcEma50 * 0.01, 1e-6)).coerceIn(-3.0, 3.0)
+        val btcMetrics = computeBtcCorrelationMetrics(closed1h, closedBtc, altAtrPct)
+
+        val mtfAlignScore = (
+            (if (close > ema20) 0.25 else -0.25) +
+                (if (midTrendUp) 0.30 else -0.30) +
+                (if (dayTrendDir >= 0.0) 0.25 else -0.25) +
+                (if (btcRegime200 > 0.0) 0.20 else -0.20)
+            ).coerceIn(-1.0, 1.0)
 
         // Microstructure & Volatility (strictly on completed 1H bar)
         val hlRatio = max(last.high / max(last.low, 1e-9), 1.0001)
@@ -308,8 +522,20 @@ class AiBrainEngine(private val context: Context) {
         val prevOfi = ((prev.close - prev.open) / max(prev.high - prev.low, 1e-9))
         val cvdSlope = (ofiNorm - prevOfi).coerceIn(-2.0, 2.0)
 
-        // Funding & Session
+        // TRUE Funding Z30 & Funding Delta
         val fundingBps = (ticker?.fundingRate ?: 0.0) * 10_000.0
+        val fundingZ30: Double
+        val fundingDelta: Double
+        if (fundingHistoryBps.size >= 5) {
+            val fMean = fundingHistoryBps.average()
+            val fStd = sqrt(fundingHistoryBps.map { (it - fMean) * (it - fMean) }.average()).coerceAtLeast(0.35)
+            fundingZ30 = ((fundingBps - fMean) / fStd).coerceIn(-3.5, 3.5)
+            fundingDelta = ((fundingBps - fundingHistoryBps.last()) / 2.0).coerceIn(-3.0, 3.0)
+        } else {
+            fundingZ30 = (fundingBps / 4.0).coerceIn(-3.0, 3.0)
+            fundingDelta = 0.0
+        }
+
         val nextFundMs = ticker?.nextFundingTime ?: (nowMs + 4L * 3600L * 1000L)
         val hoursToFunding = (((nextFundMs - nowMs).coerceAtLeast(0L)) / 3_600_000.0).coerceIn(0.0, 8.0)
         val session = detectCurrentSession(nowMs)
@@ -320,7 +546,7 @@ class AiBrainEngine(private val context: Context) {
             ((pdh - close) / atr1h).coerceIn(-4.0, 4.0),               // 1: distPdhAtr
             (hoursToFunding / 8.0),                                    // 2: hoursToFunding
             (fundingBps / 10.0).coerceIn(-3.0, 3.0),                   // 3: fundingBps
-            (fundingBps / 5.0).coerceIn(-3.0, 3.0),                    // 4: fundingZ30
+            fundingZ30,                                                // 4: TRUE fundingZ30
             (altBreadth - 0.5) * 2.0,                                  // 5: altBreadthEma50
             (parkinsonVolRatio - 1.0).coerceIn(-1.0, 3.0),             // 6: parkinsonVolRatio
             (midRangePos - 0.5) * 2.0,                                 // 7: midRangePos
@@ -339,53 +565,81 @@ class AiBrainEngine(private val context: Context) {
             if (session == "ASIA") 1.0 else 0.0,                       // 20
             if (session == "LONDON") 1.0 else 0.0,                     // 21
             if (session == "NY_OPEN") 1.0 else 0.0,                    // 22
-            if (session == "NY_PM") 1.0 else 0.0                       // 23
+            if (session == "NY_PM") 1.0 else 0.0,                      // 23
+            distDayOpenAtr / 2.0,                                      // 24: distDayOpenAtr
+            dayTrendDir,                                               // 25: 1D macro trend
+            fundingDelta,                                              // 26: fundingDelta
+            mtfAlignScore,                                             // 27: MTF alignment score
+            btcMetrics.corr24,                                         // 28: TRUE 24H BTC Pearson Correlation
+            ((btcMetrics.beta24 - 1.0) / 1.5).coerceIn(-2.0, 2.0),     // 29: BTC Beta24 centered
+            btcMetrics.residualAlpha3h / 2.0,                          // 30: 3H Residual Alpha vs BTC
+            btcMetrics.btcImpulse1h / 2.0                              // 31: BTC normalized 1H/3H impulse
         )
 
         val nlLong = computeNonlinearInteractions(features, true)
         val nlShort = computeNonlinearInteractions(features, false)
 
-        // 3-Core Ensemble Scoring (Core 1 Linear + Core 2 Nonlinear + Core 3 Ridge EV + Empirical-Bayes Experts)
-        var pLong1 = 0.5
-        var pShort1 = 0.5
-        var pLong2 = 0.5
-        var pShort2 = 0.5
-        var evLong = 0.0
-        var evShort = 0.0
+        // 4-Core Ensemble Scoring
+        var pLong1 = 0.5; var pShort1 = 0.5
+        var pLong2 = 0.5; var pShort2 = 0.5
+        var pLong3 = 0.5; var pShort3 = 0.5
+        var evLong = 0.0; var evShort = 0.0
         var sessBoost = 0.0
+        var w1 = 0.44; var w2 = 0.34; var w3 = 0.22
 
         synchronized(lock) {
             pLong1 = sigmoid((longBias + dot(longWeights, features)) / plattTemp)
             pShort1 = sigmoid((shortBias + dot(shortWeights, features)) / plattTemp)
             pLong2 = sigmoid(dot(nlLongWeights, nlLong) / plattTemp)
             pShort2 = sigmoid(dot(nlShortWeights, nlShort) / plattTemp)
+            pLong3 = predictGbdtLocked(gbdtLongTrees, features, 0.55 * pLong1 + 0.45 * pLong2)
+            pShort3 = predictGbdtLocked(gbdtShortTrees, features, 0.55 * pShort1 + 0.45 * pShort2)
             evLong = (evLongBias + dot(evLongWeights, features)).coerceIn(-1.5, 1.5)
             evShort = (evShortBias + dot(evShortWeights, features)).coerceIn(-1.5, 1.5)
             sessBoost = empiricalBayesBoostLocked(sessionStats, session)
+            w1 = metaCoreWeights[0]
+            w2 = metaCoreWeights[1]
+            w3 = metaCoreWeights[2]
         }
 
-        val blendLong = (0.55 * pLong1 + 0.45 * pLong2 + sessBoost * 0.25).coerceIn(0.05, 0.95)
-        val blendShort = (0.55 * pShort1 + 0.45 * pShort2 + sessBoost * 0.25).coerceIn(0.05, 0.95)
+        val blendLong = (w1 * pLong1 + w2 * pLong2 + w3 * pLong3 + sessBoost * 0.22).coerceIn(0.05, 0.95)
+        val blendShort = (w1 * pShort1 + w2 * pShort2 + w3 * pShort3 + sessBoost * 0.22).coerceIn(0.05, 0.95)
 
         val direction = if (blendLong >= blendShort) "LONG" else "SHORT"
         val rawAiProb = max(blendLong, blendShort)
         val core1Prob = if (direction == "LONG") pLong1 else pShort1
         val core2Prob = if (direction == "LONG") pLong2 else pShort2
+        val core3Prob = if (direction == "LONG") pLong3 else pShort3
         val expectedEvR = if (direction == "LONG") evLong else evShort
 
-        // Authentic v22.0 Elite 3-Core Strategy Setup Verification (S3 disabled)
-        val s4AsiaValid = (session == "ASIA" || parkinsonVolRatio <= 1.30) &&
-            ((direction == "LONG" && (midRangePos <= 0.34 || rsi14 <= 40.0)) ||
-                (direction == "SHORT" && (midRangePos >= 0.66 || rsi14 >= 60.0)))
+        // ===== AUDITED & HARDENED ELITE 3-CORE STRATEGY RULES (S1 / S2 / S4; S3 permanently muted) =====
 
-        val s1FundingValid = (session == "NY_PM" || hoursToFunding <= 3.0 || abs(fundingBps) >= 0.85) &&
-            parkinsonVolRatio <= 2.35 &&
-            ((direction == "LONG" && (fundingBps <= 1.5 || ofiNorm <= 0.35)) ||
-                (direction == "SHORT" && (fundingBps >= -1.5 || ofiNorm >= -0.35)))
+        // S4_ASIA_RANGE_REVERT: Strictly ASIA (or ultra-calm late NY_PM <=1.15); NEVER fires on LONDON/NY_OPEN breakouts!
+        val s4SessionOk = session == "ASIA" || (session == "NY_PM" && parkinsonVolRatio <= 1.15)
+        val s4AsiaValid = s4SessionOk && parkinsonVolRatio <= 1.55 && (
+            (direction == "LONG" && (midRangePos <= 0.32 || rsi14 <= 38.0 || distDayOpenAtr <= -0.85 || btcMetrics.residualAlpha3h <= -1.25)) ||
+                (direction == "SHORT" && (midRangePos >= 0.68 || rsi14 >= 62.0 || distDayOpenAtr >= 0.85 || btcMetrics.residualAlpha3h >= 1.25))
+            )
 
-        val s2SwingValid = ((direction == "LONG" && midTrendUp && ema20DistAtr in -2.2..1.4 && btcMidTrend >= -1.5) ||
-            (direction == "SHORT" && !midTrendUp && ema20DistAtr in -1.4..2.2 && btcMidTrend <= 1.5)) &&
-            parkinsonVolRatio <= 2.20
+        // S1_NY_PM_FUNDING_DRIFT: Requires GENUINE funding skew or OFI crowding (fixed loose NY_PM bug!) + residual anti-chase
+        val s1WindowOk = session == "NY_PM" || hoursToFunding <= 2.5 || abs(fundingZ30) >= 1.25
+        val s1EdgeOk = if (direction == "LONG") {
+            (fundingBps <= -0.40 || fundingZ30 <= -0.80 || (ofiNorm <= -0.30 && fundingBps <= 1.0)) &&
+                btcMetrics.residualAlpha3h <= 1.60
+        } else {
+            (fundingBps >= 0.40 || fundingZ30 >= 0.80 || (ofiNorm >= 0.30 && fundingBps >= -1.0)) &&
+                btcMetrics.residualAlpha3h >= -1.60
+        }
+        val s1FundingValid = s1WindowOk && s1EdgeOk && parkinsonVolRatio <= 2.25
+
+        // S2_MTF_4H_SWING_CONT: Genuine pullback/retest zone (-2.0..0.65 ATR, never chasing tops) + BTC Corr alignment
+        val s2BtcOk = if (btcMetrics.corr24 >= 0.55) {
+            if (direction == "LONG") btcMetrics.btcImpulse1h >= -0.75 else btcMetrics.btcImpulse1h <= 0.75
+        } else true
+        val s2SwingValid = s2BtcOk && parkinsonVolRatio <= 2.10 && (
+            (direction == "LONG" && midTrendUp && ema20DistAtr in -2.0..0.65 && dayTrendDir >= -0.35 && btcMidTrend >= -1.4) ||
+                (direction == "SHORT" && !midTrendUp && ema20DistAtr in -0.65..2.0 && dayTrendDir <= 0.35 && btcMidTrend <= 1.4)
+            )
 
         val strategy: String
         var setupValid = true
@@ -405,20 +659,43 @@ class AiBrainEngine(private val context: Context) {
             }
         }
 
-        // Apply Strategy Expert Empirical-Bayes calibration
         val stratBoost = synchronized(lock) { empiricalBayesBoostLocked(strategyStats, strategy) }
-        val finalProb = (rawAiProb + stratBoost * 0.22).coerceIn(0.05, 0.95)
+        val finalProb = (rawAiProb + stratBoost * 0.20).coerceIn(0.05, 0.95)
 
+        // HARD FILTER 1: Major / TradFi Exclusion (matches v22.0 Core 84.4% universe)
+        if (settings.excludeMajorsAndTradFi && AssetFilter.isExcluded(symbol)) {
+            setupValid = false
+            rejectReason = "Відсіяно фільтром ${AssetFilter.exclusionTag(symbol)} (нижчий WR на мажорах)"
+        }
+
+        // HARD FILTER 2: Two-Sided BTC Correlation Shock Guard (ablation-verified: cuts MaxDD & prevents whipsaws)
+        if (setupValid && settings.btcCorrGuardEnabled && btcMetrics.corr24 >= 0.50) {
+            val extremeBtcTurbulence = abs(btcMetrics.btcImpulse1h) >= 1.65 || abs(btcMetrics.btcRet3h) >= 0.020
+            val counterBtcShock = if (direction == "LONG") {
+                btcMetrics.btcImpulse1h <= -1.10 || btcMetrics.btcRet3h <= -0.013
+            } else {
+                btcMetrics.btcImpulse1h >= 1.10 || btcMetrics.btcRet3h >= 0.013
+            }
+            if (extremeBtcTurbulence) {
+                setupValid = false
+                rejectReason = "BTC Shock Pause (r=${String.format(Locale.US, "%.2f", btcMetrics.corr24)}, турбулентність BTC)"
+            } else if (counterBtcShock) {
+                setupValid = false
+                rejectReason = "BTC Corr Guard (r=${String.format(Locale.US, "%.2f", btcMetrics.corr24)}, BTC імпульс проти входу)"
+            }
+        }
+
+        // HARD FILTER 3: Huber EV & Volatility Spike Veto
         if (setupValid && expectedEvR < -0.12) {
             setupValid = false
-            rejectReason = "Негативний Ridge EV (${String.format(java.util.Locale.US, "%.2f", expectedEvR)}R)"
+            rejectReason = "Негативний Huber EV (${String.format(Locale.US, "%.2f", expectedEvR)}R)"
         }
         if (setupValid && parkinsonVolRatio > 2.60) {
             setupValid = false
-            rejectReason = "Аномальний сплеск волатильності (Park ${String.format(java.util.Locale.US, "%.2f", parkinsonVolRatio)})"
+            rejectReason = "Аномальний сплеск волатильності (Park ${String.format(Locale.US, "%.2f", parkinsonVolRatio)})"
         }
 
-        // Strict Maker Entry + v22.0 P_S86 TP/SL geometry anchored to LIVE price
+        // Strict Maker Entry + P_S86 TP/SL geometry anchored to LIVE price
         val disc = settings.makerDiscountPct
         val makerEntry = if (direction == "LONG") livePrice * (1.0 - disc) else livePrice * (1.0 + disc)
         val tpDist = max(atr1h * 0.85, livePrice * 0.0055)
@@ -427,8 +704,23 @@ class AiBrainEngine(private val context: Context) {
         val tpPrice = if (direction == "LONG") makerEntry + tpDist else makerEntry - tpDist
         val slPrice = if (direction == "LONG") makerEntry - slDist else makerEntry + slDist
 
-        val ttlMs = 15L * 60L * 1000L
-        val sigId = "${symbol}_${direction}_${nowMs / 60000L}"
+        val sigId = "${symbol}_${direction}_${nowMs}"
+
+        val riskPlan = RiskManager.calculate(
+            direction = direction,
+            entryPrice = makerEntry,
+            tpPrice = tpPrice,
+            slPrice = slPrice,
+            aiProb = finalProb,
+            expectedEvR = expectedEvR,
+            btcCorr24 = btcMetrics.corr24,
+            btcImpulse1h = btcMetrics.btcImpulse1h,
+            parkinsonVolRatio = parkinsonVolRatio,
+            session = session,
+            settings = settings,
+            ddShieldActive = ddShieldActive,
+            openSlots = openSlots
+        )
 
         return SignalRecord(
             id = sigId,
@@ -445,12 +737,26 @@ class AiBrainEngine(private val context: Context) {
             expectedEvR = expectedEvR,
             core1Prob = core1Prob,
             core2Prob = core2Prob,
+            core3Prob = core3Prob,
+            btcCorr24 = btcMetrics.corr24,
+            btcBeta24 = btcMetrics.beta24,
+            btcResidualAlpha = btcMetrics.residualAlpha3h,
+            btcImpulse1h = btcMetrics.btcImpulse1h,
             setupValid = setupValid,
             rejectReason = rejectReason,
             fundingBps = fundingBps,
             obImbalance = obImbalance,
             createdAt = nowMs,
-            ttlExpiresAt = nowMs + ttlMs,
+            ttlExpiresAt = nowMs + 15L * 60L * 1000L,
+            aiLeverage = riskPlan.leverage,
+            positionSizeUsdt = riskPlan.positionSizeUsdt,
+            marginUsdt = riskPlan.marginUsdt,
+            riskUsdt = riskPlan.riskUsdt,
+            riskPct = riskPlan.riskPct,
+            estProfitUsdt = riskPlan.estProfitUsdt,
+            positionQty = riskPlan.positionQty,
+            estLiqPrice = riskPlan.estLiqPrice,
+            riskGrade = riskPlan.riskGrade,
             status = "TRACKING",
             features = features
         )
@@ -470,18 +776,11 @@ class AiBrainEngine(private val context: Context) {
         return signal.aiProb >= req
     }
 
-    /**
-     * Composite Priority Score for v22.0 Top-7/Day Ranking.
-     */
     fun rankScore(signal: SignalRecord): Double {
-        return signal.aiProb * (1.0 + signal.expectedEvR.coerceIn(-0.5, 1.0) * 0.65)
+        return signal.aiProb * (1.0 + signal.expectedEvR.coerceIn(-0.3, 1.0) * 0.60)
     }
 
-    /**
-     * Upgraded 3-Core Cost-Sensitive Online Self-Learning (Core 1 AdaGrad + Core 2 Nonlinear + Core 3 Ridge EV).
-     * Loss gradients are weighted by 2.4x so P_S86 asymmetric TP/SL never causes probability saturation.
-     */
-    fun learnFromOutcome(record: SignalRecord) = synchronized(lock) {
+    fun learnFromOutcome(record: SignalRecord, journal: SignalJournal? = null) = synchronized(lock) {
         if (record.learned) return
         val isWin = record.status == "WIN" || (record.status == "CLOSED_MANUAL" && record.pnlPct > 0.0)
         val y = if (isWin) 1.0 else 0.0
@@ -492,47 +791,56 @@ class AiBrainEngine(private val context: Context) {
         val gSq = if (isLong) longGradSq else shortGradSq
         val bias = if (isLong) longBias else shortBias
 
-        // Core 1 update (Cost-Sensitive AdaGrad L2)
-        val pred1 = sigmoid((bias + dot(w, record.features)) / plattTemp)
-        val err1 = (pred1 - y) * costWeight
+        val p1 = sigmoid((bias + dot(w, record.features)) / plattTemp)
+        val err1 = (p1 - y) * costWeight
         val lr1 = 0.015
         val l2 = 0.004
-
         for (i in 0 until nFeatures) {
             val xi = record.features.getOrElse(i) { 0.0 }.coerceIn(-4.0, 4.0)
             val grad = err1 * xi + l2 * w[i]
-            gSq[i] = (gSq[i] + grad * grad).coerceAtMost(1200.0)
-            w[i] = (w[i] - lr1 * grad / (sqrt(gSq[i]) + 1e-6)).coerceIn(-2.5, 2.5)
+            gSq[i] = (gSq[i] + grad * grad).coerceAtMost(1500.0)
+            w[i] = (w[i] - lr1 * grad / (sqrt(gSq[i]) + 1e-6)).coerceIn(-2.0, 2.0)
         }
         val newBias = (bias - lr1 * err1 * 0.25).coerceIn(-0.8, 1.0)
         if (isLong) longBias = newBias else shortBias = newBias
 
-        // Core 2 update (Nonlinear Interaction Ensemble)
         val nlFeats = computeNonlinearInteractions(record.features, isLong)
         val nlW = if (isLong) nlLongWeights else nlShortWeights
         val nlG = if (isLong) nlLongGradSq else nlShortGradSq
-        val pred2 = sigmoid(dot(nlW, nlFeats) / plattTemp)
-        val err2 = (pred2 - y) * costWeight
+        val p2 = sigmoid(dot(nlW, nlFeats) / plattTemp)
+        val err2 = (p2 - y) * costWeight
         val lr2 = 0.014
         for (i in 0 until nNl) {
             val grad = err2 * nlFeats[i] + l2 * nlW[i]
-            nlG[i] = (nlG[i] + grad * grad).coerceAtMost(1200.0)
-            nlW[i] = (nlW[i] - lr2 * grad / (sqrt(nlG[i]) + 1e-6)).coerceIn(-2.0, 2.0)
+            nlG[i] = (nlG[i] + grad * grad).coerceAtMost(1500.0)
+            nlW[i] = (nlW[i] - lr2 * grad / (sqrt(nlG[i]) + 1e-6)).coerceIn(-1.8, 1.8)
         }
 
-        // Core 3 update (Online Ridge EV-Scorer targeting realized PnL_R)
         val evW = if (isLong) evLongWeights else evShortWeights
         val evB = if (isLong) evLongBias else evShortBias
-        val targetR = record.pnlR.coerceIn(-1.5, 1.5)
-        val predEv = (evB + dot(evW, record.features)).coerceIn(-1.5, 1.5)
-        val evErr = predEv - targetR
+        val targetR = record.pnlR.coerceIn(-1.2, 1.2)
+        val predEv = (evB + dot(evW, record.features)).coerceIn(-1.2, 1.2)
+        val rawDiff = predEv - targetR
+        val huberGrad = when {
+            rawDiff > 0.75 -> 0.75
+            rawDiff < -0.75 -> -0.75
+            else -> rawDiff
+        }
         val lrEv = 0.008
         for (i in 0 until nFeatures) {
             val xi = record.features.getOrElse(i) { 0.0 }.coerceIn(-4.0, 4.0)
-            evW[i] = (evW[i] - lrEv * (evErr * xi + 0.015 * evW[i])).coerceIn(-1.2, 1.2)
+            evW[i] = (evW[i] - lrEv * (huberGrad * xi + 0.015 * evW[i])).coerceIn(-1.2, 1.2)
         }
-        val newEvBias = (evB - lrEv * evErr * 0.5).coerceIn(-0.4, 0.6)
+        val newEvBias = (evB - lrEv * huberGrad * 0.5).coerceIn(-0.4, 0.6)
         if (isLong) evLongBias = newEvBias else evShortBias = newEvBias
+
+        val trees = if (isLong) gbdtLongTrees else gbdtShortTrees
+        val p3 = if (trees.isNotEmpty()) predictGbdtLocked(trees, record.features, 0.5 * (p1 + p2)) else 0.5 * (p1 + p2)
+        val eta = 0.05
+        metaCoreWeights[0] *= exp(-eta * logLoss(p1, y))
+        metaCoreWeights[1] *= exp(-eta * logLoss(p2, y))
+        if (trees.isNotEmpty()) metaCoreWeights[2] *= exp(-eta * logLoss(p3, y))
+        normalizeMetaWeightsLocked()
 
         learnedTrades++
         liveLearnedTrades++
@@ -541,7 +849,146 @@ class AiBrainEngine(private val context: Context) {
         updateStatBucket(strategyStats, record.strategy, isWin, record.pnlR)
         updateStatBucket(sessionStats, record.session, isWin, record.pnlR)
 
+        if (journal != null && liveLearnedTrades >= 24 && liveLearnedTrades % 10 == 0) {
+            retrainGbdtLocked(journal.getResolvedForGbdtTraining(4000))
+        }
+
         saveBrainLocked()
+    }
+
+    fun retrainGbdtNow(journal: SignalJournal): String = synchronized(lock) {
+        val hist = journal.getResolvedForGbdtTraining(4000)
+        val count = retrainGbdtLocked(hist)
+        saveBrainLocked()
+        if (count > 0) "Core 3 GBDT перенавчено ($count дерев Depth-2 на ${hist.size} угодах)"
+        else "Потрібно мінімум 16 закритих угод для навчання дерев GBDT (зараз ${hist.size})"
+    }
+
+    private fun retrainGbdtLocked(resolved: List<SignalRecord>): Int {
+        if (resolved.size < 16) return 0
+        val longData = resolved.filter { it.direction == "LONG" }
+        val shortData = resolved.filter { it.direction == "SHORT" }
+        var totalTrees = 0
+        if (longData.size >= 12) {
+            gbdtLongTrees = fitGbdtDirection(longData, maxTrees = 16)
+            totalTrees += gbdtLongTrees.size
+        }
+        if (shortData.size >= 12) {
+            gbdtShortTrees = fitGbdtDirection(shortData, maxTrees = 16)
+            totalTrees += gbdtShortTrees.size
+        }
+        if (totalTrees > 0) gbdtLastRetrainAt = System.currentTimeMillis()
+        return totalTrees
+    }
+
+    private fun fitGbdtDirection(samples: List<SignalRecord>, maxTrees: Int): List<GbdtTree> {
+        val n = samples.size
+        val y = DoubleArray(n) { i ->
+            val r = samples[i]
+            if (r.status == "WIN" || (r.status == "CLOSED_MANUAL" && r.pnlPct > 0.0)) 1.0 else 0.0
+        }
+        val wt = DoubleArray(n) { i -> if (y[i] > 0.5) 1.0 else 1.6 }
+        val scores = DoubleArray(n) { 0.0 }
+        val trees = ArrayList<GbdtTree>(maxTrees)
+        val lr = 0.14
+        val lambda = 6.0
+
+        // Candidate high-IC features (now including 28=btcCorr24, 29=btcBeta24, 30=btcResidualAlpha, 31=btcImpulse1h)
+        val candFeats = intArrayOf(0, 1, 2, 3, 4, 5, 6, 7, 10, 12, 13, 15, 16, 18, 19, 24, 25, 27, 28, 29, 30, 31)
+        val idxsAll = IntArray(n) { it }
+
+        for (t in 0 until maxTrees) {
+            val g = DoubleArray(n)
+            val h = DoubleArray(n)
+            for (i in 0 until n) {
+                val p = sigmoid(scores[i])
+                g[i] = (p - y[i]) * wt[i]
+                h[i] = max(0.05, p * (1.0 - p)) * wt[i]
+            }
+
+            val rootSplit = findBestSplit(samples, idxsAll, g, h, candFeats, lambda) ?: break
+            val leftIdx = idxsAll.filter { samples[it].features.getOrElse(rootSplit.first) { 0.0 } <= rootSplit.second }.toIntArray()
+            val rightIdx = idxsAll.filter { samples[it].features.getOrElse(rootSplit.first) { 0.0 } > rootSplit.second }.toIntArray()
+            if (leftIdx.size < 3 || rightIdx.size < 3) break
+
+            val leftSplit = findBestSplit(samples, leftIdx, g, h, candFeats, lambda)
+            val rightSplit = findBestSplit(samples, rightIdx, g, h, candFeats, lambda)
+
+            val lf = leftSplit?.first ?: rootSplit.first
+            val lt = leftSplit?.second ?: rootSplit.second
+            val rf = rightSplit?.first ?: rootSplit.first
+            val rt = rightSplit?.second ?: rootSplit.second
+
+            val ll = leafWeight(leftIdx.filter { samples[it].features.getOrElse(lf) { 0.0 } <= lt }, g, h, lambda, lr)
+            val lrW = leafWeight(leftIdx.filter { samples[it].features.getOrElse(lf) { 0.0 } > lt }, g, h, lambda, lr)
+            val rl = leafWeight(rightIdx.filter { samples[it].features.getOrElse(rf) { 0.0 } <= rt }, g, h, lambda, lr)
+            val rr = leafWeight(rightIdx.filter { samples[it].features.getOrElse(rf) { 0.0 } > rt }, g, h, lambda, lr)
+
+            val tree = GbdtTree(rootSplit.first, rootSplit.second, lf, lt, rf, rt, ll, lrW, rl, rr)
+            trees.add(tree)
+            for (i in 0 until n) {
+                scores[i] += tree.predict(samples[i].features)
+            }
+        }
+        return trees
+    }
+
+    private fun findBestSplit(
+        samples: List<SignalRecord>,
+        idxs: IntArray,
+        g: DoubleArray,
+        h: DoubleArray,
+        candFeats: IntArray,
+        lambda: Double
+    ): Pair<Int, Double>? {
+        if (idxs.size < 6) return null
+        var totG = 0.0
+        var totH = 0.0
+        for (idx in idxs) { totG += g[idx]; totH += h[idx] }
+        val baseScore = (totG * totG) / (totH + lambda)
+
+        var bestGain = 1e-4
+        var bestFeat = -1
+        var bestThr = 0.0
+
+        for (fi in candFeats) {
+            val vals = DoubleArray(idxs.size) { k -> samples[idxs[k]].features.getOrElse(fi) { 0.0 } }
+            vals.sort()
+            val qPos = intArrayOf(vals.size / 4, vals.size / 2, (vals.size * 3) / 4)
+            for (qp in qPos) {
+                val thr = vals[qp]
+                var lg = 0.0; var lh = 0.0; var lCnt = 0
+                for (idx in idxs) {
+                    if (samples[idx].features.getOrElse(fi) { 0.0 } <= thr) {
+                        lg += g[idx]; lh += h[idx]; lCnt++
+                    }
+                }
+                val rCnt = idxs.size - lCnt
+                if (lCnt < 2 || rCnt < 2) continue
+                val rg = totG - lg
+                val rh = totH - lh
+                val gain = (lg * lg) / (lh + lambda) + (rg * rg) / (rh + lambda) - baseScore
+                if (gain > bestGain) {
+                    bestGain = gain
+                    bestFeat = fi
+                    bestThr = thr
+                }
+            }
+        }
+        return if (bestFeat >= 0) Pair(bestFeat, bestThr) else null
+    }
+
+    private fun leafWeight(idxs: List<Int>, g: DoubleArray, h: DoubleArray, lambda: Double, lr: Double): Double {
+        if (idxs.isEmpty()) return 0.0
+        var sg = 0.0
+        var sh = 0.0
+        for (i in idxs) { sg += g[i]; sh += h[i] }
+        return (-lr * sg / (sh + lambda)).coerceIn(-0.45, 0.45)
+    }
+
+    private fun logLoss(p: Double, y: Double): Double {
+        val pc = p.coerceIn(0.02, 0.98)
+        return -(y * ln(pc) + (1.0 - y) * ln(1.0 - pc))
     }
 
     private fun updateStatBucket(root: JSONObject, key: String, isWin: Boolean, pnlR: Double) {
@@ -557,7 +1004,7 @@ class AiBrainEngine(private val context: Context) {
 
     fun exportExperienceBundle(journal: SignalJournal): String = synchronized(lock) {
         JSONObject().apply {
-            put("schema", "24.0-portable-ai-bundle")
+            put("schema", "25.0-portable-ai-bundle")
             put("exportedAt", System.currentTimeMillis())
             put("brain", toBrainJson())
             put("experienceLog", journal.toJsonArray())
@@ -580,10 +1027,12 @@ class AiBrainEngine(private val context: Context) {
             if (merge) {
                 for (rec in added) {
                     if (rec.status == "WIN" || rec.status == "LOSS" || rec.status == "CLOSED_MANUAL") {
-                        learnFromOutcome(rec.copy(learned = false))
+                        learnFromOutcome(rec.copy(learned = false), null)
                     }
                 }
             }
+            retrainGbdtLocked(journal.getResolvedForGbdtTraining(4000))
+            saveBrainLocked()
         } else if (merge && brainObj != null) {
             val lw = brainObj.optJSONArray("longWeights")
             val sw = brainObj.optJSONArray("shortWeights")
@@ -593,7 +1042,7 @@ class AiBrainEngine(private val context: Context) {
             }
             saveBrainLocked()
         }
-        "Імпортовано успішно (${if (merge) "Об'єднано" else "Замінено"}): +$importedRecords записів досвіду."
+        "Імпортовано успішно (${if (merge) "Об'єднано" else "Замінено"}): +$importedRecords записів, GBDT дерев: ${gbdtLongTrees.size + gbdtShortTrees.size}."
     }
 
     private fun dot(w: DoubleArray, x: DoubleArray): Double {
@@ -629,18 +1078,32 @@ class AiBrainEngine(private val context: Context) {
         return if (cnt > 0) sum / cnt else 0.0
     }
 
-    private fun calcRsi(candles: List<Candle>, period: Int): Double {
+    /**
+     * Proper Wilder's Smoothed RSI(14) (replaces jumpy simple-average RSI).
+     */
+    private fun calcRsiWilder(candles: List<Candle>, period: Int): Double {
         if (candles.size <= period) return 50.0
-        var gain = 0.0
-        var loss = 0.0
-        for (i in candles.size - period until candles.size) {
+        val warmStart = max(1, candles.size - period * 4)
+        var avgGain = 0.0
+        var avgLoss = 0.0
+        val seedEnd = min(candles.size, warmStart + period)
+        for (i in warmStart until seedEnd) {
             val diff = candles[i].close - candles[i - 1].close
-            if (diff > 0) gain += diff else loss -= diff
+            if (diff > 0.0) avgGain += diff else avgLoss -= diff
         }
-        val avgG = gain / period
-        val avgL = loss / period
-        if (avgL <= 1e-12) return 100.0
-        val rs = avgG / avgL
+        val seedCnt = max(1, seedEnd - warmStart).toDouble()
+        avgGain /= seedCnt
+        avgLoss /= seedCnt
+
+        for (i in seedEnd until candles.size) {
+            val diff = candles[i].close - candles[i - 1].close
+            val g = if (diff > 0.0) diff else 0.0
+            val l = if (diff < 0.0) -diff else 0.0
+            avgGain = (avgGain * (period - 1) + g) / period
+            avgLoss = (avgLoss * (period - 1) + l) / period
+        }
+        if (avgLoss <= 1e-12) return 100.0
+        val rs = avgGain / avgLoss
         return 100.0 - (100.0 / (1.0 + rs))
     }
 }

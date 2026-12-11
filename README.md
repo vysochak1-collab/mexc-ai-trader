@@ -1,11 +1,9 @@
-# MEXC AI Trader v24.0 PRO (3-Core AI + v22.0 Portfolio Filters + Modern UI + OTA + PC Bridge)
+# MEXC AI Trader v25.0 ULTRA (4-Core AI + AI Risk Manager + BTC Correlation Guard + Mid-Cap Universe)
 
-Повноцінний Android + PC торговий термінал із 3-ядерним самонавчальним ШІ, повним набором фільтрів ядра v22.0, живим графіком, плаваючим віджетом поверх додатку MEXC та автоматичним оновленням через GitHub Releases.
+Повноцінний Android + PC торговий термінал із 4-ядерним самонавчальним ШІ (32 ознаки), автоматичним AI Ризик-Менеджментом (розрахунок плеча та розміру позиції від вашого ручного депозиту), кореляцією по BTC, авто-фільтром 36 мажорів та TradFi, розширеною оперативною пам'яттю (`android:largeHeap="true"`), плаваючим віджетом поверх MEXC та OTA-оновленням через GitHub Releases.
 
-## Що нового у v24.0 PRO
-- **3-Core AI (AdaGrad L2 + 8-Interaction Nonlinear Ensemble + Ridge EV-Scorer + Empirical-Bayes Experts):** із Cost-Sensitive градієнтом (штраф LOSS 2.4x) для стабільної калібровки ймовірностей на асиметричному TP/SL.
-- **Zero-Leak Closed Bars:** індикатори 1H/4H/BTC рахуються строго по закритих свічках (виправлено витік незакритої поточної свічки).
-- **Повні фільтри портфеля v22.0:** Priority Top-7/Day ранжування, Max 6 Active Slots, Max 3 Same-Direction Guard, Drawdown Shield (`-3.5R` або 3 стопи поспіль), NY_OPEN Gate (`+0.035`), Strict Maker Penetration Fill (`0.05%`) + 15m TTL.
-- **Сучасний інтерфейс:** оновлений темний фінтех-дизайн, телеметрія ризику, Volume + Zoom + Live-ціна на графіку, крива Live Equity (R).
-- **Оновлення OTA без конфліктів:** використовує той самий постійний Release Keystore (`app/mexc_release.jks`), підтримує як Public, так і Private GitHub-репозиторії (через опціональний GitHub Token).
-- **Максимальне очищення під Google Play Protect:** прибрано `REQUEST_INSTALL_PACKAGES`, `WAKE_LOCK`, `ACCESS_WIFI_STATE`, відкритий `root_files` у `FileProvider` та сканування додатків; увімкнено `allowBackup=false`, жорсткий WebView і LAN-фільтр ПК-сервера.
+## AI Ризик-Менеджмент (`RiskManager.kt`)
+- **Ручний депозит (USDT):** вводиться прямо на головному екрані Сигналів, у Налаштуваннях або з ПК — миттєво перераховує плечі, маржу та розміри позицій на всіх активних угодах.
+- **Авто-оцінка угоди (Грейд `A+ SNIPER / A PRIME / B STANDARD / C DEFENSIVE`):** ШІ враховує ймовірність `4-Core AI`, очікуваний `Huber EV`, волатильність Паркінсона, кореляцію з BTC, торгову сесію та статус `Drawdown Shield`.
+- **Liquidation-Safe Плече:** автоматично обмежується формулою `floor(0.60 / (slDistPct + 0.004))`, гарантуючи, що Stop-Loss завжди спрацює з великим запасом до ліквідації.
+- **Авто-розмір позиції та маржі:** точний розрахунок `Notional = Risk$ / slDistPct`, ліміт маржі на 1 угоду (за замовчуванням до `25%` депозиту), кількість монет, очікуваний прибуток TP `+$` і максимальний збиток SL `-$` із 1-тап копіюванням.

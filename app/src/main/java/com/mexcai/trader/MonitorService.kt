@@ -15,10 +15,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
@@ -60,7 +65,7 @@ class MonitorService : Service() {
             pcServer?.stop()
         }
 
-        val notif = buildForegroundNotification("Сканування 1H/4H 3-Core AI • ${AppRuntime.brain.detectCurrentSession()}")
+        val notif = buildForegroundNotification("4-Core AI v25 ULTRA • ${AppRuntime.brain.detectCurrentSession()}")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(FG_NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
@@ -100,15 +105,10 @@ class MonitorService : Service() {
         }
     }
 
-    /**
-     * Tracks Strict Maker Penetration Fill (0.05%), 15-minute TTL expiration for unfilled signals,
-     * and TP / SL / 48h auto-resolution with 3-Core AI online self-learning.
-     */
     private fun refreshTickersAndEvaluateOpenSignals() {
         val tickers = AppRuntime.api.fetchAllTickers()
         if (tickers.isEmpty()) return
-        AppRuntime.latestTickers.clear()
-        AppRuntime.latestTickers.putAll(tickers)
+        AppRuntime.replaceTickersAtomic(tickers)
 
         val openSignals = AppRuntime.journal.getOpenForTracking()
         val now = System.currentTimeMillis()
@@ -121,7 +121,6 @@ class MonitorService : Service() {
             val price = tick.lastPrice
             if (price <= 0.0) continue
 
-            // Step 1: For TRACKING (non-user) signals, enforce Strict Maker Fill + 15m TTL
             var isFilled = sig.userEntered || sig.makerFilled
             if (!isFilled && sig.status == "TRACKING") {
                 val fillTrigger = if (sig.direction == "LONG") {
@@ -133,7 +132,6 @@ class MonitorService : Service() {
                     AppRuntime.journal.markMakerFilled(sig.id, sig.makerEntryPrice)
                     isFilled = true
                 } else if (now >= sig.ttlExpiresAt) {
-                    // Unfilled after 15m TTL -> EXPIRED (do NOT corrupt AI with fake WIN/LOSS!)
                     AppRuntime.journal.markOutcome(
                         id = sig.id,
                         newStatus = "EXPIRED",
@@ -145,12 +143,10 @@ class MonitorService : Service() {
                     )
                     continue
                 } else {
-                    // Still waiting for Maker limit fill inside 15m TTL window
                     continue
                 }
             }
 
-            // Step 2: Filled or ACTIVE_USER -> evaluate TP / SL / 48h Hold Cap
             val baseEntry = if (sig.userEntryPrice > 0.0) sig.userEntryPrice else sig.makerEntryPrice
             val hitTp = if (sig.direction == "LONG") price >= sig.tpPrice else price <= sig.tpPrice
             val hitSl = if (sig.direction == "LONG") price <= sig.slPrice else price >= sig.slPrice
@@ -184,7 +180,7 @@ class MonitorService : Service() {
                     note = if (expired48h) "48h Auto-Eval" else "Auto $status Hit"
                 )
                 if (updated != null) {
-                    AppRuntime.brain.learnFromOutcome(updated.copy(learned = false))
+                    AppRuntime.brain.learnFromOutcome(updated.copy(learned = false), AppRuntime.journal)
                     val stats = AppRuntime.journal.getSummaryStats()
                     AppRuntime.telegram.sendOutcome(
                         settings = settings,
@@ -199,13 +195,11 @@ class MonitorService : Service() {
     }
 
     /**
-     * Full v22.0 Priority Top-7/Day Scan Pipeline:
-     * 1) Collect all valid 3-Core candidates across watchlist
-     * 2) Rank by composite EV * AI_Prob score (Priority Ranking)
-     * 3) Enforce Max 6 Active Slots, Max 3 Same-Direction Guard, Daily Target Cap, and Drawdown Shield
+     * Parallel 4-Coroutine Priority Top-7/Day Scan Pipeline using In-RAM MTF & Funding30 Cache.
      */
     private suspend fun runSingleMarketScan() {
         if (!scanInProgress.compareAndSet(false, true)) return
+        val startMs = System.currentTimeMillis()
         try {
             val settings = AppRuntime.prefs.load()
             if (settings.pcBroadcastEnabled && AppRuntime.pcServerUrl.isBlank()) {
@@ -214,17 +208,17 @@ class MonitorService : Service() {
                 pcServer?.stop()
             }
 
-            AppRuntime.lastScanStatus = "Оновлення тікерів MEXC..."
+            AppRuntime.lastScanStatus = "Паралельний скан MEXC/Binance..."
             AppRuntime.notifyListeners()
 
             val tickers = AppRuntime.api.fetchAllTickers()
             if (tickers.isNotEmpty()) {
-                AppRuntime.latestTickers.clear()
-                AppRuntime.latestTickers.putAll(tickers)
+                AppRuntime.replaceTickersAtomic(tickers)
             }
+            val tickersSnap = AppRuntime.latestTickers
 
-            val greenCount = tickers.values.count { it.change24hPct > 0.0 }
-            val altBreadth = if (tickers.isNotEmpty()) greenCount.toDouble() / tickers.size.toDouble() else 0.5
+            val greenCount = tickersSnap.values.count { it.change24hPct > 0.0 }
+            val altBreadth = if (tickersSnap.isNotEmpty()) greenCount.toDouble() / tickersSnap.size.toDouble() else 0.5
 
             val btc1h = AppRuntime.api.fetchKlines("BTCUSDT", "1h", 210)
             if (btc1h.size < 60) {
@@ -237,44 +231,59 @@ class MonitorService : Service() {
             val effMaxSlots = if (ddShieldActive && settings.ddShieldEnabled) minOf(3, settings.maxSlots) else settings.maxSlots
             val effMaxSameDir = if (ddShieldActive && settings.ddShieldEnabled) minOf(2, settings.maxSameDir) else settings.maxSameDir
 
-            val watchlist = settings.watchlistCsv
+            val rawWatchlist = settings.watchlistCsv
                 .split(",")
-                .map { it.trim().uppercase() }
+                .map { it.trim().uppercase(Locale.US).replace("_", "") }
                 .filter { it.endsWith("USDT") }
                 .distinct()
 
-            val candidates = ArrayList<SignalRecord>()
-
-            for (sym in watchlist) {
-                if (!AppRuntime.scannerRunning.get()) break
-                if (AppRuntime.journal.hasRecentSignal(sym)) continue
-
-                val c1h = if (sym == "BTCUSDT") btc1h else AppRuntime.api.fetchKlines(sym, "1h", 120)
-                if (c1h.size < 60) {
-                    delay(100L)
-                    continue
+            var skippedMajors = 0
+            val watchlist = if (settings.excludeMajorsAndTradFi) {
+                rawWatchlist.filter { sym ->
+                    val excl = AssetFilter.isExcluded(sym)
+                    if (excl) skippedMajors++
+                    !excl
                 }
-                val c4h = AppRuntime.api.fetchKlines(sym, "4h", 60)
-                val obImb = AppRuntime.api.fetchOrderBookImbalance(sym)
-                val tick = AppRuntime.latestTickers[sym]
-                val mexcSym = tick?.mexcSymbol ?: AppRuntime.api.toMexcSymbol(sym)
+            } else {
+                rawWatchlist
+            }
 
-                val candidate = AppRuntime.brain.evaluateSymbol(
-                    symbol = sym,
-                    mexcSymbol = mexcSym,
-                    candles1h = c1h,
-                    candles4h = c4h,
-                    btc1h = btc1h,
-                    ticker = tick,
-                    obImbalance = obImb,
-                    altBreadth = altBreadth,
-                    settings = settings
-                )
+            // Parallel evaluation with Semaphore(4) -> 4x faster scans without exchange rate-limit bans
+            val sem = Semaphore(4)
+            val candidates = coroutineScope {
+                watchlist.map { sym ->
+                    async(Dispatchers.IO) {
+                        sem.withPermit {
+                            if (!AppRuntime.scannerRunning.get()) return@withPermit null
+                            if (AppRuntime.journal.hasRecentSignal(sym)) return@withPermit null
 
-                if (candidate != null && AppRuntime.brain.passesThreshold(candidate, settings, ddShieldActive)) {
-                    candidates.add(candidate)
-                }
-                delay(160L)
+                            val c1h = if (sym == "BTCUSDT") btc1h else AppRuntime.api.fetchKlines(sym, "1h", 120)
+                            if (c1h.size < 60) return@withPermit null
+                            val c4h = AppRuntime.api.fetchKlines(sym, "4h", 60)
+                            val fHist = AppRuntime.api.fetchFundingHistoryBps(sym)
+                            val obImb = AppRuntime.api.fetchOrderBookImbalance(sym)
+                            val tick = tickersSnap[sym]
+                            val mexcSym = tick?.mexcSymbol ?: AppRuntime.api.toMexcSymbol(sym)
+
+                            val cand = AppRuntime.brain.evaluateSymbol(
+                                symbol = sym,
+                                mexcSymbol = mexcSym,
+                                candles1h = c1h,
+                                candles4h = c4h,
+                                btc1h = btc1h,
+                                ticker = tick,
+                                obImbalance = obImb,
+                                altBreadth = altBreadth,
+                                settings = settings,
+                                fundingHistoryBps = fHist,
+                                ddShieldActive = ddShieldActive,
+                                openSlots = AppRuntime.journal.countOpenSlots()
+                            )
+                            delay(55L)
+                            if (cand != null && AppRuntime.brain.passesThreshold(cand, settings, ddShieldActive)) cand else null
+                        }
+                    }
+                }.awaitAll().filterNotNull().toMutableList()
             }
 
             // Priority Ranking (best AI Prob * EV first)
@@ -304,10 +313,15 @@ class MonitorService : Service() {
                 AppRuntime.notifyListeners()
             }
 
+            AppRuntime.api.clearExpiredCache()
+            val durMs = System.currentTimeMillis() - startMs
             AppRuntime.lastScanTime = System.currentTimeMillis()
+            AppRuntime.lastScanDurationMs = durMs
             val sess = AppRuntime.brain.detectCurrentSession()
-            val shieldTag = if (ddShieldActive && settings.ddShieldEnabled) " • 🛡 DD-Shield(${String.format(Locale.US, "%.1f", ddR)}R)" else ""
-            AppRuntime.lastScanStatus = "OK ($sess) • Монет: ${watchlist.size} • Канд: ${candidates.size} • Відібрано: $admittedCount$shieldTag"
+            val shieldTag = if (ddShieldActive && settings.ddShieldEnabled) " • 🛡 DD(${String.format(Locale.US, "%.1f", ddR)}R)" else ""
+            val secTxt = String.format(Locale.US, "%.1fс", durMs / 1000.0)
+            val skipTag = if (skippedMajors > 0) " • Відсіяно мажорів: $skippedMajors" else ""
+            AppRuntime.lastScanStatus = "OK ($sess • $secTxt) • Mid-Cap: ${watchlist.size} • Канд: ${candidates.size} • Відібрано: $admittedCount$skipTag$shieldTag"
             updateForegroundNotification("$sess • Слоти $openSlots/$effMaxSlots • 24h $dailyCount/${settings.dailyTarget}")
             AppRuntime.notifyListeners()
         } finally {
@@ -349,7 +363,7 @@ class MonitorService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CH_FOREGROUND)
-            .setContentTitle("MEXC AI Trader v24 • Фоновий режим")
+            .setContentTitle("MEXC AI Trader v25 ULTRA")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setOngoing(true)
@@ -369,10 +383,13 @@ class MonitorService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val probStr = String.format(Locale.US, "%.1f%%", s.aiProb * 100.0)
-        val evStr = String.format(Locale.US, "+%.2fR", s.expectedEvR)
+        val evSign = if (s.expectedEvR >= 0.0) "+" else ""
+        val evStr = "$evSign${String.format(Locale.US, "%.2f", s.expectedEvR)}R"
+        val marginStr = String.format(Locale.US, "%.1f", s.marginUsdt)
+        val sizeStr = String.format(Locale.US, "%.0f", s.positionSizeUsdt)
         val notif = NotificationCompat.Builder(this, CH_SIGNALS)
-            .setContentTitle("⚡ ${s.symbol} ${s.direction} • AI $probStr ($evStr)")
-            .setContentText("${s.strategy} | ${s.session} | Maker: ${s.makerEntryPrice}")
+            .setContentTitle("⚡ ${s.symbol} ${s.direction} ${s.aiLeverage}x • $probStr ($evStr)")
+            .setContentText("[${s.riskGrade}] Маржа $$marginStr | Поз $$sizeStr | ${s.strategy} | ${s.session}")
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)

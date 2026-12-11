@@ -36,6 +36,7 @@ class FloatingSignalService : Service() {
     private var titleText: TextView? = null
     private var metaText: TextView? = null
     private var livePriceText: TextView? = null
+    private var riskRow: TextView? = null
     private var entryRow: TextView? = null
     private var tpRow: TextView? = null
     private var slRow: TextView? = null
@@ -125,7 +126,7 @@ class FloatingSignalService : Service() {
         }
 
         titleText = TextView(this).apply {
-            text = "⚡ MEXC AI v24"
+            text = "⚡ MEXC AI v25"
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
@@ -183,6 +184,12 @@ class FloatingSignalService : Service() {
             setPadding(0, dp(3), 0, dp(5))
         }
 
+        riskRow = makeCopyableRow("#FBBF24") {
+            currentSignal?.let {
+                val sz = String.format(Locale.US, "%.2f", it.positionSizeUsdt)
+                copyText(sz, "Розмір позиції (USDT)")
+            }
+        }
         entryRow = makeCopyableRow("#38BDF8") {
             currentSignal?.let { copyText(fmtPrice(it.makerEntryPrice), "Maker Вхід") }
         }
@@ -211,14 +218,18 @@ class FloatingSignalService : Service() {
             }
             setOnClickListener {
                 val sig = currentSignal ?: return@setOnClickListener
-                val live = AppRuntime.latestTickers[sig.symbol]?.lastPrice ?: sig.entryPrice
-                AppRuntime.confirmUserEntry(sig, live)
-                Toast.makeText(
-                    this@FloatingSignalService,
-                    "✅ Вхід: ${sig.symbol} (${sig.strategy} | ${sig.session})",
-                    Toast.LENGTH_SHORT
-                ).show()
-                refreshOverlayData()
+                val live = AppRuntime.getTicker(sig.symbol)?.lastPrice ?: sig.entryPrice
+                AppRuntime.ioExecutor.execute {
+                    AppRuntime.confirmUserEntry(sig, live)
+                    mainHandler.post {
+                        Toast.makeText(
+                            this@FloatingSignalService,
+                            "✅ Вхід ${sig.aiLeverage}x: ${sig.symbol} (${sig.strategy} | ${sig.session})",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        refreshOverlayData()
+                    }
+                }
             }
         }
 
@@ -233,16 +244,20 @@ class FloatingSignalService : Service() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             setOnClickListener {
                 val sig = currentSignal ?: return@setOnClickListener
-                val live = AppRuntime.latestTickers[sig.symbol]?.lastPrice ?: sig.entryPrice
-                val res = AppRuntime.confirmUserExit(sig.id, live)
-                if (res != null) {
-                    Toast.makeText(
-                        this@FloatingSignalService,
-                        "🏁 Вихід: ${res.status} (${String.format(Locale.US, "%.2f", res.pnlPct)}%) • ШІ оновлено",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                val live = AppRuntime.getTicker(sig.symbol)?.lastPrice ?: sig.entryPrice
+                AppRuntime.ioExecutor.execute {
+                    val res = AppRuntime.confirmUserExit(sig.id, live)
+                    mainHandler.post {
+                        if (res != null) {
+                            Toast.makeText(
+                                this@FloatingSignalService,
+                                "🏁 Вихід: ${res.status} (${String.format(Locale.US, "%.2f", res.pnlPct)}%) • ШІ оновлено",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                        refreshOverlayData()
+                    }
                 }
-                refreshOverlayData()
             }
         }
 
@@ -251,6 +266,7 @@ class FloatingSignalService : Service() {
 
         body.addView(metaText)
         body.addView(livePriceText)
+        body.addView(riskRow)
         body.addView(entryRow)
         body.addView(tpRow)
         body.addView(slRow)
@@ -338,13 +354,14 @@ class FloatingSignalService : Service() {
             titleText?.text = "⚡ MEXC AI • Очікування"
             metaText?.text = "Сесія: ${AppRuntime.brain.detectCurrentSession()}"
             livePriceText?.text = "Активних сигналів поки немає"
+            riskRow?.text = "Депозит: $${String.format(Locale.US, "%.0f", AppRuntime.prefs.load().depositUsdt)} • Очікування"
             entryRow?.text = "Запустіть сканер у додатку"
             tpRow?.text = ""
             slRow?.text = ""
             return
         }
 
-        val live = AppRuntime.latestTickers[sig.symbol]?.lastPrice ?: sig.entryPrice
+        val live = AppRuntime.getTicker(sig.symbol)?.lastPrice ?: sig.entryPrice
         val base = if (sig.userEntryPrice > 0.0) sig.userEntryPrice else if (sig.makerFilled) sig.makerEntryPrice else sig.entryPrice
         val pnlPct = if (base > 0.0) {
             if (sig.direction == "LONG") ((live - base) / base) * 100.0 else ((base - live) / base) * 100.0
@@ -352,21 +369,34 @@ class FloatingSignalService : Service() {
 
         val dirTag = if (sig.direction == "LONG") "🟢 LONG" else "🔴 SHORT"
         val aiPct = String.format(Locale.US, "%.1f%%", sig.aiProb * 100.0)
-        val evTxt = String.format(Locale.US, "+%.2fR", sig.expectedEvR)
-        titleText?.text = "${sig.symbol} $dirTag ($aiPct)"
+        val evSign = if (sig.expectedEvR >= 0.0) "+" else ""
+        val evTxt = "$evSign${String.format(Locale.US, "%.2f", sig.expectedEvR)}R"
+        val settings = AppRuntime.prefs.load()
+        val sized = if (sig.positionSizeUsdt <= 0.0) {
+            val dd = AppRuntime.journal.getDrawdownShieldState().first
+            sig.withRiskPlan(RiskManager.calculateForSignal(sig, settings, dd, AppRuntime.journal.countOpenSlots()))
+        } else sig
+        currentSignal = sized
+
+        titleText?.text = "${sized.symbol} $dirTag ${sized.aiLeverage}x ($aiPct)"
 
         val statusBadge = when {
-            sig.userEntered -> "✅ В УГОДІ"
-            sig.makerFilled -> "⚡ MAKER FILL"
-            else -> sig.status
+            sized.userEntered -> "✅ В УГОДІ"
+            sized.makerFilled -> "⚡ MAKER FILL"
+            else -> sized.status
         }
-        metaText?.text = "🎯 ${sig.strategy} | EV $evTxt\n🕒 ${sig.session} • $statusBadge"
+        val rTxt = String.format(Locale.US, "%.2f", sized.btcCorr24)
+        metaText?.text = "🎯 ${sized.strategy} | EV $evTxt\n🕒 ${sized.session} • BTC r=$rTxt • ${sized.riskGrade} • $statusBadge"
 
         val sign = if (pnlPct >= 0) "+" else ""
         livePriceText?.text = "Live: ${fmtPrice(live)}  (${sign}${String.format(Locale.US, "%.2f", pnlPct)}%)"
         livePriceText?.setTextColor(Color.parseColor(if (pnlPct >= 0) "#00E676" else "#F87171"))
 
-        entryRow?.text = "Maker Вхід: ${fmtPrice(sig.makerEntryPrice)}  📋"
+        val mStr = String.format(Locale.US, "%.1f", sized.marginUsdt)
+        val sStr = String.format(Locale.US, "%.1f", sized.positionSizeUsdt)
+        val rkStr = String.format(Locale.US, "%.1f", sized.riskUsdt)
+        riskRow?.text = "⚖️ ${sized.aiLeverage}x | Маржа $$mStr | Поз $$sStr | Ризик -$$rkStr 📋"
+        entryRow?.text = "Maker Вхід: ${fmtPrice(sized.makerEntryPrice)}  📋"
         tpRow?.text = "TP: ${fmtPrice(sig.tpPrice)}  📋"
         slRow?.text = "SL: ${fmtPrice(sig.slPrice)}  📋"
     }

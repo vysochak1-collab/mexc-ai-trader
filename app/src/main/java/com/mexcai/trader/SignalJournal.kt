@@ -11,6 +11,7 @@ class SignalJournal(context: Context) {
 
     private val lock = Any()
     private val records = ArrayList<SignalRecord>()
+    private val maxRecordsInMemory = 25_000 // Expanded Replay Buffer for android:largeHeap="true"
 
     init {
         loadFromDisk()
@@ -29,6 +30,9 @@ class SignalJournal(context: Context) {
                     }
                 }
             }
+            while (records.size > maxRecordsInMemory) {
+                records.removeAt(0)
+            }
         } catch (_: Exception) {
         }
     }
@@ -42,7 +46,10 @@ class SignalJournal(context: Context) {
                     w.newLine()
                 }
             }
-            tmp.renameTo(logFile)
+            if (!tmp.renameTo(logFile)) {
+                tmp.copyTo(logFile, overwrite = true)
+                tmp.delete()
+            }
         } catch (_: Exception) {
         }
     }
@@ -53,7 +60,7 @@ class SignalJournal(context: Context) {
             records[idx] = record
         } else {
             records.add(record)
-            if (records.size > 5000) {
+            if (records.size > maxRecordsInMemory) {
                 records.removeAt(0)
             }
         }
@@ -77,6 +84,12 @@ class SignalJournal(context: Context) {
         records.filter { it.status == "ACTIVE_USER" }.reversed()
     }
 
+    fun getResolvedForGbdtTraining(limit: Int = 4000): List<SignalRecord> = synchronized(lock) {
+        records.filter { it.status == "WIN" || it.status == "LOSS" || it.status == "CLOSED_MANUAL" }
+            .takeLast(limit)
+            .map { it.copy() }
+    }
+
     fun countSignalsLast24h(nowMs: Long = System.currentTimeMillis()): Int = synchronized(lock) {
         val cutoff = nowMs - 24L * 3600L * 1000L
         records.count { it.createdAt >= cutoff && it.status != "EXPIRED" }
@@ -90,9 +103,6 @@ class SignalJournal(context: Context) {
         records.count { (it.status == "TRACKING" || it.status == "ACTIVE_USER") && it.direction == direction }
     }
 
-    /**
-     * Drawdown Shield state (v22.0 core): activates if recent realized drawdown <= -3.5R or >= 3 consecutive losses.
-     */
     fun getDrawdownShieldState(): Triple<Boolean, Double, Int> = synchronized(lock) {
         val closed = records.filter { it.status == "WIN" || it.status == "LOSS" || it.status == "CLOSED_MANUAL" }
         var peakR = 0.0
@@ -152,9 +162,6 @@ class SignalJournal(context: Context) {
         updated
     }
 
-    /**
-     * Atomically resolves a signal; returns null if already resolved (prevents double-close / double-learning).
-     */
     fun markOutcome(
         id: String,
         newStatus: String,
@@ -162,7 +169,8 @@ class SignalJournal(context: Context) {
         pnlPct: Double,
         pnlR: Double,
         markLearned: Boolean,
-        note: String = ""
+        note: String = "",
+        pnlUsdt: Double = Double.NaN
     ): SignalRecord? = synchronized(lock) {
         val idx = records.indexOfFirst { it.id == id }
         if (idx < 0) return null
@@ -176,12 +184,29 @@ class SignalJournal(context: Context) {
             exitAt = System.currentTimeMillis(),
             pnlPct = pnlPct,
             pnlR = pnlR,
+            pnlUsdt = if (pnlUsdt.isFinite()) pnlUsdt else (if (cur.riskUsdt > 0.0) cur.riskUsdt * pnlR else 0.0),
             learned = markLearned || cur.learned,
             note = if (note.isNotBlank()) note else cur.note
         )
         records[idx] = updated
         persistAllLocked()
         updated
+    }
+
+
+    fun recalculateOpenRiskPlans(settings: AppSettings) = synchronized(lock) {
+        val (ddActive, _, _) = getDrawdownShieldState()
+        val openCnt = countOpenSlots()
+        var changed = false
+        for (i in records.indices) {
+            val r = records[i]
+            if (r.status == "TRACKING" || r.status == "ACTIVE_USER") {
+                val plan = RiskManager.calculateForSignal(r, settings, ddActive, openCnt)
+                records[i] = r.withRiskPlan(plan)
+                changed = true
+            }
+        }
+        if (changed) persistAllLocked()
     }
 
     fun importRecords(arr: JSONArray, merge: Boolean): List<SignalRecord> = synchronized(lock) {
@@ -199,7 +224,7 @@ class SignalJournal(context: Context) {
                 newlyAdded.add(rec)
             }
         }
-        while (records.size > 5000) records.removeAt(0)
+        while (records.size > maxRecordsInMemory) records.removeAt(0)
         persistAllLocked()
         newlyAdded
     }
@@ -218,13 +243,19 @@ class SignalJournal(context: Context) {
         var userTotal = 0
         var userWins = 0
         var sumR = 0.0
+        var sumPnlUsdt = 0.0
+        var openMarginUsdt = 0.0
+        var openRiskUsdt = 0.0
         var grossWinR = 0.0
         var grossLossR = 0.0
         val equityArr = JSONArray()
         var runningR = 0.0
 
         for (r in records) {
-            if (r.status == "EXPIRED") {
+            if (r.status == "TRACKING" || r.status == "ACTIVE_USER") {
+                openMarginUsdt += r.marginUsdt
+                openRiskUsdt += r.riskUsdt
+            } else if (r.status == "EXPIRED") {
                 expired++
             } else if (r.status == "WIN" || r.status == "LOSS" || r.status == "CLOSED_MANUAL") {
                 total++
@@ -237,6 +268,7 @@ class SignalJournal(context: Context) {
                     grossLossR += kotlin.math.abs(r.pnlR)
                 }
                 sumR += r.pnlR
+                sumPnlUsdt += r.pnlUsdt
                 runningR += r.pnlR
                 equityArr.put(runningR)
                 if (r.userEntered) {
@@ -250,7 +282,6 @@ class SignalJournal(context: Context) {
         val pf = if (grossLossR > 1e-6) (grossWinR / grossLossR) else if (grossWinR > 0.0) 9.99 else 0.0
         val (ddActive, ddR, consLoss) = getDrawdownShieldState()
 
-        // Keep last 40 points of equity curve for compact sparkline
         val eqCompact = JSONArray()
         val eqStart = kotlin.math.max(0, equityArr.length() - 40)
         for (i in eqStart until equityArr.length()) {
@@ -259,6 +290,7 @@ class SignalJournal(context: Context) {
 
         JSONObject().apply {
             put("totalSignals", records.size)
+            put("replayCapacity", maxRecordsInMemory)
             put("resolved", total)
             put("wins", wins)
             put("losses", losses)
@@ -266,6 +298,9 @@ class SignalJournal(context: Context) {
             put("winrate", wr)
             put("profitFactor", pf)
             put("sumR", sumR)
+            put("sumPnlUsdt", sumPnlUsdt)
+            put("openMarginUsdt", openMarginUsdt)
+            put("openRiskUsdt", openRiskUsdt)
             put("userTrades", userTotal)
             put("userWinrate", userWr)
             put("openSlots", countOpenSlots())

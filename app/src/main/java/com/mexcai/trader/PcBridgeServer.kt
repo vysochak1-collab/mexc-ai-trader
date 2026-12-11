@@ -43,7 +43,7 @@ class PcBridgeServer(private val context: Context) {
                     try {
                         val client = ss.accept()
                         if (isLocalLanAddress(client.inetAddress?.hostAddress ?: "")) {
-                            Thread { handleClient(client) }.start()
+                            AppRuntime.ioExecutor.execute { handleClient(client) }
                         } else {
                             try { client.close() } catch (_: Exception) {}
                         }
@@ -231,6 +231,20 @@ class PcBridgeServer(private val context: Context) {
                             .toString()
                     } else {
                         JSONObject().put("ok", false).put("error", "Сигнал вже закрито або не знайдено").toString()
+                    }
+                }
+                "set_deposit" -> {
+                    val dep = if (req.has("deposit")) req.optDouble("deposit", 0.0) else (queryParams["deposit"]?.toDoubleOrNull() ?: 0.0)
+                    if (dep >= 10.0) {
+                        val updSet = AppRuntime.updateDeposit(dep)
+                        JSONObject()
+                            .put("ok", true)
+                            .put("action", "set_deposit")
+                            .put("depositUsdt", updSet.depositUsdt)
+                            .put("message", "Депозит оновлено: $${String.format(Locale.US, "%.2f", updSet.depositUsdt)} • Розміри позицій перераховано")
+                            .toString()
+                    } else {
+                        JSONObject().put("ok", false).put("error", "Мінімальний депозит — $10").toString()
                     }
                 }
                 else -> JSONObject().put("ok", false).put("error", "Невідома дія: $action").toString()

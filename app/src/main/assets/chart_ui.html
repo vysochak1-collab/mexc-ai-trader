@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>MEXC AI Trader v24 PRO</title>
+<title>MEXC AI Trader v25 ULTRA</title>
 <style>
   :root {
     --bg: #060A13;
@@ -238,6 +238,35 @@
   .muted { color: var(--muted); font-size: 11px; }
   .mono { font-family: ui-monospace, monospace; }
 
+  .dep-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: linear-gradient(135deg, rgba(16,28,50,0.95), rgba(11,19,36,0.98));
+    border: 1px solid rgba(56,189,248,0.28); border-radius: 14px;
+    padding: 9px 11px; margin-bottom: 10px;
+  }
+  .dep-input-wrap { display: flex; align-items: center; gap: 6px; }
+  .dep-input {
+    width: 96px !important; margin: 0 !important; padding: 6px 8px !important;
+    font-family: ui-monospace, monospace; font-weight: 800; font-size: 13px !important;
+    color: var(--green) !important; text-align: right;
+  }
+  .rm-box {
+    margin-top: 8px; padding: 8px 9px;
+    background: linear-gradient(135deg, rgba(251,191,36,0.08), rgba(56,189,248,0.08));
+    border: 1px solid rgba(251,191,36,0.32); border-radius: 11px;
+  }
+  .rm-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 6px; }
+  .rm-tile {
+    background: rgba(6,10,19,0.78); border: 1px solid var(--border);
+    border-radius: 8px; padding: 5px 6px; cursor: pointer;
+  }
+  .rm-tile:active { border-color: var(--amber); }
+  .rm-tile .rt-l { font-size: 9px; color: var(--muted); font-weight: 700; display: flex; justify-content: space-between; }
+  .rm-tile .rt-v { font-family: ui-monospace, monospace; font-size: 11.5px; font-weight: 800; margin-top: 2px; }
+  .badge.GRADE-A { color: #041E11; background: var(--green); border-color: var(--green); }
+  .badge.GRADE-B { color: var(--blue); background: var(--blue-soft); border-color: rgba(56,189,248,0.45); }
+  .badge.GRADE-C { color: var(--amber); background: var(--amber-soft); border-color: rgba(251,191,36,0.45); }
+
   .lvl-row {
     display: flex; justify-content: space-between; align-items: center;
     font-family: ui-monospace, monospace; font-size: 11.5px;
@@ -252,7 +281,7 @@
   <div class="brand">
     <div class="brand-logo">⚡</div>
     <span>MEXC AI</span>
-    <span class="ver-chip" id="verLbl">v24.0</span>
+    <span class="ver-chip" id="verLbl">v25.0</span>
   </div>
   <div class="row">
     <span class="pill" id="sessPill">NY_PM</span>
@@ -265,7 +294,7 @@
   <div class="card">
     <div class="between" style="margin-bottom:8px">
       <div>
-        <div class="card-title" style="margin-bottom:2px">🛰 3-Core Сканер (Zero-Leak 1H/4H + Funding + L2)</div>
+        <div class="card-title" style="margin-bottom:2px">🛰 4-Core ULTRA Сканер (1H/4H/1D + FundingZ30 + GBDT)</div>
         <div class="muted" id="scanStatusTxt">Готовий до запуску</div>
       </div>
       <span class="pill" id="thrPill">P≥55%</span>
@@ -281,12 +310,27 @@
     </div>
   </div>
 
+  <!-- Manual Deposit & AI Risk Budget Quick-Bar -->
+  <div class="dep-bar">
+    <div>
+      <div style="font-weight:800;font-size:12px;color:var(--text)">💵 Мій депозит (USDT)</div>
+      <div class="muted" id="depMetaTxt">Вільно: $500 • У маржі: $0 • Ризик: $0</div>
+    </div>
+    <div class="dep-input-wrap">
+      <input id="quickDepositInput" class="dep-input" type="number" step="10" min="10" value="500" />
+      <button class="btn-green btn-sm" onclick="applyQuickDeposit()">💾 OK</button>
+    </div>
+  </div>
+
   <!-- v22.0 Core Portfolio Risk Telemetry Strip -->
   <div class="risk-strip">
     <div class="risk-chip">🎯 Слоти: <b id="rkSlots" style="color:var(--blue)">0/6</b></div>
     <div class="risk-chip">⚖️ L/S: <b id="rkLS" style="color:var(--text)">0L / 0S</b></div>
     <div class="risk-chip">📅 24h Top-K: <b id="rkDaily" style="color:var(--amber)">0/7</b></div>
     <div class="risk-chip" id="rkShieldChip">🛡 Shield: <b id="rkShield" style="color:var(--green)">OK</b></div>
+    <div class="risk-chip">🚫 Мажори: <b id="rkMajors" style="color:var(--green)">OFF</b></div>
+    <div class="risk-chip">🔗 BTC Guard: <b id="rkBtcGuard" style="color:var(--blue)">ON</b></div>
+    <div class="risk-chip">⚡ RAM: <b id="rkRam" style="color:var(--purple)">-- MB</b></div>
   </div>
 
   <div class="grid4" style="margin-bottom:11px">
@@ -327,7 +371,7 @@
 
     <div class="live-price-bar">
       <div>
-        <div class="muted"><span class="pulse-dot"></span> Актуальна ціна • <b id="liveSymLbl" style="color:var(--text)">BTCUSDT</b></div>
+        <div class="muted"><span class="pulse-dot"></span> Актуальна ціна • <b id="liveSymLbl" style="color:var(--text)">ZECUSDT</b></div>
         <div class="live-price-val" id="livePriceBig">--</div>
       </div>
       <div style="text-align:right">
@@ -374,11 +418,31 @@
         <span class="badge" id="csEv">EV: --</span>
         <span class="badge" id="csFund">Fund: --</span>
         <span class="badge" id="csOb">OB: --</span>
+        <span class="badge" id="csBtcCorr">BTC r: --</span>
       </div>
       <div class="lvl-grid">
         <div class="lvl-pill" onclick="copyTextEl('csMaker')"><div class="l-top"><span>Maker Вхід</span><span>📋</span></div><div class="l-val" style="color:var(--blue)" id="csMaker">--</div></div>
         <div class="lvl-pill" onclick="copyTextEl('csTp')"><div class="l-top"><span>Take Profit</span><span>📋</span></div><div class="l-val" style="color:var(--green)" id="csTp">--</div></div>
         <div class="lvl-pill" onclick="copyTextEl('csSl')"><div class="l-top"><span>Stop Loss</span><span>📋</span></div><div class="l-val" style="color:var(--red)" id="csSl">--</div></div>
+      </div>
+      <div class="rm-box" id="chartRmBox">
+        <div class="between">
+          <span style="font-weight:800;font-size:11.5px;color:var(--amber)">⚖️ AI Ризик-Менеджмент</span>
+          <div class="row" style="gap:4px">
+            <span class="badge GRADE-B" id="csRmGrade">--</span>
+            <span class="badge SESS" id="csRmLev">--x</span>
+          </div>
+        </div>
+        <div class="rm-grid">
+          <div class="rm-tile" onclick="copyTextEl('csRmMargin')"><div class="rt-l"><span>Маржа ($)</span><span>📋</span></div><div class="rt-v" style="color:var(--amber)" id="csRmMargin">--</div></div>
+          <div class="rm-tile" onclick="copyTextEl('csRmSize')"><div class="rt-l"><span>Позиція ($)</span><span>📋</span></div><div class="rt-v" style="color:var(--blue)" id="csRmSize">--</div></div>
+          <div class="rm-tile" onclick="copyTextEl('csRmQty')"><div class="rt-l"><span>К-сть монет</span><span>📋</span></div><div class="rt-v" style="color:var(--text)" id="csRmQty">--</div></div>
+        </div>
+        <div class="between muted" style="margin-top:6px;font-family:ui-monospace,monospace">
+          <span style="color:var(--red)">SL: <b id="csRmRisk">--</b></span>
+          <span style="color:var(--green)">TP: <b id="csRmTp">--</b></span>
+          <span>Лікв: <b id="csRmLiq">--</b></span>
+        </div>
       </div>
     </div>
 
@@ -395,10 +459,15 @@
 <!-- TAB 3: AI BRAIN & JOURNAL -->
 <div id="tab-ai" class="tab-page">
   <div class="card">
-    <div class="card-title">🧠 3-Core Самонавчальний ШІ (AdaGrad + Nonlinear + Ridge EV)</div>
+    <div class="card-title">🧠 4-Core ULTRA ШІ (AdaGrad + Nonlinear + On-Device GBDT + Meta-Bandit)</div>
     <div class="muted" id="aiSummaryTxt" style="line-height:1.5">Завантаження моделі...</div>
     <div class="eq-wrap"><canvas id="equityChart"></canvas></div>
-    <div class="grid2" style="margin-top:10px">
+    <div class="lvl-row" id="metaCoresRow" style="margin-top:8px;font-size:11px">
+      <span>⚖️ Ваги ядер: <b id="metaWeightsTxt" style="color:var(--blue)">C1 44% • C2 34% • GBDT 22%</b></span>
+      <span id="gbdtTreesTxt" style="color:var(--green)">🌳 0 дерев</span>
+    </div>
+    <button class="btn-blue btn-full" style="margin-top:8px" onclick="callBridge('retrainGbdtNow')">🌳 Перенавчити Core 3 GBDT зараз (в RAM)</button>
+    <div class="grid2" style="margin-top:8px">
       <button class="btn-blue" onclick="callBridge('exportAiBundle')">📤 На інший телефон</button>
       <button class="btn-green" onclick="callBridge('importAiBundle', true)">📥 Імпорт (Об'єднати)</button>
       <button class="btn-ghost" onclick="callBridge('importAiBundle', false)">📥 Імпорт (Замінити)</button>
@@ -440,7 +509,7 @@
 
   <div class="card">
     <div class="card-title">🔄 Оновлення з телефону (GitHub Releases OTA)</div>
-    <div class="muted" id="otaStatusTxt">Поточна версія: v24.0</div>
+    <div class="muted" id="otaStatusTxt">Поточна версія: v25.0</div>
     <div class="row" style="margin-top:8px">
       <button class="btn-blue" style="flex:1" onclick="checkOta()">🔄 Перевірити оновлення</button>
       <button class="btn-green" id="otaInstallBtn" style="display:none;flex:1" onclick="installOta()">⬇ Завантажити APK</button>
@@ -449,7 +518,7 @@
   </div>
 
   <div class="card">
-    <div class="card-title">⚙️ Налаштування Ядра v22/v24, Telegram та GitHub</div>
+    <div class="card-title">⚙️ Налаштування 4-Core Ядра v25, Telegram та GitHub</div>
 
     <div class="grid2">
       <div>
@@ -473,6 +542,30 @@
       <div class="row">
         <button class="btn-blue btn-sm" onclick="callBridge('testTelegram')">Тест</button>
         <input type="checkbox" id="setTgOn" />
+      </div>
+    </div>
+
+    <div style="margin-top:10px;padding:9px;background:rgba(251,191,36,0.06);border:1px solid rgba(251,191,36,0.28);border-radius:11px">
+      <div style="font-weight:800;font-size:12px;color:var(--amber)">⚖️ AI Ризик-Менеджмент (Депозит і ліміти)</div>
+      <div class="grid2">
+        <div>
+          <label>Мій депозит (USDT)</label>
+          <input id="setDeposit" type="number" step="10" min="10" value="500" />
+        </div>
+        <div>
+          <label>Макс. ризик / угода (%)</label>
+          <input id="setMaxRisk" type="number" step="0.25" min="0.25" max="5" value="2.0" />
+        </div>
+      </div>
+      <div class="grid2">
+        <div>
+          <label>Макс. плече (x)</label>
+          <input id="setMaxLev" type="number" step="1" min="1" max="50" value="20" />
+        </div>
+        <div>
+          <label>Макс. маржа / угода (%)</label>
+          <input id="setMaxMarginPct" type="number" step="1" min="5" max="50" value="25" />
+        </div>
       </div>
     </div>
 
@@ -510,6 +603,14 @@
       <span style="font-weight:700">⚡ Strict Maker Penetration + 15m TTL</span>
       <input type="checkbox" id="setStrictMaker" checked />
     </div>
+    <div class="switch-row">
+      <span style="font-weight:700">🚫 Відсіювати 32 мажори (BTC/ETH/SOL...) та TradFi</span>
+      <input type="checkbox" id="setExclMajors" checked />
+    </div>
+    <div class="switch-row">
+      <span style="font-weight:700">🔗 BTC Correlation Shock Guard (r≥0.50)</span>
+      <input type="checkbox" id="setBtcGuard" checked />
+    </div>
 
     <div class="grid2">
       <div>
@@ -522,7 +623,7 @@
       </div>
     </div>
 
-    <label>Монети для сканування (Zero-Fee пари MEXC)</label>
+    <div class="between" style="margin-top:9px"><label style="margin:0">Монети для сканування (Mid-Cap без мажорів)</label><button class="btn-blue btn-sm" onclick="resetMidCapWl()">🔄 35 Mid-Cap</button></div>
     <textarea id="setWatchlist" rows="3"></textarea>
 
     <button class="btn-green btn-full" style="margin-top:11px" onclick="saveSettingsForm()">💾 Зберегти всі налаштування</button>
@@ -561,6 +662,32 @@ function fmtP(p) {
   if (p >= 1000) return p.toFixed(2);
   if (p >= 1) return p.toFixed(4);
   return p.toFixed(6);
+}
+
+function fmtQty(q) {
+  q = Number(q || 0);
+  if (q >= 1000) return q.toFixed(1);
+  if (q >= 10) return q.toFixed(2);
+  if (q >= 1) return q.toFixed(3);
+  return q.toFixed(4);
+}
+
+function gradeClass(g) {
+  g = String(g || "");
+  if (g.startsWith("A")) return "GRADE-A";
+  if (g.startsWith("B")) return "GRADE-B";
+  return "GRADE-C";
+}
+
+function applyQuickDeposit() {
+  const raw = parseFloat(document.getElementById("quickDepositInput").value);
+  if (!isFinite(raw) || raw < 10) {
+    alert("Введіть коректний депозит від $10 USDT");
+    return;
+  }
+  const setDep = document.getElementById("setDeposit");
+  if (setDep) setDep.value = raw;
+  callBridge("setDeposit", raw);
 }
 
 function copyTextEl(id) {
@@ -624,13 +751,23 @@ function renderState() {
   const st = appState.journalStats || {};
   const set = appState.settings || {};
 
-  document.getElementById("verLbl").textContent = "v" + (appState.appVersion || "24.0");
+  document.getElementById("verLbl").textContent = "v" + (appState.appVersion || "25.0");
   document.getElementById("sessPill").textContent = appState.currentSession || "--";
   const sp = document.getElementById("scanPill");
   sp.innerHTML = appState.scannerRunning ? '<span class="pulse-dot"></span> LIVE' : 'OFF';
   sp.className = "pill " + (appState.scannerRunning ? "on" : "off");
   document.getElementById("scanStatusTxt").textContent = appState.lastScanStatus || "";
   document.getElementById("thrPill").textContent = "P≥" + ((appState.effectiveThreshold || 0.55) * 100).toFixed(1) + "%";
+
+  // Deposit Quick-Bar sync (only overwrite input if user is not currently typing in it)
+  const rs = appState.riskSummary || {};
+  const depVal = Number(rs.depositUsdt ?? set.depositUsdt ?? 500);
+  const qInp = document.getElementById("quickDepositInput");
+  if (qInp && document.activeElement !== qInp) {
+    qInp.value = Math.round(depVal * 100) / 100;
+  }
+  document.getElementById("depMetaTxt").textContent =
+    `Вільно: $${Number(rs.freeDepositUsdt ?? depVal).toFixed(0)} • У маржі: $${Number(rs.usedMarginUsdt || 0).toFixed(0)} • Ризик: -$${Number(rs.openRiskUsdt || 0).toFixed(1)}`;
 
   // Risk strip
   const effSlots = (st.ddShieldActive && set.ddShieldEnabled) ? Math.min(3, set.maxSlots || 6) : (set.maxSlots || 6);
@@ -646,6 +783,17 @@ function renderState() {
     shEl.style.color = "var(--green)";
   }
 
+  const ram = appState.ram || {};
+  const usedMb = Number(ram.usedMb || 0).toFixed(0);
+  const maxMb = Number(ram.maxMb || 0).toFixed(0);
+  document.getElementById("rkRam").textContent = `${usedMb}/${maxMb}MB (${ram.cacheEntries || 0} кеш)`;
+  const mjEl = document.getElementById("rkMajors");
+  mjEl.textContent = set.excludeMajorsAndTradFi !== false ? "ВІДСІЯНІ" : "ВКЛЮЧЕНІ";
+  mjEl.style.color = set.excludeMajorsAndTradFi !== false ? "var(--green)" : "var(--amber)";
+  const bgEl = document.getElementById("rkBtcGuard");
+  bgEl.textContent = set.btcCorrGuardEnabled !== false ? "ON" : "OFF";
+  bgEl.style.color = set.btcCorrGuardEnabled !== false ? "var(--blue)" : "var(--muted)";
+
   // KPIs
   document.getElementById("kpiWr").textContent = Number(st.winrate || 0).toFixed(1) + "%";
   document.getElementById("kpiPf").textContent = Number(st.profitFactor || 0).toFixed(2);
@@ -653,17 +801,22 @@ function renderState() {
   document.getElementById("kpiSumR").textContent = (sr >= 0 ? "+" : "") + sr.toFixed(1) + "R";
   document.getElementById("kpiTotal").textContent = st.totalSignals || 0;
   document.getElementById("pcUrlTxt").textContent = appState.pcServerUrl || "Запустіть сканер для старту сервера";
-  document.getElementById("otaStatusTxt").textContent = "Поточна версія: v" + (appState.appVersion || "24.0");
+  document.getElementById("otaStatusTxt").textContent = "Поточна версія: v" + (appState.appVersion || "25.0");
 
-  // Chart symbol dropdown
+  // Dynamic Chart symbol dropdown sync (always reflects active watchlist!)
   const sel = document.getElementById("chartSymbol");
-  const wl = (set.watchlistCsv || "BTCUSDT,ETHUSDT,SOLUSDT,XRPUSDT,ZECUSDT").split(",").filter(Boolean);
-  if (sel.options.length === 0) {
+  const wl = (set.watchlistCsv || "ZECUSDT,INJUSDT,TIAUSDT,SEIUSDT,FETUSDT").split(",").filter(Boolean);
+  const wlKey = wl.join(",");
+  if (sel.dataset.wlKey !== wlKey) {
+    const prevVal = sel.value;
+    sel.innerHTML = "";
     wl.forEach(sym => {
       const opt = document.createElement("option");
       opt.value = sym; opt.textContent = sym;
       sel.appendChild(opt);
     });
+    if (prevVal && wl.includes(prevVal)) sel.value = prevVal;
+    sel.dataset.wlKey = wlKey;
   }
 
   // Active signals
@@ -672,7 +825,7 @@ function renderState() {
   const sigs = (appState.signals || []).filter(s => s.status === "TRACKING" || s.status === "ACTIVE_USER");
   if (sigs.length === 0) {
     list.innerHTML = `<div class="card muted" style="text-align:center;padding:24px;line-height:1.6">
-      Активних 3-Core сигналів зараз немає.<br/>Натисніть <b>▶ Старт</b> або <b>🔎 Скан</b> — система відбере лише топові сетапи з позитивним EV (Top-${set.dailyTarget || 7}/день).
+      Активних 4-Core сигналів зараз немає.<br/>Натисніть <b>▶ Старт</b> або <b>🔎 Скан</b> — система відбере лише топові сетапи з позитивним EV (Top-${set.dailyTarget || 7}/день).
     </div>`;
   } else {
     list.innerHTML = sigs.map(s => {
@@ -705,12 +858,32 @@ function renderState() {
           <span class="badge">🎯 ${s.strategy}</span>
           <span class="badge SESS">🕒 ${s.session}</span>
           <span class="badge">EV ${evR >= 0 ? "+" : ""}${evR.toFixed(2)}R</span>
+          <span class="badge">🔗 BTC r=${Number(s.btcCorr24 || 0).toFixed(2)}</span>
           <span class="muted">Live: ${fmtP(s.livePrice || s.entryPrice)}</span>
         </div>
         <div class="lvl-grid">
           <div class="lvl-pill" onclick="callBridge('copyToClipboard','${fmtP(s.makerEntryPrice)}')"><div class="l-top"><span>Maker</span><span>📋</span></div><div class="l-val" style="color:var(--blue)">${fmtP(s.makerEntryPrice)}</div></div>
           <div class="lvl-pill" onclick="callBridge('copyToClipboard','${fmtP(s.tpPrice)}')"><div class="l-top"><span>TP</span><span>📋</span></div><div class="l-val" style="color:var(--green)">${fmtP(s.tpPrice)}</div></div>
           <div class="lvl-pill" onclick="callBridge('copyToClipboard','${fmtP(s.slPrice)}')"><div class="l-top"><span>SL</span><span>📋</span></div><div class="l-val" style="color:var(--red)">${fmtP(s.slPrice)}</div></div>
+        </div>
+        <div class="rm-box">
+          <div class="between">
+            <span style="font-weight:800;font-size:11px;color:var(--amber)">⚖️ AI Плече: <b style="font-size:13px;color:var(--text)">${s.aiLeverage || 5}x</b></span>
+            <div class="row" style="gap:4px">
+              <span class="badge ${gradeClass(s.riskGrade)}">${s.riskGrade || "B STANDARD"}</span>
+              <span class="muted">Ризик ${Number(s.riskPct || 0).toFixed(2)}%</span>
+            </div>
+          </div>
+          <div class="rm-grid">
+            <div class="rm-tile" onclick="callBridge('copyToClipboard','${Number(s.marginUsdt || 0).toFixed(2)}')"><div class="rt-l"><span>Маржа ($)</span><span>📋</span></div><div class="rt-v" style="color:var(--amber)">$${Number(s.marginUsdt || 0).toFixed(2)}</div></div>
+            <div class="rm-tile" onclick="callBridge('copyToClipboard','${Number(s.positionSizeUsdt || 0).toFixed(2)}')"><div class="rt-l"><span>Позиція ($)</span><span>📋</span></div><div class="rt-v" style="color:var(--blue)">$${Number(s.positionSizeUsdt || 0).toFixed(1)}</div></div>
+            <div class="rm-tile" onclick="callBridge('copyToClipboard','${fmtQty(s.positionQty)}')"><div class="rt-l"><span>К-сть</span><span>📋</span></div><div class="rt-v" style="color:var(--text)">${fmtQty(s.positionQty)}</div></div>
+          </div>
+          <div class="between muted" style="margin-top:5px;font-family:ui-monospace,monospace">
+            <span style="color:var(--red)">SL: -$${Number(s.riskUsdt || 0).toFixed(2)}</span>
+            <span style="color:var(--green)">TP: +$${Number(s.estProfitUsdt || 0).toFixed(2)}</span>
+            <span>Лікв: ~${fmtP(s.estLiqPrice)}</span>
+          </div>
         </div>
         <div class="grid2" style="margin-top:9px">
           <button class="btn-amber" onclick="openMexcOverlay('${s.id}')">🚀 MEXC + Віджет</button>
@@ -730,6 +903,10 @@ function renderState() {
     `Базовий досвід: <b>${br.learnedTrades || 0}</b> угод • Live навчання: <b>${br.liveLearnedTrades || 0}</b> (W:${br.liveWins || 0} / L:${br.liveLosses || 0})<br/>` +
     `Live PF: <b style="color:var(--blue)">${Number(st.profitFactor || 0).toFixed(2)}</b> • Незаповнені Maker (EXPIRED): <b>${st.expired || 0}</b><br/>` +
     `Ваші угоди: <b>${st.userTrades || 0}</b> (WR: <b style="color:var(--green)">${Number(st.userWinrate || 0).toFixed(1)}%</b>)`;
+  const mw = br.metaCoreWeights || [0.44, 0.34, 0.22];
+  document.getElementById("metaWeightsTxt").textContent =
+    `C1 ${(mw[0]*100).toFixed(0)}% • C2 ${(mw[1]*100).toFixed(0)}% • GBDT ${(mw[2]*100).toFixed(0)}%`;
+  document.getElementById("gbdtTreesTxt").textContent = `🌳 ${br.gbdtTreeCount || 0} дерев`;
   document.getElementById("logFileInfo").textContent =
     `${st.logFilePath || "ai_experience_log.jsonl"} (${Number(st.logFileKb || 0).toFixed(1)} KB)`;
 
@@ -763,6 +940,10 @@ function renderState() {
     document.getElementById("setTgToken").value = s.telegramBotToken || "";
     document.getElementById("setTgChat").value = s.telegramChatId || "";
     document.getElementById("setTgOn").checked = !!s.telegramEnabled;
+    document.getElementById("setDeposit").value = s.depositUsdt ?? 500;
+    document.getElementById("setMaxRisk").value = s.maxRiskPct ?? 2.0;
+    document.getElementById("setMaxLev").value = s.maxLeverage ?? 20;
+    document.getElementById("setMaxMarginPct").value = s.maxMarginPctPerTrade ?? 25.0;
     document.getElementById("setPdir").value = s.pDirThreshold ?? 0.55;
     document.getElementById("setNyBoost").value = s.nyOpenBoost ?? 0.035;
     document.getElementById("setDaily").value = s.dailyTarget ?? 7;
@@ -770,6 +951,8 @@ function renderState() {
     document.getElementById("setSameDir").value = s.maxSameDir ?? 3;
     document.getElementById("setDdShield").checked = s.ddShieldEnabled !== false;
     document.getElementById("setStrictMaker").checked = s.strictMakerFill !== false;
+    document.getElementById("setExclMajors").checked = s.excludeMajorsAndTradFi !== false;
+    document.getElementById("setBtcGuard").checked = s.btcCorrGuardEnabled !== false;
     document.getElementById("setScanSec").value = s.scanIntervalSec ?? 60;
     document.getElementById("setPcPort").value = s.pcPort ?? 8765;
     document.getElementById("setWatchlist").value = s.watchlistCsv || "";
@@ -863,14 +1046,14 @@ function openSignalChart(sym) {
 }
 
 function requestChartLoad() {
-  const sym = document.getElementById("chartSymbol").value || "BTCUSDT";
+  const sym = document.getElementById("chartSymbol").value || "ZECUSDT";
   document.getElementById("chartLiveInfo").textContent = `Завантаження ${sym} (${currentTf})...`;
   callBridge("loadChartData", sym, currentTf);
 }
 
 function updateLivePriceHud(price, change24hPct, tsMs) {
   if (!price || price <= 0) return;
-  const sym = (chartData && chartData.symbol) || document.getElementById("chartSymbol").value || "BTCUSDT";
+  const sym = (chartData && chartData.symbol) || document.getElementById("chartSymbol").value || "ZECUSDT";
   document.getElementById("liveSymLbl").textContent = sym;
   const bigEl = document.getElementById("livePriceBig");
   const lastCandle = chartData && chartData.candles && chartData.candles.length
@@ -899,7 +1082,7 @@ function startChartLivePolling() {
   liveTickTimer = setInterval(() => {
     const chartTab = document.getElementById("tab-chart");
     if (!chartTab || !chartTab.classList.contains("active")) return;
-    const sym = document.getElementById("chartSymbol").value || (chartData && chartData.symbol) || "BTCUSDT";
+    const sym = document.getElementById("chartSymbol").value || (chartData && chartData.symbol) || "ZECUSDT";
     callBridge("fetchLivePrice", sym);
   }, 3000);
 }
@@ -950,7 +1133,7 @@ window.onChartData = function(jsonStr) {
 
     const sb = document.getElementById("csSetupBadge");
     if (chartData.passesAllFilters) {
-      sb.textContent = "✅ SETUP VALID (3-Core PASS)";
+      sb.textContent = "✅ SETUP VALID (4-Core PASS)";
       sb.className = "badge WIN";
     } else if (sig && sig.rejectReason) {
       sb.textContent = "⏳ " + sig.rejectReason;
@@ -971,9 +1154,22 @@ window.onChartData = function(jsonStr) {
       document.getElementById("csEv").textContent = `EV ${ev >= 0 ? "+" : ""}${ev.toFixed(2)}R`;
       document.getElementById("csFund").textContent = `Fund ${(chartData.fundingBps || 0).toFixed(2)}bp`;
       document.getElementById("csOb").textContent = `OB ${(Number(chartData.obImbalance || 0) * 100).toFixed(0)}%`;
+      const bc = Number(sig.btcCorr24 || 0);
+      const bb = Number(sig.btcBeta24 || 1);
+      document.getElementById("csBtcCorr").textContent = `BTC r=${bc.toFixed(2)} (β=${bb.toFixed(1)})`;
       document.getElementById("csMaker").textContent = fmtP(sig.makerEntryPrice);
       document.getElementById("csTp").textContent = fmtP(sig.tpPrice);
       document.getElementById("csSl").textContent = fmtP(sig.slPrice);
+      const gEl = document.getElementById("csRmGrade");
+      gEl.textContent = sig.riskGrade || "B STANDARD";
+      gEl.className = "badge " + gradeClass(sig.riskGrade);
+      document.getElementById("csRmLev").textContent = (sig.aiLeverage || 5) + "x";
+      document.getElementById("csRmMargin").textContent = Number(sig.marginUsdt || 0).toFixed(2);
+      document.getElementById("csRmSize").textContent = Number(sig.positionSizeUsdt || 0).toFixed(2);
+      document.getElementById("csRmQty").textContent = fmtQty(sig.positionQty);
+      document.getElementById("csRmRisk").textContent = "-$" + Number(sig.riskUsdt || 0).toFixed(2) + " (" + Number(sig.riskPct || 0).toFixed(2) + "%)";
+      document.getElementById("csRmTp").textContent = "+$" + Number(sig.estProfitUsdt || 0).toFixed(2);
+      document.getElementById("csRmLiq").textContent = fmtP(sig.estLiqPrice);
     }
 
     const banner = document.getElementById("chartEntryBanner");
@@ -1025,7 +1221,7 @@ window.onTradeActionResult = function(jsonStr) {
   try {
     const res = JSON.parse(jsonStr);
     if (res.ok && res.action === "exit" && res.signal) {
-      alert(`🏁 Угоду закрито: ${res.signal.status} (${Number(res.signal.pnlPct).toFixed(2)}% | ${Number(res.signal.pnlR).toFixed(2)}R). 3-Core ШІ оновлено!`);
+      alert(`🏁 Угоду закрито: ${res.signal.status} (${Number(res.signal.pnlPct).toFixed(2)}% | ${Number(res.signal.pnlR).toFixed(2)}R). 4-Core ШІ оновлено!`);
     }
   } catch (_) {}
 };
@@ -1260,6 +1456,10 @@ function saveSettingsForm() {
     telegramBotToken: document.getElementById("setTgToken").value,
     telegramChatId: document.getElementById("setTgChat").value,
     telegramEnabled: document.getElementById("setTgOn").checked,
+    depositUsdt: parseFloat(document.getElementById("setDeposit").value) || 500,
+    maxRiskPct: parseFloat(document.getElementById("setMaxRisk").value) || 2.0,
+    maxLeverage: parseInt(document.getElementById("setMaxLev").value, 10) || 20,
+    maxMarginPctPerTrade: parseFloat(document.getElementById("setMaxMarginPct").value) || 25.0,
     pDirThreshold: parseFloat(document.getElementById("setPdir").value) || 0.55,
     nyOpenBoost: parseFloat(document.getElementById("setNyBoost").value) || 0.035,
     dailyTarget: parseInt(document.getElementById("setDaily").value, 10) || 7,
@@ -1267,11 +1467,18 @@ function saveSettingsForm() {
     maxSameDir: parseInt(document.getElementById("setSameDir").value, 10) || 3,
     ddShieldEnabled: document.getElementById("setDdShield").checked,
     strictMakerFill: document.getElementById("setStrictMaker").checked,
+    excludeMajorsAndTradFi: document.getElementById("setExclMajors").checked,
+    btcCorrGuardEnabled: document.getElementById("setBtcGuard").checked,
     scanIntervalSec: parseInt(document.getElementById("setScanSec").value, 10) || 60,
     pcPort: parseInt(document.getElementById("setPcPort").value, 10) || 8765,
     watchlistCsv: document.getElementById("setWatchlist").value
   };
   callBridge("saveSettings", JSON.stringify(payload));
+}
+
+function resetMidCapWl() {
+  settingsLoadedOnce = false;
+  callBridge("resetMidCapWatchlist");
 }
 
 setTimeout(() => {

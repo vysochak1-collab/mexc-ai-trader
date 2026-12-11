@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -31,7 +32,7 @@ import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var webView: WebView
+    private var webView: WebView? = null
     private var pendingImportMerge = true
     private lateinit var updater: GitHubUpdater
 
@@ -47,22 +48,26 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri == null) return@registerForActivityResult
-        Thread {
+        AppRuntime.ioExecutor.execute {
             try {
                 val raw = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
                 if (!raw.isNullOrBlank()) {
                     val msg = AppRuntime.brain.importExperienceBundle(raw, pendingImportMerge, AppRuntime.journal)
                     runOnUiThread {
-                        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
-                        pushStateToJs()
+                        if (!isFinishing && !isDestroyed) {
+                            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                            pushStateToJs()
+                        }
                     }
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    Toast.makeText(this, "Помилка імпорту: ${e.message}", Toast.LENGTH_LONG).show()
+                    if (!isFinishing && !isDestroyed) {
+                        Toast.makeText(this, "Помилка імпорту: ${e.message}", Toast.LENGTH_LONG).show()
+                    }
                 }
             }
-        }.start()
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -74,7 +79,7 @@ class MainActivity : AppCompatActivity() {
 
         requestInitialPermissions()
 
-        webView = WebView(this).apply {
+        val wv = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.cacheMode = WebSettings.LOAD_NO_CACHE
@@ -87,7 +92,6 @@ class MainActivity : AppCompatActivity() {
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val u = request?.url?.toString() ?: return true
-                    // Strictly allow only local bundled assets inside privileged WebView
                     return !u.startsWith("file:///android_asset/")
                 }
 
@@ -98,8 +102,9 @@ class MainActivity : AppCompatActivity() {
             }
             addJavascriptInterface(AndroidBridge(), "AndroidBridge")
         }
-        setContentView(webView)
-        webView.loadUrl("file:///android_asset/chart_ui.html")
+        webView = wv
+        setContentView(wv)
+        wv.loadUrl("file:///android_asset/chart_ui.html")
 
         AppRuntime.listeners.add(stateListener)
     }
@@ -115,23 +120,41 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun pushStateToJs() {
-        if (!::webView.isInitialized) return
+        if (isFinishing || isDestroyed) return
+        val wv = webView ?: return
         val json = AppRuntime.buildFullStateJson().toString()
         val escaped = JSONObject.quote(json)
-        webView.evaluateJavascript("if(window.onAndroidState){window.onAndroidState($escaped);}", null)
+        try {
+            wv.evaluateJavascript("if(window.onAndroidState){window.onAndroidState($escaped);}", null)
+        } catch (_: Exception) {
+        }
     }
 
     private fun sendJsEvent(fnName: String, payloadJson: String) {
         runOnUiThread {
-            if (!::webView.isInitialized) return@runOnUiThread
+            if (isFinishing || isDestroyed) return@runOnUiThread
+            val wv = webView ?: return@runOnUiThread
             val escaped = JSONObject.quote(payloadJson)
-            webView.evaluateJavascript("if(window.$fnName){window.$fnName($escaped);}", null)
+            try {
+                wv.evaluateJavascript("if(window.$fnName){window.$fnName($escaped);}", null)
+            } catch (_: Exception) {
+            }
         }
     }
 
     override fun onDestroy() {
-        super.onDestroy()
         AppRuntime.listeners.remove(stateListener)
+        webView?.let { wv ->
+            try {
+                wv.stopLoading()
+                wv.removeJavascriptInterface("AndroidBridge")
+                (wv.parent as? ViewGroup)?.removeView(wv)
+                wv.destroy()
+            } catch (_: Exception) {
+            }
+        }
+        webView = null
+        super.onDestroy()
     }
 
     inner class AndroidBridge {
@@ -168,25 +191,68 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun setDeposit(amountUsdt: Double) {
+            AppRuntime.ioExecutor.execute {
+                val updated = AppRuntime.updateDeposit(amountUsdt)
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "💵 Депозит: $${String.format(Locale.US, "%.2f", updated.depositUsdt)} • Плечі та позиції перераховано",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        pushStateToJs()
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun resetMidCapWatchlist() {
+            AppRuntime.prefs.resetToMidCapWatchlist()
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    Toast.makeText(this@MainActivity, "✅ Завантажено 35 Mid-Cap монет (без мажорів BTC/ETH/SOL)", Toast.LENGTH_LONG).show()
+                    pushStateToJs()
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun retrainGbdtNow() {
+            AppRuntime.ioExecutor.execute {
+                val msg = AppRuntime.brain.retrainGbdtNow(AppRuntime.journal)
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        Toast.makeText(this@MainActivity, "🌳 $msg", Toast.LENGTH_LONG).show()
+                        pushStateToJs()
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun loadChartData(symbol: String, interval: String) {
-            Thread {
+            AppRuntime.ioExecutor.execute {
                 try {
                     val norm = symbol.uppercase(Locale.US).replace("_", "")
-                    val candles = AppRuntime.api.fetchKlines(norm, interval, 160)
+                    val candles = AppRuntime.api.fetchKlines(norm, interval, 160, bypassCache = true)
                     val c1h = if (interval == "1h") candles else AppRuntime.api.fetchKlines(norm, "1h", 120)
                     val c4h = if (interval == "4h") candles else AppRuntime.api.fetchKlines(norm, "4h", 60)
                     val btc1h = if (norm == "BTCUSDT") c1h else AppRuntime.api.fetchKlines("BTCUSDT", "1h", 200)
-                    val tickers = if (AppRuntime.latestTickers.isEmpty()) {
-                        AppRuntime.api.fetchAllTickers().also { AppRuntime.latestTickers.putAll(it) }
-                    } else AppRuntime.latestTickers
+                    val fHist = AppRuntime.api.fetchFundingHistoryBps(norm)
+                    if (AppRuntime.latestTickers.isEmpty()) {
+                        AppRuntime.replaceTickersAtomic(AppRuntime.api.fetchAllTickers())
+                    }
                     val freshTick = AppRuntime.api.fetchLiveTicker(norm)
                     if (freshTick != null) {
-                        AppRuntime.latestTickers[norm] = freshTick
+                        AppRuntime.updateSingleTicker(norm, freshTick)
                     }
-                    val tick = freshTick ?: tickers[norm]
+                    val tickersSnap = AppRuntime.latestTickers
+                    val tick = freshTick ?: tickersSnap[norm]
                     val obImb = AppRuntime.api.fetchOrderBookImbalance(norm)
-                    val green = tickers.values.count { it.change24hPct > 0.0 }
-                    val breadth = if (tickers.isNotEmpty()) green.toDouble() / tickers.size else 0.5
+                    val green = tickersSnap.values.count { it.change24hPct > 0.0 }
+                    val breadth = if (tickersSnap.isNotEmpty()) green.toDouble() / tickersSnap.size else 0.5
 
                     val settings = AppRuntime.prefs.load()
                     val (ddActive, _, _) = AppRuntime.journal.getDrawdownShieldState()
@@ -199,7 +265,10 @@ class MainActivity : AppCompatActivity() {
                         ticker = tick,
                         obImbalance = obImb,
                         altBreadth = breadth,
-                        settings = settings
+                        settings = settings,
+                        fundingHistoryBps = fHist,
+                        ddShieldActive = ddActive,
+                        openSlots = AppRuntime.journal.countOpenSlots()
                     )
 
                     val activeUserSig = AppRuntime.journal.getActiveUserTrades().firstOrNull { it.symbol == norm }
@@ -216,6 +285,7 @@ class MainActivity : AppCompatActivity() {
                         put("fundingBps", (tick?.fundingRate ?: 0.0) * 10000.0)
                         put("openInterest", tick?.openInterest ?: 0.0)
                         put("obImbalance", obImb)
+                        put("assetExclusionTag", AssetFilter.exclusionTag(norm))
                         put("currentSession", AppRuntime.brain.detectCurrentSession())
                         put("effectiveThreshold", AppRuntime.brain.effectiveThreshold(AppRuntime.brain.detectCurrentSession(), settings, ddActive))
                         if (evalSig != null) {
@@ -229,17 +299,17 @@ class MainActivity : AppCompatActivity() {
                     val err = JSONObject().put("ok", false).put("error", e.message ?: "API Error")
                     sendJsEvent("onChartData", err.toString())
                 }
-            }.start()
+            }
         }
 
         @JavascriptInterface
         fun fetchLivePrice(symbol: String) {
-            Thread {
+            AppRuntime.ioExecutor.execute {
                 try {
                     val norm = symbol.uppercase(Locale.US).replace("_", "")
                     val fresh = AppRuntime.api.fetchLiveTicker(norm)
                     if (fresh != null) {
-                        AppRuntime.latestTickers[norm] = fresh
+                        AppRuntime.updateSingleTicker(norm, fresh)
                         val payload = JSONObject().apply {
                             put("ok", true)
                             put("symbol", norm)
@@ -252,7 +322,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 } catch (_: Exception) {
                 }
-            }.start()
+            }
         }
 
         @JavascriptInterface
@@ -266,7 +336,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun confirmTradeEntry(signalJson: String) {
-            Thread {
+            AppRuntime.ioExecutor.execute {
                 try {
                     val obj = JSONObject(signalJson)
                     val existing = AppRuntime.journal.findById(obj.optString("id", ""))
@@ -281,12 +351,12 @@ class MainActivity : AppCompatActivity() {
                 } catch (e: Exception) {
                     sendJsEvent("onTradeActionResult", JSONObject().put("ok", false).put("error", e.message).toString())
                 }
-            }.start()
+            }
         }
 
         @JavascriptInterface
         fun confirmTradeExit(signalId: String, exitPrice: Double) {
-            Thread {
+            AppRuntime.ioExecutor.execute {
                 val res = AppRuntime.confirmUserExit(signalId, exitPrice)
                 val out = JSONObject().apply {
                     put("ok", res != null)
@@ -294,7 +364,7 @@ class MainActivity : AppCompatActivity() {
                     if (res != null) put("signal", res.toJson())
                 }
                 sendJsEvent("onTradeActionResult", out.toString())
-            }.start()
+            }
         }
 
         @JavascriptInterface
@@ -322,7 +392,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 startService(ovIntent)
 
-                val sym = AppRuntime.getTopSignalForOverlay()?.mexcSymbol ?: "BTC_USDT"
+                val sym = AppRuntime.getTopSignalForOverlay()?.mexcSymbol ?: "ZEC_USDT"
                 var launched = false
 
                 val knownPackages = listOf(
@@ -385,25 +455,25 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun exportAiBundle() {
-            Thread {
+            AppRuntime.ioExecutor.execute {
                 try {
                     val bundleJson = AppRuntime.brain.exportExperienceBundle(AppRuntime.journal)
                     val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
                     val expDir = File(cacheDir, "exports").apply { mkdirs() }
-                    val outFile = File(expDir, "mexc_ai_experience_bundle_$stamp.json")
+                    val outFile = File(expDir, "mexc_ai_v25_experience_$stamp.json")
                     outFile.writeText(bundleJson)
-                    shareFile(outFile, "Експорт досвіду ШІ (Передача на інший телефон)")
+                    shareFile(outFile, "Експорт 4-Core досвіду ШІ (Передача на інший телефон)")
                 } catch (e: Exception) {
                     runOnUiThread {
                         Toast.makeText(this@MainActivity, "Помилка експорту: ${e.message}", Toast.LENGTH_LONG).show()
                     }
                 }
-            }.start()
+            }
         }
 
         @JavascriptInterface
         fun exportBrainForGithub() {
-            Thread {
+            AppRuntime.ioExecutor.execute {
                 try {
                     val brainJson = AppRuntime.brain.toBrainJson().toString(2)
                     val expDir = File(cacheDir, "exports").apply { mkdirs() }
@@ -415,7 +485,7 @@ class MainActivity : AppCompatActivity() {
                         Toast.makeText(this@MainActivity, "Помилка експорту: ${e.message}", Toast.LENGTH_LONG).show()
                     }
                 }
-            }.start()
+            }
         }
 
         @JavascriptInterface
@@ -428,7 +498,11 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun saveSettings(jsonStr: String) {
-            AppRuntime.prefs.saveFromJson(jsonStr)
+            val savedSettings = AppRuntime.prefs.saveFromJson(jsonStr)
+            AppRuntime.ioExecutor.execute {
+                AppRuntime.journal.recalculateOpenRiskPlans(savedSettings)
+                AppRuntime.notifyListeners()
+            }
             runOnUiThread {
                 Toast.makeText(this@MainActivity, "✅ Налаштування збережено", Toast.LENGTH_SHORT).show()
                 pushStateToJs()
@@ -440,23 +514,25 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun testTelegram() {
-            Thread {
+            AppRuntime.ioExecutor.execute {
                 val settings = AppRuntime.prefs.load()
+                val ram = AppRuntime.getRamTelemetry()
+                val ramStr = String.format(Locale.US, "%.0f/%.0f MB", ram.optDouble("usedMb", 0.0), ram.optDouble("maxMb", 0.0))
                 val ok = AppRuntime.telegram.sendHtml(
                     settings,
-                    "<b>✅ MEXC AI Trader v${BuildConfig.VERSION_NAME} підключено!</b>\n🕒 Сесія: ${AppRuntime.brain.detectCurrentSession()}\n💻 PC Bridge: ${AppRuntime.pcServerUrl.ifBlank { "Запустіть сканер" }}",
+                    "<b>✅ MEXC AI Trader v${BuildConfig.VERSION_NAME} ULTRA підключено!</b>\n🕒 Сесія: ${AppRuntime.brain.detectCurrentSession()}\n🧠 4-Core AI | RAM: $ramStr\n💻 PC Bridge: ${AppRuntime.pcServerUrl.ifBlank { "Запустіть сканер" }}",
                     force = true
                 )
                 runOnUiThread {
                     val msg = if (ok) "✅ Повідомлення надіслано в Telegram!" else "❌ Помилка Telegram (перевірте Bot Token і Chat ID)"
                     Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
                 }
-            }.start()
+            }
         }
 
         @JavascriptInterface
         fun checkOtaUpdate() {
-            Thread {
+            AppRuntime.ioExecutor.execute {
                 val s = AppRuntime.prefs.load()
                 val info = updater.checkLatestRelease(s.githubOwner, s.githubRepo, s.githubToken)
                 val out = JSONObject().apply {
@@ -467,19 +543,19 @@ class MainActivity : AppCompatActivity() {
                     put("releaseNotes", info.releaseNotes)
                 }
                 sendJsEvent("onOtaResult", out.toString())
-            }.start()
+            }
         }
 
         @JavascriptInterface
         fun downloadAndInstallUpdate(url: String) {
-            Thread {
+            AppRuntime.ioExecutor.execute {
                 val res = updater.downloadAndInstall(url) { pct ->
                     sendJsEvent("onOtaProgress", JSONObject().put("percent", pct).toString())
                 }
                 if (res != "OK") {
                     runOnUiThread { Toast.makeText(this@MainActivity, res, Toast.LENGTH_LONG).show() }
                 }
-            }.start()
+            }
         }
 
         @JavascriptInterface
@@ -512,7 +588,9 @@ class MainActivity : AppCompatActivity() {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             runOnUiThread {
-                startActivity(Intent.createChooser(intent, title))
+                if (!isFinishing && !isDestroyed) {
+                    startActivity(Intent.createChooser(intent, title))
+                }
             }
         }
     }
