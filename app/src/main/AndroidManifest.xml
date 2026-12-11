@@ -13,9 +13,24 @@
 
     <!-- Play-Protect compliant package visibility (NO QUERY_ALL_PACKAGES) -->
     <queries>
+        <!-- Official MEXC Global Google Play & APK package variants -->
+        <package android:name="com.mexcpro.client" />
+        <package android:name="com.mexc.global" />
         <package android:name="com.mexc.exchange" />
         <package android:name="com.mexc.pro" />
-        <package android:name="com.mexc.global" />
+        <package android:name="com.mxc.global" />
+        <package android:name="com.mxc.exchange" />
+        <package android:name="com.mexc.client" />
+        <package android:name="com.mexc.app" />
+        <package android:name="com.mexcglobal.client" />
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="mexc" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="https" />

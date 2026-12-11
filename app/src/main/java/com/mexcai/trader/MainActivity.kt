@@ -268,20 +268,85 @@ class MainActivity : AppCompatActivity() {
                 }
                 startService(ovIntent)
 
-                // Launch official MEXC Android App (try standard package names, fallback to web)
-                val packages = listOf("com.mexc.exchange", "com.mexc.pro", "com.mexc.global")
+                // Launch installed MEXC Android App (official Play Store ID + dynamic scan, web only if not installed)
+                val sym = AppRuntime.getTopSignalForOverlay()?.mexcSymbol ?: "BTC_USDT"
                 var launched = false
-                for (pkg in packages) {
+
+                // 1) Known official MEXC package IDs (com.mexcpro.client is the official MEXC Global Play Store app)
+                val knownPackages = listOf(
+                    "com.mexcpro.client",
+                    "com.mexc.global",
+                    "com.mexc.exchange",
+                    "com.mexc.pro",
+                    "com.mxc.global",
+                    "com.mxc.exchange",
+                    "com.mexc.client",
+                    "com.mexc.app",
+                    "com.mexcglobal.client"
+                )
+                for (pkg in knownPackages) {
                     val launchIntent = packageManager.getLaunchIntentForPackage(pkg)
                     if (launchIntent != null) {
-                        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
                         startActivity(launchIntent)
+                        Toast.makeText(this@MainActivity, "🚀 Відкрито MEXC App ($sym)", Toast.LENGTH_SHORT).show()
                         launched = true
                         break
                     }
                 }
+
+                // 2) Dynamic launcher scan for any regional/APK MEXC build (excluding our own app)
                 if (!launched) {
-                    val sym = AppRuntime.getTopSignalForOverlay()?.mexcSymbol ?: "BTC_USDT"
+                    try {
+                        val mainIntent = Intent(Intent.ACTION_MAIN).apply {
+                            addCategory(Intent.CATEGORY_LAUNCHER)
+                        }
+                        val resolved = packageManager.queryIntentActivities(mainIntent, 0)
+                        val mexcMatch = resolved.firstOrNull { info ->
+                            val pkg = info.activityInfo?.packageName ?: ""
+                            if (pkg.isBlank() || pkg == packageName) return@firstOrNull false
+                            val pkgLow = pkg.lowercase(Locale.US)
+                            val lblLow = (info.loadLabel(packageManager)?.toString() ?: "").lowercase(Locale.US)
+                            pkgLow.contains("mexc") || pkgLow.contains("mxc") || lblLow.contains("mexc")
+                        }
+                        if (mexcMatch != null) {
+                            val targetPkg = mexcMatch.activityInfo.packageName
+                            val targetCls = mexcMatch.activityInfo.name
+                            val dynIntent = packageManager.getLaunchIntentForPackage(targetPkg)
+                                ?: Intent(Intent.ACTION_MAIN).apply {
+                                    addCategory(Intent.CATEGORY_LAUNCHER)
+                                    setClassName(targetPkg, targetCls)
+                                }
+                            dynIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                            startActivity(dynIntent)
+                            Toast.makeText(this@MainActivity, "🚀 Відкрито MEXC App ($sym)", Toast.LENGTH_SHORT).show()
+                            launched = true
+                        }
+                    } catch (_: Exception) {
+                    }
+                }
+
+                // 3) Try mexc:// deep-link scheme if supported by installed MEXC build
+                if (!launched) {
+                    try {
+                        val deepIntent = Intent(Intent.ACTION_VIEW, Uri.parse("mexc://")).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        if (deepIntent.resolveActivity(packageManager) != null) {
+                            startActivity(deepIntent)
+                            launched = true
+                        }
+                    } catch (_: Exception) {
+                    }
+                }
+
+                // 4) Fallback to web browser ONLY if MEXC app is not installed on the phone
+                if (!launched) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Додаток MEXC не знайдено на телефоні — відкриваю веб-версію",
+                        Toast.LENGTH_LONG
+                    ).show()
                     val webIntent = Intent(
                         Intent.ACTION_VIEW,
                         Uri.parse("https://futures.mexc.com/exchange/$sym")

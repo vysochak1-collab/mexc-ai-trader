@@ -2,13 +2,14 @@ package com.mexcai.trader
 
 import android.content.Context
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.io.OutputStream
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.URLDecoder
 import java.util.concurrent.atomic.AtomicBoolean
 
 class PcBridgeServer(private val context: Context) {
@@ -68,42 +69,96 @@ class PcBridgeServer(private val context: Context) {
         AppRuntime.pcServerUrl = ""
     }
 
+    private fun readHttpRequest(input: InputStream): Triple<String, String, String>? {
+        val headerBuf = ByteArrayOutputStream()
+        var b: Int
+        var state = 0
+        while (headerBuf.size() < 32768) {
+            b = input.read()
+            if (b == -1) break
+            headerBuf.write(b)
+            state = when (state) {
+                0 -> if (b == '\r'.code) 1 else 0
+                1 -> if (b == '\n'.code) 2 else if (b == '\r'.code) 1 else 0
+                2 -> if (b == '\r'.code) 3 else 0
+                3 -> if (b == '\n'.code) 4 else if (b == '\r'.code) 1 else 0
+                else -> 0
+            }
+            if (state == 4) break
+        }
+        if (headerBuf.size() == 0) return null
+        val headerText = headerBuf.toString("UTF-8")
+        val lines = headerText.split("\r\n")
+        val reqLine = lines.firstOrNull()?.trim() ?: return null
+        val parts = reqLine.split(" ")
+        if (parts.size < 2) return null
+        val method = parts[0].uppercase()
+        val rawTarget = parts[1]
+
+        var contentLength = 0
+        for (i in 1 until lines.size) {
+            val line = lines[i]
+            if (line.startsWith("Content-Length:", ignoreCase = true)) {
+                contentLength = line.substringAfter(":").trim().toIntOrNull() ?: 0
+            }
+        }
+
+        var bodyStr = ""
+        if (contentLength > 0) {
+            val capped = contentLength.coerceIn(0, 65536)
+            val bodyBytes = ByteArray(capped)
+            var totalRead = 0
+            while (totalRead < capped) {
+                val r = input.read(bodyBytes, totalRead, capped - totalRead)
+                if (r <= 0) break
+                totalRead += r
+            }
+            bodyStr = String(bodyBytes, 0, totalRead, Charsets.UTF_8)
+        }
+        return Triple(method, rawTarget, bodyStr)
+    }
+
+    private fun parseQueryParams(rawTarget: String): Map<String, String> {
+        val qIdx = rawTarget.indexOf('?')
+        if (qIdx < 0 || qIdx + 1 >= rawTarget.length) return emptyMap()
+        val qs = rawTarget.substring(qIdx + 1)
+        val map = HashMap<String, String>()
+        for (pair in qs.split("&")) {
+            if (pair.isBlank()) continue
+            val eq = pair.indexOf('=')
+            val k = if (eq >= 0) pair.substring(0, eq) else pair
+            val v = if (eq >= 0 && eq + 1 < pair.length) pair.substring(eq + 1) else ""
+            try {
+                map[URLDecoder.decode(k, "UTF-8")] = URLDecoder.decode(v, "UTF-8")
+            } catch (_: Exception) {
+                map[k] = v
+            }
+        }
+        return map
+    }
+
     private fun handleClient(socket: Socket) {
         try {
             socket.soTimeout = 5000
-            val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
+            val input = socket.getInputStream()
             val out = socket.getOutputStream()
 
-            val requestLine = reader.readLine() ?: return
-            val parts = requestLine.split(" ")
-            if (parts.size < 2) return
-            val method = parts[0].uppercase()
-            val path = parts[1].substringBefore("?")
-
-            var contentLength = 0
-            while (true) {
-                val line = reader.readLine() ?: break
-                if (line.isEmpty()) break
-                if (line.startsWith("Content-Length:", ignoreCase = true)) {
-                    contentLength = line.substringAfter(":").trim().toIntOrNull() ?: 0
-                }
-            }
+            val parsed = readHttpRequest(input) ?: return
+            val (method, rawTarget, bodyStr) = parsed
+            val path = rawTarget.substringBefore("?")
+            val queryParams = parseQueryParams(rawTarget)
 
             if (method == "OPTIONS") {
                 sendResponse(out, 204, "text/plain", "")
                 return
             }
 
-            if (method == "POST" && path == "/api/action") {
-                val bodyChars = CharArray(contentLength.coerceIn(0, 65536))
-                var readTotal = 0
-                while (readTotal < bodyChars.size) {
-                    val r = reader.read(bodyChars, readTotal, bodyChars.size - readTotal)
-                    if (r <= 0) break
-                    readTotal += r
+            if (path == "/api/action") {
+                val resp = if (method == "POST" && bodyStr.isNotBlank()) {
+                    handlePcAction(bodyStr, queryParams)
+                } else {
+                    handlePcAction("", queryParams)
                 }
-                val bodyStr = String(bodyChars, 0, readTotal)
-                val resp = handlePcAction(bodyStr)
                 sendResponse(out, 200, "application/json; charset=utf-8", resp)
                 return
             }
@@ -126,31 +181,46 @@ class PcBridgeServer(private val context: Context) {
         }
     }
 
-    private fun handlePcAction(bodyStr: String): String {
+    private fun handlePcAction(bodyStr: String, queryParams: Map<String, String>): String {
         return try {
-            val req = JSONObject(bodyStr)
-            val action = req.optString("action", "")
-            val signalId = req.optString("signalId", "")
-            val price = req.optDouble("price", 0.0)
+            val req = if (bodyStr.trim().startsWith("{")) JSONObject(bodyStr) else JSONObject()
+            val action = req.optString("action", queryParams["action"] ?: "").trim().lowercase()
+            val signalId = req.optString("signalId", queryParams["signalId"] ?: "").trim()
+            val price = if (req.has("price")) {
+                req.optDouble("price", 0.0)
+            } else {
+                queryParams["price"]?.toDoubleOrNull() ?: 0.0
+            }
+
             when (action) {
                 "enter" -> {
                     val sig = AppRuntime.journal.findById(signalId)
                     if (sig != null) {
                         val upd = AppRuntime.confirmUserEntry(sig, price)
-                        JSONObject().put("ok", true).put("signal", upd.toJson()).toString()
+                        JSONObject()
+                            .put("ok", true)
+                            .put("action", "enter")
+                            .put("message", "Вхід підтверджено: ${upd.symbol} (${upd.strategy} | ${upd.session})")
+                            .put("signal", upd.toJson())
+                            .toString()
                     } else {
-                        JSONObject().put("ok", false).put("error", "Signal not found").toString()
+                        JSONObject().put("ok", false).put("error", "Сигнал не знайдено ($signalId)").toString()
                     }
                 }
                 "exit" -> {
                     val upd = AppRuntime.confirmUserExit(signalId, price)
                     if (upd != null) {
-                        JSONObject().put("ok", true).put("signal", upd.toJson()).toString()
+                        JSONObject()
+                            .put("ok", true)
+                            .put("action", "exit")
+                            .put("message", "Вихід: ${upd.symbol} ${upd.status} (${String.format(java.util.Locale.US, "%.2f", upd.pnlPct)}%)")
+                            .put("signal", upd.toJson())
+                            .toString()
                     } else {
-                        JSONObject().put("ok", false).put("error", "Signal not found").toString()
+                        JSONObject().put("ok", false).put("error", "Сигнал не знайдено ($signalId)").toString()
                     }
                 }
-                else -> JSONObject().put("ok", false).put("error", "Unknown action").toString()
+                else -> JSONObject().put("ok", false).put("error", "Невідома дія: $action").toString()
             }
         } catch (e: Exception) {
             JSONObject().put("ok", false).put("error", e.message ?: "error").toString()
@@ -169,6 +239,7 @@ class PcBridgeServer(private val context: Context) {
             append("Content-Type: $contentType\r\n")
             append("Content-Length: ${bytes.size}\r\n")
             append("Access-Control-Allow-Origin: *\r\n")
+            append("Access-Control-Allow-Private-Network: true\r\n")
             append("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n")
             append("Access-Control-Allow-Headers: Content-Type\r\n")
             append("Cache-Control: no-store\r\n")
