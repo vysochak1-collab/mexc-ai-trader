@@ -219,6 +219,40 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun clearJournal() {
+            AppRuntime.ioExecutor.execute {
+                val cnt = AppRuntime.clearJournalPreserveSettings()
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "🧹 Очищено $cnt записів журналу (Telegram, депозит і ваги ШІ збережено)",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        pushStateToJs()
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun resetDdShield() {
+            AppRuntime.ioExecutor.execute {
+                AppRuntime.resetDrawdownShield()
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "🛡 Drawdown Shield скинуто! Поріг та слоти відновлено.",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        pushStateToJs()
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun retrainGbdtNow() {
             AppRuntime.ioExecutor.execute {
                 val msg = AppRuntime.brain.retrainGbdtNow(AppRuntime.journal)

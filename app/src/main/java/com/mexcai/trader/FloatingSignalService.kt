@@ -126,7 +126,7 @@ class FloatingSignalService : Service() {
         }
 
         titleText = TextView(this).apply {
-            text = "⚡ MEXC AI v25"
+            text = "⚡ MEXC AI v25.1"
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
@@ -378,7 +378,7 @@ class FloatingSignalService : Service() {
         } else sig
         currentSignal = sized
 
-        titleText?.text = "${sized.symbol} $dirTag ${sized.aiLeverage}x ($aiPct)"
+        titleText?.text = "${if (sized.sniperBypass) "🎯 " else ""}${sized.symbol} $dirTag ${sized.aiLeverage}x ($aiPct)"
 
         val statusBadge = when {
             sized.userEntered -> "✅ В УГОДІ"

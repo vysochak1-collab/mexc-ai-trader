@@ -8,13 +8,51 @@ import java.io.File
 class SignalJournal(context: Context) {
     private val aiDir = File(context.filesDir, "ai").apply { mkdirs() }
     val logFile = File(aiDir, "ai_experience_log.jsonl")
+    private val metaFile = File(aiDir, "journal_meta.json")
 
     private val lock = Any()
     private val records = ArrayList<SignalRecord>()
     private val maxRecordsInMemory = 25_000 // Expanded Replay Buffer for android:largeHeap="true"
+    private var ddShieldResetAt: Long = 0L
 
     init {
+        loadMeta()
         loadFromDisk()
+    }
+
+    private fun loadMeta() = synchronized(lock) {
+        if (!metaFile.exists()) return
+        try {
+            val o = JSONObject(metaFile.readText())
+            ddShieldResetAt = o.optLong("ddShieldResetAt", 0L)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun saveMetaLocked() {
+        try {
+            val o = JSONObject().put("ddShieldResetAt", ddShieldResetAt)
+            metaFile.writeText(o.toString())
+        } catch (_: Exception) {
+        }
+    }
+
+    fun resetDrawdownShield(): Long = synchronized(lock) {
+        ddShieldResetAt = System.currentTimeMillis()
+        saveMetaLocked()
+        ddShieldResetAt
+    }
+
+    /**
+     * Clears signal journal & resets DD Shield / 24h counters WITHOUT wiping Telegram, Deposit, GitHub settings or AI weights!
+     */
+    fun clearJournalPreserveAi(): Int = synchronized(lock) {
+        val removed = records.size
+        records.clear()
+        ddShieldResetAt = System.currentTimeMillis()
+        saveMetaLocked()
+        persistAllLocked()
+        removed
     }
 
     private fun loadFromDisk() = synchronized(lock) {
@@ -90,10 +128,25 @@ class SignalJournal(context: Context) {
             .map { it.copy() }
     }
 
-    fun countSignalsLast24h(nowMs: Long = System.currentTimeMillis()): Int = synchronized(lock) {
+    /**
+     * Smart Daily Cap (v25.1): counts ONLY filled (Maker Fill) or user-confirmed signals in the last 24h.
+     * Unfilled TRACKING and EXPIRED signals do NOT waste your daily quota!
+     */
+    fun countFilledOrConfirmedLast24h(nowMs: Long = System.currentTimeMillis()): Int = synchronized(lock) {
         val cutoff = nowMs - 24L * 3600L * 1000L
-        records.count { it.createdAt >= cutoff && it.status != "EXPIRED" }
+        records.count {
+            it.createdAt >= cutoff &&
+                it.status != "EXPIRED" &&
+                (it.userEntered || it.makerFilled || it.status == "WIN" || it.status == "LOSS" || it.status == "CLOSED_MANUAL")
+        }
     }
+
+    fun countSniperBypassLast24h(nowMs: Long = System.currentTimeMillis()): Int = synchronized(lock) {
+        val cutoff = nowMs - 24L * 3600L * 1000L
+        records.count { it.createdAt >= cutoff && it.sniperBypass && it.status != "EXPIRED" }
+    }
+
+    fun countSignalsLast24h(nowMs: Long = System.currentTimeMillis()): Int = countFilledOrConfirmedLast24h(nowMs)
 
     fun countOpenSlots(): Int = synchronized(lock) {
         records.count { it.status == "TRACKING" || it.status == "ACTIVE_USER" }
@@ -103,8 +156,16 @@ class SignalJournal(context: Context) {
         records.count { (it.status == "TRACKING" || it.status == "ACTIVE_USER") && it.direction == direction }
     }
 
+    /**
+     * Refined Drawdown Shield (v25.1):
+     * - Respects manual reset timestamp (ddShieldResetAt)
+     * - Ignores tiny scratch manual exits (pnlR > -0.25) when counting consecutive stop-outs
+     */
     fun getDrawdownShieldState(): Triple<Boolean, Double, Int> = synchronized(lock) {
-        val closed = records.filter { it.status == "WIN" || it.status == "LOSS" || it.status == "CLOSED_MANUAL" }
+        val closed = records.filter {
+            (it.status == "WIN" || it.status == "LOSS" || it.status == "CLOSED_MANUAL") &&
+                (it.exitAt >= ddShieldResetAt || (it.exitAt == 0L && it.createdAt >= ddShieldResetAt))
+        }
         var peakR = 0.0
         var cumR = 0.0
         var consecutiveLosses = 0
@@ -112,7 +173,12 @@ class SignalJournal(context: Context) {
             cumR += r.pnlR
             if (cumR > peakR) peakR = cumR
             val isWin = r.status == "WIN" || (r.status == "CLOSED_MANUAL" && r.pnlPct > 0.0)
-            consecutiveLosses = if (isWin) 0 else consecutiveLosses + 1
+            val isMeaningfulLoss = !isWin && (r.pnlR <= -0.25 || r.status == "LOSS")
+            consecutiveLosses = when {
+                isWin -> 0
+                isMeaningfulLoss -> consecutiveLosses + 1
+                else -> consecutiveLosses
+            }
         }
         val currentDdR = cumR - peakR
         val active = currentDdR <= -3.5 || consecutiveLosses >= 3
@@ -306,7 +372,8 @@ class SignalJournal(context: Context) {
             put("openSlots", countOpenSlots())
             put("openLongs", countOpenByDirection("LONG"))
             put("openShorts", countOpenByDirection("SHORT"))
-            put("dailyCount24h", countSignalsLast24h())
+            put("dailyCount24h", countFilledOrConfirmedLast24h())
+            put("sniperBypass24h", countSniperBypassLast24h())
             put("ddShieldActive", ddActive)
             put("currentDdR", ddR)
             put("consecutiveLosses", consLoss)

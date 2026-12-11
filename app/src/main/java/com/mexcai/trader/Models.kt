@@ -106,6 +106,7 @@ data class SignalRecord(
     var positionQty: Double = 0.0,
     var estLiqPrice: Double = 0.0,
     var riskGrade: String = "B STANDARD",
+    var sniperBypass: Boolean = false,
     var pnlUsdt: Double = 0.0,
     // Lifecycle & Outcome Fields
     var status: String = "TRACKING",
@@ -122,6 +123,10 @@ data class SignalRecord(
     val features: DoubleArray = DoubleArray(FEATURE_COUNT),
     var note: String = ""
 ) {
+    fun isSniperBypassEligible(): Boolean {
+        return riskGrade == "A+ SNIPER" && aiProb >= 0.70 && session == "NY_PM"
+    }
+
     fun withRiskPlan(plan: RiskPlan): SignalRecord = copy(
         aiLeverage = plan.leverage,
         positionSizeUsdt = plan.positionSizeUsdt,
@@ -169,6 +174,7 @@ data class SignalRecord(
         put("positionQty", positionQty)
         put("estLiqPrice", estLiqPrice)
         put("riskGrade", riskGrade)
+        put("sniperBypass", sniperBypass)
         put("pnlUsdt", pnlUsdt)
         put("status", status)
         put("makerFilled", makerFilled)
@@ -237,6 +243,7 @@ data class SignalRecord(
                 positionQty = o.optDouble("positionQty", 0.0),
                 estLiqPrice = o.optDouble("estLiqPrice", 0.0),
                 riskGrade = o.optString("riskGrade", "B STANDARD"),
+                sniperBypass = o.optBoolean("sniperBypass", false),
                 pnlUsdt = o.optDouble("pnlUsdt", 0.0),
                 status = o.optString("status", "TRACKING"),
                 makerFilled = o.optBoolean("makerFilled", false),
@@ -276,6 +283,7 @@ data class AppSettings(
     val maxSameDir: Int = 3,
     val ddShieldEnabled: Boolean = true,
     val strictMakerFill: Boolean = true,
+    val sniperBypassEnabled: Boolean = true,
     val excludeMajorsAndTradFi: Boolean = true,
     val btcCorrGuardEnabled: Boolean = true,
     val scanIntervalSec: Int = 60,
@@ -302,6 +310,7 @@ data class AppSettings(
         put("maxSameDir", maxSameDir)
         put("ddShieldEnabled", ddShieldEnabled)
         put("strictMakerFill", strictMakerFill)
+        put("sniperBypassEnabled", sniperBypassEnabled)
         put("excludeMajorsAndTradFi", excludeMajorsAndTradFi)
         put("btcCorrGuardEnabled", btcCorrGuardEnabled)
         put("scanIntervalSec", scanIntervalSec)

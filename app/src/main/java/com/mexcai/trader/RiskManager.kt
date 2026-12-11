@@ -93,9 +93,9 @@ object RiskManager {
         val quality = (0.55 * probFactor + 0.45 * evFactor + sessAdj - volPenalty - btcPenalty).coerceIn(0.10, 1.0)
 
         val grade = when {
-            quality >= 0.78 && !ddShieldActive -> "A+ SNIPER"
-            quality >= 0.58 && !ddShieldActive -> "A PRIME"
-            quality >= 0.38 -> "B STANDARD"
+            (quality >= 0.72 || (aiProb >= 0.70 && expectedEvR >= 0.15)) && !ddShieldActive -> "A+ SNIPER"
+            quality >= 0.54 && !ddShieldActive -> "A PRIME"
+            quality >= 0.32 -> "B STANDARD"
             else -> "C DEFENSIVE"
         }
 

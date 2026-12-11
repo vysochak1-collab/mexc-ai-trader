@@ -148,6 +148,7 @@ class MonitorService : Service() {
             }
 
             val baseEntry = if (sig.userEntryPrice > 0.0) sig.userEntryPrice else sig.makerEntryPrice
+            if (!baseEntry.isFinite() || baseEntry <= 0.0) continue
             val hitTp = if (sig.direction == "LONG") price >= sig.tpPrice else price <= sig.tpPrice
             val hitSl = if (sig.direction == "LONG") price <= sig.slPrice else price >= sig.slPrice
             val holdRefTs = if (sig.makerFilledAt > 0L) sig.makerFilledAt else sig.createdAt
@@ -227,7 +228,7 @@ class MonitorService : Service() {
                 return
             }
 
-            val (ddShieldActive, ddR, _) = AppRuntime.journal.getDrawdownShieldState()
+            val (ddShieldActive, ddR, consLosses) = AppRuntime.journal.getDrawdownShieldState()
             val effMaxSlots = if (ddShieldActive && settings.ddShieldEnabled) minOf(3, settings.maxSlots) else settings.maxSlots
             val effMaxSameDir = if (ddShieldActive && settings.ddShieldEnabled) minOf(2, settings.maxSameDir) else settings.maxSameDir
 
@@ -292,24 +293,43 @@ class MonitorService : Service() {
             var openSlots = AppRuntime.journal.countOpenSlots()
             var openLongs = AppRuntime.journal.countOpenByDirection("LONG")
             var openShorts = AppRuntime.journal.countOpenByDirection("SHORT")
-            var dailyCount = AppRuntime.journal.countSignalsLast24h()
+            val dailyFilled = AppRuntime.journal.countFilledOrConfirmedLast24h()
+            var sniperBypassUsed = AppRuntime.journal.countSniperBypassLast24h()
+            val maxSniperBypassPer24h = 3
             var admittedCount = 0
+            var sniperAdmitted = 0
 
             for (cand in candidates) {
                 if (openSlots >= effMaxSlots) break
-                if (dailyCount >= settings.dailyTarget) break
                 if (cand.direction == "LONG" && openLongs >= effMaxSameDir) continue
                 if (cand.direction == "SHORT" && openShorts >= effMaxSameDir) continue
 
-                AppRuntime.journal.addOrUpdateSignal(cand)
-                AppRuntime.selectedOverlaySignalId = cand.id
+                val overDailyCap = dailyFilled >= settings.dailyTarget
+                var finalCand = cand
+                if (overDailyCap) {
+                    val canSniperBypass = settings.sniperBypassEnabled &&
+                        cand.isSniperBypassEligible() &&
+                        sniperBypassUsed < maxSniperBypassPer24h
+                    if (!canSniperBypass) {
+                        // Do NOT break: a subsequent candidate in NY_PM might qualify as A+ SNIPER (P >= 70%)
+                        continue
+                    }
+                    finalCand = cand.copy(
+                        sniperBypass = true,
+                        note = "🎯 A+ SNIPER NY_PM Bypass (поверх ліміту)"
+                    )
+                    sniperBypassUsed++
+                    sniperAdmitted++
+                }
+
+                AppRuntime.journal.addOrUpdateSignal(finalCand)
+                AppRuntime.selectedOverlaySignalId = finalCand.id
                 admittedCount++
                 openSlots++
-                dailyCount++
-                if (cand.direction == "LONG") openLongs++ else openShorts++
+                if (finalCand.direction == "LONG") openLongs++ else openShorts++
 
-                AppRuntime.telegram.sendNewSignal(settings, cand)
-                pushSignalNotification(cand)
+                AppRuntime.telegram.sendNewSignal(settings, finalCand)
+                pushSignalNotification(finalCand)
                 AppRuntime.notifyListeners()
             }
 
@@ -318,11 +338,13 @@ class MonitorService : Service() {
             AppRuntime.lastScanTime = System.currentTimeMillis()
             AppRuntime.lastScanDurationMs = durMs
             val sess = AppRuntime.brain.detectCurrentSession()
-            val shieldTag = if (ddShieldActive && settings.ddShieldEnabled) " • 🛡 DD(${String.format(Locale.US, "%.1f", ddR)}R)" else ""
+            val ddReason = if (consLosses >= 3 && ddR > -3.5) "${consLosses}L" else "${String.format(Locale.US, "%.1f", ddR)}R"
+            val shieldTag = if (ddShieldActive && settings.ddShieldEnabled) " • 🛡 DD($ddReason)" else ""
+            val sniperTag = if (sniperAdmitted > 0) " (+${sniperAdmitted}🎯)" else ""
             val secTxt = String.format(Locale.US, "%.1fс", durMs / 1000.0)
-            val skipTag = if (skippedMajors > 0) " • Відсіяно мажорів: $skippedMajors" else ""
-            AppRuntime.lastScanStatus = "OK ($sess • $secTxt) • Mid-Cap: ${watchlist.size} • Канд: ${candidates.size} • Відібрано: $admittedCount$skipTag$shieldTag"
-            updateForegroundNotification("$sess • Слоти $openSlots/$effMaxSlots • 24h $dailyCount/${settings.dailyTarget}")
+            val skipTag = if (skippedMajors > 0) " • Відсіяно: $skippedMajors" else ""
+            AppRuntime.lastScanStatus = "OK ($sess • $secTxt) • Mid-Cap: ${watchlist.size} • Канд: ${candidates.size} • Відібрано: $admittedCount$sniperTag$skipTag$shieldTag"
+            updateForegroundNotification("$sess • Слоти $openSlots/$effMaxSlots • Fill24h $dailyFilled/${settings.dailyTarget}")
             AppRuntime.notifyListeners()
         } finally {
             scanInProgress.set(false)
@@ -363,7 +385,7 @@ class MonitorService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CH_FOREGROUND)
-            .setContentTitle("MEXC AI Trader v25 ULTRA")
+            .setContentTitle("MEXC AI Trader v25.1 ULTRA")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setOngoing(true)
@@ -388,7 +410,7 @@ class MonitorService : Service() {
         val marginStr = String.format(Locale.US, "%.1f", s.marginUsdt)
         val sizeStr = String.format(Locale.US, "%.0f", s.positionSizeUsdt)
         val notif = NotificationCompat.Builder(this, CH_SIGNALS)
-            .setContentTitle("⚡ ${s.symbol} ${s.direction} ${s.aiLeverage}x • $probStr ($evStr)")
+            .setContentTitle("${if (s.sniperBypass) "🎯 SNIPER " else "⚡ "}${s.symbol} ${s.direction} ${s.aiLeverage}x • $probStr ($evStr)")
             .setContentText("[${s.riskGrade}] Маржа $$marginStr | Поз $$sizeStr | ${s.strategy} | ${s.session}")
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setAutoCancel(true)

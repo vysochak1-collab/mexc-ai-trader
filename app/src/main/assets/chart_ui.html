@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>MEXC AI Trader v25 ULTRA</title>
+<title>MEXC AI Trader v25.1 ULTRA</title>
 <style>
   :root {
     --bg: #060A13;
@@ -281,7 +281,7 @@
   <div class="brand">
     <div class="brand-logo">⚡</div>
     <span>MEXC AI</span>
-    <span class="ver-chip" id="verLbl">v25.0</span>
+    <span class="ver-chip" id="verLbl">v25.1</span>
   </div>
   <div class="row">
     <span class="pill" id="sessPill">NY_PM</span>
@@ -326,7 +326,7 @@
   <div class="risk-strip">
     <div class="risk-chip">🎯 Слоти: <b id="rkSlots" style="color:var(--blue)">0/6</b></div>
     <div class="risk-chip">⚖️ L/S: <b id="rkLS" style="color:var(--text)">0L / 0S</b></div>
-    <div class="risk-chip">📅 24h Top-K: <b id="rkDaily" style="color:var(--amber)">0/7</b></div>
+    <div class="risk-chip">📅 24h Fill: <b id="rkDaily" style="color:var(--amber)">0/7</b></div>
     <div class="risk-chip" id="rkShieldChip">🛡 Shield: <b id="rkShield" style="color:var(--green)">OK</b></div>
     <div class="risk-chip">🚫 Мажори: <b id="rkMajors" style="color:var(--green)">OFF</b></div>
     <div class="risk-chip">🔗 BTC Guard: <b id="rkBtcGuard" style="color:var(--blue)">ON</b></div>
@@ -473,8 +473,13 @@
       <button class="btn-ghost" onclick="callBridge('importAiBundle', false)">📥 Імпорт (Замінити)</button>
       <button class="btn-amber" onclick="callBridge('exportBrainForGithub')">📦 Експорт у GitHub</button>
     </div>
+    <div class="grid2" style="margin-top:8px">
+      <button class="btn-amber" onclick="confirmResetDdShield()">🛡 Скинути DD Shield</button>
+      <button class="btn-red" onclick="confirmClearJournal()">🧹 Очистити журнал</button>
+    </div>
     <div class="muted" style="margin-top:8px">
-      Журнал: <span class="mono" id="logFileInfo">ai_experience_log.jsonl</span>
+      Журнал: <span class="mono" id="logFileInfo">ai_experience_log.jsonl</span><br/>
+      <i>«Очистити журнал» скидає старі сигнали та лічильник 24h, але зберігає Telegram, депозит і ваги ШІ.</i>
     </div>
   </div>
 
@@ -509,7 +514,7 @@
 
   <div class="card">
     <div class="card-title">🔄 Оновлення з телефону (GitHub Releases OTA)</div>
-    <div class="muted" id="otaStatusTxt">Поточна версія: v25.0</div>
+    <div class="muted" id="otaStatusTxt">Поточна версія: v25.1</div>
     <div class="row" style="margin-top:8px">
       <button class="btn-blue" style="flex:1" onclick="checkOta()">🔄 Перевірити оновлення</button>
       <button class="btn-green" id="otaInstallBtn" style="display:none;flex:1" onclick="installOta()">⬇ Завантажити APK</button>
@@ -610,6 +615,10 @@
     <div class="switch-row">
       <span style="font-weight:700">🔗 BTC Correlation Shock Guard (r≥0.50)</span>
       <input type="checkbox" id="setBtcGuard" checked />
+    </div>
+    <div class="switch-row">
+      <span style="font-weight:700">🎯 A+ SNIPER Bypass у NY_PM (P≥70% поверх ліміту)</span>
+      <input type="checkbox" id="setSniperBypass" checked />
     </div>
 
     <div class="grid2">
@@ -751,7 +760,7 @@ function renderState() {
   const st = appState.journalStats || {};
   const set = appState.settings || {};
 
-  document.getElementById("verLbl").textContent = "v" + (appState.appVersion || "25.0");
+  document.getElementById("verLbl").textContent = "v" + (appState.appVersion || "25.1");
   document.getElementById("sessPill").textContent = appState.currentSession || "--";
   const sp = document.getElementById("scanPill");
   sp.innerHTML = appState.scannerRunning ? '<span class="pulse-dot"></span> LIVE' : 'OFF';
@@ -773,10 +782,14 @@ function renderState() {
   const effSlots = (st.ddShieldActive && set.ddShieldEnabled) ? Math.min(3, set.maxSlots || 6) : (set.maxSlots || 6);
   document.getElementById("rkSlots").textContent = `${st.openSlots || 0}/${effSlots}`;
   document.getElementById("rkLS").textContent = `${st.openLongs || 0}L / ${st.openShorts || 0}S`;
-  document.getElementById("rkDaily").textContent = `${st.dailyCount24h || 0}/${set.dailyTarget || 7}`;
+  const sbCnt = Number(st.sniperBypass24h || 0);
+  document.getElementById("rkDaily").textContent = `${st.dailyCount24h || 0}/${set.dailyTarget || 7}` + (sbCnt > 0 ? ` (+${sbCnt}🎯)` : "");
   const shEl = document.getElementById("rkShield");
   if (st.ddShieldActive && set.ddShieldEnabled) {
-    shEl.textContent = `ACTIVE (${Number(st.currentDdR || 0).toFixed(1)}R)`;
+    const ddLbl = (Number(st.consecutiveLosses || 0) >= 3 && Number(st.currentDdR || 0) > -3.5)
+      ? `${st.consecutiveLosses}L`
+      : `${Number(st.currentDdR || 0).toFixed(1)}R`;
+    shEl.textContent = `ACTIVE (${ddLbl})`;
     shEl.style.color = "var(--red)";
   } else {
     shEl.textContent = "OK";
@@ -801,7 +814,7 @@ function renderState() {
   document.getElementById("kpiSumR").textContent = (sr >= 0 ? "+" : "") + sr.toFixed(1) + "R";
   document.getElementById("kpiTotal").textContent = st.totalSignals || 0;
   document.getElementById("pcUrlTxt").textContent = appState.pcServerUrl || "Запустіть сканер для старту сервера";
-  document.getElementById("otaStatusTxt").textContent = "Поточна версія: v" + (appState.appVersion || "25.0");
+  document.getElementById("otaStatusTxt").textContent = "Поточна версія: v" + (appState.appVersion || "25.1");
 
   // Dynamic Chart symbol dropdown sync (always reflects active watchlist!)
   const sel = document.getElementById("chartSymbol");
@@ -847,6 +860,7 @@ function renderState() {
             <b style="font-size:15.5px">${s.symbol}</b>
             <span class="badge ${s.direction}">${s.direction}</span>
             ${fillBadge}
+            ${s.sniperBypass ? '<span class="badge GRADE-A">🎯 SNIPER BYPASS</span>' : ''}
           </div>
           <div style="text-align:right">
             <b style="color:var(--blue);font-size:13px">AI ${aiPct.toFixed(1)}%</b>
@@ -953,6 +967,7 @@ function renderState() {
     document.getElementById("setStrictMaker").checked = s.strictMakerFill !== false;
     document.getElementById("setExclMajors").checked = s.excludeMajorsAndTradFi !== false;
     document.getElementById("setBtcGuard").checked = s.btcCorrGuardEnabled !== false;
+    document.getElementById("setSniperBypass").checked = s.sniperBypassEnabled !== false;
     document.getElementById("setScanSec").value = s.scanIntervalSec ?? 60;
     document.getElementById("setPcPort").value = s.pcPort ?? 8765;
     document.getElementById("setWatchlist").value = s.watchlistCsv || "";
@@ -1469,6 +1484,7 @@ function saveSettingsForm() {
     strictMakerFill: document.getElementById("setStrictMaker").checked,
     excludeMajorsAndTradFi: document.getElementById("setExclMajors").checked,
     btcCorrGuardEnabled: document.getElementById("setBtcGuard").checked,
+    sniperBypassEnabled: document.getElementById("setSniperBypass").checked,
     scanIntervalSec: parseInt(document.getElementById("setScanSec").value, 10) || 60,
     pcPort: parseInt(document.getElementById("setPcPort").value, 10) || 8765,
     watchlistCsv: document.getElementById("setWatchlist").value
@@ -1479,6 +1495,18 @@ function saveSettingsForm() {
 function resetMidCapWl() {
   settingsLoadedOnce = false;
   callBridge("resetMidCapWatchlist");
+}
+
+function confirmClearJournal() {
+  if (confirm("Очистити історію сигналів і скинути лічильник 24h та DD Shield?\n\nНалаштування Telegram, депозит та навчені ваги ШІ залишаться без змін.")) {
+    callBridge("clearJournal");
+  }
+}
+
+function confirmResetDdShield() {
+  if (confirm("Скинути Drawdown Shield зараз? Поріг входу та слоти повернуться до стандартних без видалення журналу.")) {
+    callBridge("resetDdShield");
+  }
 }
 
 setTimeout(() => {

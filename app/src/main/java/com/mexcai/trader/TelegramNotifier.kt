@@ -40,7 +40,8 @@ class TelegramNotifier {
         val dirEmoji = if (s.direction == "LONG") "🟢 LONG" else "🔴 SHORT"
         val evSign = if (s.expectedEvR >= 0.0) "+" else ""
         val msg = buildString {
-            append("<b>⚡ MEXC AI v25 ULTRA: ${s.symbol} $dirEmoji (${s.aiLeverage}x)</b>\n")
+            val bypassTag = if (s.sniperBypass) " [🎯 SNIPER BYPASS]" else ""
+            append("<b>⚡ MEXC AI v25.1 ULTRA: ${s.symbol} $dirEmoji (${s.aiLeverage}x)$bypassTag</b>\n")
             append("🧠 4-Core AI: <b>${fmt(s.aiProb * 100, 1)}%</b> | EV: <b>$evSign${fmt(s.expectedEvR, 2)}R</b> | ⭐ <b>${s.riskGrade}</b>\n")
             append("🎯 Стратегія: <code>${s.strategy}</code> | 🕒 <b>${s.session}</b>\n")
             append("⚖️ <b>AI Ризик-Менеджмент</b> (Деп $${fmt(settings.depositUsdt, 0)}):\n")

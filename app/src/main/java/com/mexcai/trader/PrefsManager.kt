@@ -39,6 +39,7 @@ class PrefsManager(context: Context) {
             maxSameDir = prefs.getInt("maxSameDir", 3),
             ddShieldEnabled = prefs.getBoolean("ddShieldEnabled", true),
             strictMakerFill = prefs.getBoolean("strictMakerFill", true),
+            sniperBypassEnabled = prefs.getBoolean("sniperBypassEnabled", true),
             excludeMajorsAndTradFi = prefs.getBoolean("excludeMajorsAndTradFi", true),
             btcCorrGuardEnabled = prefs.getBoolean("btcCorrGuardEnabled", true),
             scanIntervalSec = prefs.getInt("scanIntervalSec", 60),
@@ -85,6 +86,7 @@ class PrefsManager(context: Context) {
             maxSameDir = o.optInt("maxSameDir", cur.maxSameDir).coerceIn(1, 6),
             ddShieldEnabled = o.optBoolean("ddShieldEnabled", cur.ddShieldEnabled),
             strictMakerFill = o.optBoolean("strictMakerFill", cur.strictMakerFill),
+            sniperBypassEnabled = o.optBoolean("sniperBypassEnabled", cur.sniperBypassEnabled),
             excludeMajorsAndTradFi = o.optBoolean("excludeMajorsAndTradFi", cur.excludeMajorsAndTradFi),
             btcCorrGuardEnabled = o.optBoolean("btcCorrGuardEnabled", cur.btcCorrGuardEnabled),
             scanIntervalSec = o.optInt("scanIntervalSec", cur.scanIntervalSec).coerceIn(20, 600),
@@ -111,6 +113,7 @@ class PrefsManager(context: Context) {
             .putInt("maxSameDir", updated.maxSameDir)
             .putBoolean("ddShieldEnabled", updated.ddShieldEnabled)
             .putBoolean("strictMakerFill", updated.strictMakerFill)
+            .putBoolean("sniperBypassEnabled", updated.sniperBypassEnabled)
             .putBoolean("excludeMajorsAndTradFi", updated.excludeMajorsAndTradFi)
             .putBoolean("btcCorrGuardEnabled", updated.btcCorrGuardEnabled)
             .putInt("scanIntervalSec", updated.scanIntervalSec)

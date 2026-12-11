@@ -107,6 +107,23 @@ object AppRuntime {
     }
 
 
+    fun clearJournalPreserveSettings(): Int {
+        val removed = journal.clearJournalPreserveAi()
+        selectedOverlaySignalId = ""
+        pinnedOverlayPreview = null
+        lastScanStatus = "Журнал очищено ($removed записів) • Налаштування та ШІ збережено"
+        notifyListeners()
+        return removed
+    }
+
+    fun resetDrawdownShield() {
+        journal.resetDrawdownShield()
+        val settings = prefs.load()
+        journal.recalculateOpenRiskPlans(settings)
+        lastScanStatus = "🛡 Drawdown Shield скинуто — звичайний режим активний"
+        notifyListeners()
+    }
+
     fun updateDeposit(amountUsdt: Double): AppSettings {
         val updated = prefs.updateDeposit(amountUsdt)
         journal.recalculateOpenRiskPlans(updated)
@@ -154,7 +171,8 @@ object AppRuntime {
         }
         val livePrice = getTicker(sig.symbol)?.lastPrice ?: sig.entryPrice
         val exitPx = if (actualExitPrice > 0.0) actualExitPrice else livePrice
-        val baseEntry = if (sig.userEntryPrice > 0.0) sig.userEntryPrice else sig.entryPrice
+        val baseEntry = if (sig.userEntryPrice > 0.0) sig.userEntryPrice else if (sig.makerEntryPrice > 0.0) sig.makerEntryPrice else sig.entryPrice
+        if (!baseEntry.isFinite() || baseEntry <= 0.0) return null
         val rawPct = if (sig.direction == "LONG") {
             ((exitPx - baseEntry) / baseEntry) * 100.0
         } else {
