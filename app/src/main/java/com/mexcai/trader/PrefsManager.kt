@@ -13,13 +13,15 @@ class PrefsManager(context: Context) {
 
         if (savedWl == AppSettings.LEGACY_MAJOR_WATCHLIST ||
             (savedWl.startsWith("BTCUSDT,ETHUSDT,SOLUSDT") && !prefs.getBoolean("migratedMidCapWl", false)) ||
-            (savedWl == AppSettings.LEGACY_35_WATCHLIST && !prefs.getBoolean("migratedOpt45Wl", false))
+            (savedWl == AppSettings.LEGACY_35_WATCHLIST && !prefs.getBoolean("migratedOpt75Wl", false)) ||
+            (savedWl == AppSettings.LEGACY_45_WATCHLIST && !prefs.getBoolean("migratedOpt75Wl", false))
         ) {
             savedWl = AppSettings.DEFAULT_WATCHLIST
             prefs.edit()
                 .putString("watchlistCsv", savedWl)
                 .putBoolean("migratedMidCapWl", true)
                 .putBoolean("migratedOpt45Wl", true)
+                .putBoolean("migratedOpt75Wl", true)
                 .apply()
         }
 
@@ -53,6 +55,7 @@ class PrefsManager(context: Context) {
             liqSweepEnabled = prefs.getBoolean("liqSweepEnabled", true),
             liqSlShieldEnabled = prefs.getBoolean("liqSlShieldEnabled", true),
             hotCoinsEnabled = prefs.getBoolean("hotCoinsEnabled", true),
+            hotCoinsLimit = prefs.getInt("hotCoinsLimit", 25).coerceIn(0, 40),
             m15KnifeGuardEnabled = prefs.getBoolean("m15KnifeGuardEnabled", true),
             maxSpreadPct = prefs.getFloat("maxSpreadPct", 0.12f).toDouble().coerceIn(0.03, 0.50),
             minVolume24hUsd = prefs.getFloat("minVolume24hUsd", 15_000_000f).toDouble().coerceIn(1_000_000.0, 200_000_000.0),
@@ -110,6 +113,7 @@ class PrefsManager(context: Context) {
             liqSweepEnabled = o.optBoolean("liqSweepEnabled", cur.liqSweepEnabled),
             liqSlShieldEnabled = o.optBoolean("liqSlShieldEnabled", cur.liqSlShieldEnabled),
             hotCoinsEnabled = o.optBoolean("hotCoinsEnabled", cur.hotCoinsEnabled),
+            hotCoinsLimit = o.optInt("hotCoinsLimit", cur.hotCoinsLimit).coerceIn(0, 40),
             m15KnifeGuardEnabled = o.optBoolean("m15KnifeGuardEnabled", cur.m15KnifeGuardEnabled),
             maxSpreadPct = o.optDouble("maxSpreadPct", cur.maxSpreadPct).coerceIn(0.03, 0.50),
             minVolume24hUsd = o.optDouble("minVolume24hUsd", cur.minVolume24hUsd).coerceIn(1_000_000.0, 200_000_000.0),
@@ -148,6 +152,8 @@ class PrefsManager(context: Context) {
             .putBoolean("liqSweepEnabled", updated.liqSweepEnabled)
             .putBoolean("liqSlShieldEnabled", updated.liqSlShieldEnabled)
             .putBoolean("hotCoinsEnabled", updated.hotCoinsEnabled)
+            .putInt("hotCoinsLimit", updated.hotCoinsLimit)
+            .putBoolean("migratedOpt75Wl", true)
             .putBoolean("m15KnifeGuardEnabled", updated.m15KnifeGuardEnabled)
             .putFloat("maxSpreadPct", updated.maxSpreadPct.toFloat())
             .putFloat("minVolume24hUsd", updated.minVolume24hUsd.toFloat())

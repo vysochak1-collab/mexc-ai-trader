@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>MEXC AI Trader v25.6 ULTRA CORR-PRO</title>
+<title>MEXC AI Trader v25.7 ULTRA-100 REALTIME</title>
 <style>
   :root {
     --bg: #060A13;
@@ -292,7 +292,7 @@
   <div class="brand">
     <div class="brand-logo">⚡</div>
     <span>MEXC AI</span>
-    <span class="ver-chip" id="verLbl">v25.6</span>
+    <span class="ver-chip" id="verLbl">v25.7</span>
   </div>
   <div class="row">
     <span class="pill" id="sessPill">NY_PM</span>
@@ -305,7 +305,7 @@
   <div class="card">
     <div class="between" style="margin-bottom:8px">
       <div>
-        <div class="card-title" style="margin-bottom:2px">⚡ 4-Core CORR-PRO (WS BTC-Шок + β-Cap + OI Δ + Лікв. 25x/10x)</div>
+        <div class="card-title" style="margin-bottom:2px">⚡ 4-Core ULTRA-100 (75+25 Hot • Realtime WS • β-Cap • Лікв. 25x/10x)</div>
         <div class="muted" id="scanStatusTxt">Готовий до запуску</div>
       </div>
       <span class="pill" id="thrPill">P≥55%</span>
@@ -543,7 +543,7 @@
 
   <div class="card">
     <div class="card-title">🔄 Оновлення з телефону (GitHub Releases OTA)</div>
-    <div class="muted" id="otaStatusTxt">Поточна версія: v25.6</div>
+    <div class="muted" id="otaStatusTxt">Поточна версія: v25.7</div>
     <div class="row" style="margin-top:8px">
       <button class="btn-blue" style="flex:1" onclick="checkOta()">🔄 Перевірити оновлення</button>
       <button class="btn-green" id="otaInstallBtn" style="display:none;flex:1" onclick="installOta()">⬇ Завантажити APK</button>
@@ -682,9 +682,11 @@
       <input type="checkbox" id="setLiqSlShield" checked />
     </div>
     <div class="switch-row">
-      <span style="font-weight:700">🔥 Авто-пошук гарячих монет дня (Top-10 MEXC)</span>
+      <span style="font-weight:700">🔥 Авто-пошук гарячих монет дня (Hot-25 MEXC)</span>
       <input type="checkbox" id="setHotCoins" checked />
     </div>
+    <label>Кількість гарячих монет до базових 75 (0–40, разом до 100+)</label>
+    <input id="setHotLimit" type="number" step="5" min="0" max="40" value="25" />
     <div class="switch-row">
       <span style="font-weight:700">🔪 15m Анти-ніж фільтр (захист від падаючих ножів)</span>
       <input type="checkbox" id="setM15Guard" checked />
@@ -711,7 +713,7 @@
       </div>
     </div>
 
-    <div class="between" style="margin-top:9px"><label style="margin:0">Монети для сканування (Mid-Cap без мажорів)</label><button class="btn-blue btn-sm" onclick="resetMidCapWl()">🔄 45 Opt Mid-Cap</button></div>
+    <div class="between" style="margin-top:9px"><label style="margin:0">Монети для сканування (Mid-Cap без мажорів)</label><button class="btn-blue btn-sm" onclick="resetMidCapWl()">🔄 75 Mid-Cap</button></div>
     <textarea id="setWatchlist" rows="3"></textarea>
 
     <button class="btn-green btn-full" style="margin-top:11px" onclick="saveSettingsForm()">💾 Зберегти всі налаштування</button>
@@ -820,12 +822,20 @@ function switchTab(name, btn) {
   document.querySelectorAll(".nav-btn").forEach(b => b.classList.remove("active"));
   if (btn) btn.classList.add("active");
   if (name === "chart") {
+    const sym = document.getElementById("chartSymbol").value || (chartData && chartData.symbol) || "ZECUSDT";
+    callBridge("setChartStreamActive", sym, true);
     setTimeout(() => {
       if (!chartData) requestChartLoad();
-      else drawChart();
-    }, 60);
-  } else if (name === "ai") {
-    setTimeout(drawEquitySparkline, 60);
+      else {
+        scheduleChartDraw();
+        startChartLivePolling();
+      }
+    }, 50);
+  } else {
+    callBridge("setChartStreamActive", "", false);
+    if (name === "ai") {
+      setTimeout(drawEquitySparkline, 60);
+    }
   }
 }
 
@@ -868,7 +878,7 @@ function renderState() {
   const st = appState.journalStats || {};
   const set = appState.settings || {};
 
-  document.getElementById("verLbl").textContent = "v" + (appState.appVersion || "25.6");
+  document.getElementById("verLbl").textContent = "v" + (appState.appVersion || "25.7");
   document.getElementById("sessPill").textContent = appState.currentSession || "--";
   const ws = appState.ws || {};
   const sp = document.getElementById("scanPill");
@@ -977,7 +987,7 @@ function renderState() {
   document.getElementById("kpiSumR").textContent = (sr >= 0 ? "+" : "") + sr.toFixed(1) + "R";
   document.getElementById("kpiTotal").textContent = st.totalSignals || 0;
   document.getElementById("pcUrlTxt").textContent = appState.pcServerUrl || "Запустіть сканер для старту сервера";
-  document.getElementById("otaStatusTxt").textContent = "Поточна версія: v" + (appState.appVersion || "25.6");
+  document.getElementById("otaStatusTxt").textContent = "Поточна версія: v" + (appState.appVersion || "25.7");
 
   // Dynamic Chart symbol dropdown sync (always reflects active watchlist!)
   const sel = document.getElementById("chartSymbol");
@@ -1149,6 +1159,7 @@ function renderState() {
     document.getElementById("setLiqSweep").checked = s.liqSweepEnabled !== false;
     document.getElementById("setLiqSlShield").checked = s.liqSlShieldEnabled !== false;
     document.getElementById("setHotCoins").checked = s.hotCoinsEnabled !== false;
+    document.getElementById("setHotLimit").value = s.hotCoinsLimit ?? 25;
     document.getElementById("setM15Guard").checked = s.m15KnifeGuardEnabled !== false;
     document.getElementById("setMaxSpread").value = s.maxSpreadPct ?? 0.12;
     document.getElementById("setMinVolM").value = Math.round((s.minVolume24hUsd ?? 15000000) / 1000000);
@@ -1268,7 +1279,7 @@ function updateLivePriceHud(price, change24hPct, tsMs) {
   chgEl.className = "badge " + (chg >= 0 ? "LONG" : "SHORT");
 
   const t = tsMs ? new Date(tsMs) : new Date();
-  const srcLbl = (appState && appState.ws && appState.ws.connected) ? "⚡WS " : "LIVE ";
+  const srcLbl = lastLiveSource === "MEXC_DEAL" ? "⚡DEAL " : (lastLiveSource === "BIN_TRADE" ? "⚡BIN " : ((Date.now() - lastWsChartTickMs) < 4000 ? "⚡WS " : "REST "));
   document.getElementById("liveTickTime").textContent =
     srcLbl + t.toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
@@ -1278,39 +1289,78 @@ function updateLivePriceHud(price, change24hPct, tsMs) {
 }
 
 let lastWsChartTickMs = 0;
+let lastLiveSource = "";
+let chartRafPending = false;
+
+function scheduleChartDraw() {
+  if (chartRafPending) return;
+  chartRafPending = true;
+  requestAnimationFrame(() => {
+    chartRafPending = false;
+    drawChart();
+  });
+}
+
+function intervalToMs(tf) {
+  if (tf === "15m") return 900000;
+  if (tf === "1h") return 3600000;
+  if (tf === "4h") return 14400000;
+  if (tf === "1d") return 86400000;
+  return 3600000;
+}
 
 function startChartLivePolling() {
   if (liveTickTimer) clearInterval(liveTickTimer);
   liveTickTimer = setInterval(() => {
     const chartTab = document.getElementById("tab-chart");
     if (!chartTab || !chartTab.classList.contains("active")) return;
-    const wsActive = appState && appState.ws && appState.ws.connected;
-    // Skip REST polling when WebSocket pushed a fresh live tick within last 10 seconds!
-    if (wsActive && (Date.now() - lastWsChartTickMs) < 10000) return;
+    // When dedicated ChartLiveStream WebSocket is ticking live (<3.5s ago), make ZERO REST calls!
+    if ((Date.now() - lastWsChartTickMs) < 3500) return;
     const sym = document.getElementById("chartSymbol").value || (chartData && chartData.symbol) || "ZECUSDT";
     callBridge("fetchLivePrice", sym);
-  }, 3500);
+  }, 1200);
 }
 
 window.onLivePriceTick = function(jsonStr) {
   try {
     const tick = JSON.parse(jsonStr);
     if (!tick || !tick.ok || !tick.livePrice) return;
-    if (tick.viaWs) lastWsChartTickMs = Date.now();
+    const nowTs = Number(tick.ts || Date.now());
+    if (tick.viaWs) {
+      lastWsChartTickMs = Date.now();
+      lastLiveSource = tick.source || "WS";
+    } else {
+      lastLiveSource = "REST";
+    }
     const activeSym = document.getElementById("chartSymbol").value || "";
     if (chartData && tick.symbol === chartData.symbol) {
       chartData.livePrice = tick.livePrice;
       if (typeof tick.change24hPct === "number") chartData.change24hPct = tick.change24hPct;
       if (chartData.candles && chartData.candles.length > 0) {
+        const barMs = intervalToMs(chartData.interval || currentTf);
+        const bucketTs = Math.floor(nowTs / barMs) * barMs;
         const last = chartData.candles[chartData.candles.length - 1];
-        last.c = tick.livePrice;
-        if (tick.livePrice > last.h) last.h = tick.livePrice;
-        if (tick.livePrice < last.l) last.l = tick.livePrice;
+        if (last.t && bucketTs > last.t) {
+          // Seamless automatic candle rollover when a new 15m/1H/4H/1D bar opens!
+          chartData.candles.push({
+            t: bucketTs,
+            o: tick.livePrice,
+            h: tick.livePrice,
+            l: tick.livePrice,
+            c: tick.livePrice,
+            v: 0
+          });
+          if (chartData.candles.length > 220) chartData.candles.shift();
+        } else {
+          last.c = tick.livePrice;
+          if (tick.livePrice > last.h) last.h = tick.livePrice;
+          if (tick.livePrice < last.l) last.l = tick.livePrice;
+        }
       }
-      updateLivePriceHud(tick.livePrice, chartData.change24hPct, tick.ts);
-      drawChart();
+      updateLivePriceHud(tick.livePrice, chartData.change24hPct, nowTs);
+      scheduleChartDraw();
     } else if (tick.symbol === activeSym) {
-      updateLivePriceHud(tick.livePrice, tick.change24hPct, tick.ts);
+      updateLivePriceHud(tick.livePrice, tick.change24hPct, nowTs);
     }
   } catch (e) {
     console.error(e);
@@ -1753,6 +1803,7 @@ function saveSettingsForm() {
     liqSweepEnabled: document.getElementById("setLiqSweep").checked,
     liqSlShieldEnabled: document.getElementById("setLiqSlShield").checked,
     hotCoinsEnabled: document.getElementById("setHotCoins").checked,
+    hotCoinsLimit: parseInt(document.getElementById("setHotLimit").value, 10) || 25,
     m15KnifeGuardEnabled: document.getElementById("setM15Guard").checked,
     maxSpreadPct: parseFloat(document.getElementById("setMaxSpread").value) || 0.12,
     minVolume24hUsd: (parseFloat(document.getElementById("setMinVolM").value) || 15) * 1000000,

@@ -35,28 +35,43 @@ class MainActivity : AppCompatActivity() {
     private var webView: WebView? = null
     private var pendingImportMerge = true
     private lateinit var updater: GitHubUpdater
-
-    private var lastChartWsPushMs = 0L
+    private var chartLiveStream: ChartLiveStream? = null
+    @Volatile private var chartTabVisible: Boolean = false
+    @Volatile private var lastChartWsPushMs: Long = 0L
 
     private val stateListener: () -> Unit = {
         runOnUiThread { pushStateToJs() }
     }
 
     private val chartTickListener: (TickerSnapshot) -> Unit = { snap ->
-        val now = System.currentTimeMillis()
-        if (now - lastChartWsPushMs >= 750L) {
-            lastChartWsPushMs = now
-            val payload = JSONObject().apply {
-                put("ok", true)
-                put("symbol", snap.symbol)
-                put("livePrice", snap.lastPrice)
-                put("change24hPct", snap.change24hPct)
-                put("fundingBps", snap.fundingRate * 10000.0)
-                put("ts", now)
-                put("viaWs", true)
+        if (chartTabVisible && chartLiveStream?.isStreaming(snap.symbol) != true) {
+            val now = System.currentTimeMillis()
+            if (now - lastChartWsPushMs >= 180L) {
+                lastChartWsPushMs = now
+                pushLiveChartTick(snap.symbol, snap.lastPrice, snap.change24hPct, snap.fundingRate * 10000.0, now, "WS_BG")
             }
-            sendJsEvent("onLivePriceTick", payload.toString())
         }
+    }
+
+    private fun pushLiveChartTick(
+        symbol: String,
+        price: Double,
+        change24hPct: Double?,
+        fundingBps: Double?,
+        tsMs: Long,
+        source: String
+    ) {
+        val payload = JSONObject().apply {
+            put("ok", true)
+            put("symbol", symbol)
+            put("livePrice", price)
+            if (change24hPct != null) put("change24hPct", change24hPct)
+            if (fundingBps != null) put("fundingBps", fundingBps)
+            put("ts", tsMs)
+            put("viaWs", true)
+            put("source", source)
+        }
+        sendJsEvent("onLivePriceTick", payload.toString())
     }
 
     private val notifPermLauncher = registerForActivityResult(
@@ -95,6 +110,12 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         AppRuntime.ensureInit(this)
         updater = GitHubUpdater(this)
+        chartLiveStream = ChartLiveStream { sym, px, chg, fb, ts, src ->
+            if (chartTabVisible && !isFinishing && !isDestroyed) {
+                lastChartWsPushMs = ts
+                pushLiveChartTick(sym, px, chg, fb, ts, src)
+            }
+        }
 
         requestInitialPermissions()
 
@@ -162,7 +183,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        val sym = AppRuntime.activeChartSymbol
+        if (chartTabVisible && sym.isNotBlank()) {
+            chartLiveStream?.subscribe(sym)
+        }
+    }
+
+    override fun onPause() {
+        chartLiveStream?.stop()
+        super.onPause()
+    }
+
     override fun onDestroy() {
+        chartTabVisible = false
+        chartLiveStream?.shutdown()
+        chartLiveStream = null
         AppRuntime.listeners.remove(stateListener)
         AppRuntime.chartTickListeners.remove(chartTickListener)
         webView?.let { wv ->
@@ -233,7 +270,7 @@ class MainActivity : AppCompatActivity() {
             AppRuntime.prefs.resetToMidCapWatchlist()
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
-                    Toast.makeText(this@MainActivity, "✅ Завантажено 45 оптимальних Mid-Cap монет (без мажорів і BTC-клонів)", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, "✅ Завантажено 75 оптимальних Mid-Cap монет (+ до 25 Hot = 100)", Toast.LENGTH_LONG).show()
                     pushStateToJs()
                 }
             }
@@ -292,6 +329,8 @@ class MainActivity : AppCompatActivity() {
                 try {
                     val norm = symbol.uppercase(Locale.US).replace("_", "")
                     AppRuntime.activeChartSymbol = norm
+                    chartTabVisible = true
+                    chartLiveStream?.subscribe(norm)
                     if (AppRuntime.scannerRunning.get()) {
                         try {
                             startService(Intent(this@MainActivity, MonitorService::class.java).apply {
@@ -390,6 +429,18 @@ class MainActivity : AppCompatActivity() {
                     val err = JSONObject().put("ok", false).put("error", e.message ?: "API Error")
                     sendJsEvent("onChartData", err.toString())
                 }
+            }
+        }
+
+        @JavascriptInterface
+        fun setChartStreamActive(symbol: String, active: Boolean) {
+            chartTabVisible = active
+            if (active && symbol.isNotBlank()) {
+                val norm = symbol.uppercase(Locale.US).replace("_", "")
+                AppRuntime.activeChartSymbol = norm
+                chartLiveStream?.subscribe(norm)
+            } else if (!active) {
+                chartLiveStream?.stop()
             }
         }
 

@@ -81,7 +81,7 @@ class MonitorService : Service() {
             pcServer?.stop()
         }
 
-        val notif = buildForegroundNotification("⚡ WS Live v25.6 • ${AppRuntime.brain.detectCurrentSession()}")
+        val notif = buildForegroundNotification("⚡ WS Live v25.7 • ${AppRuntime.brain.detectCurrentSession()}")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(FG_NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
@@ -542,7 +542,7 @@ class MonitorService : Service() {
                             abs(t.fundingRate) >= 0.00012
                     }
                     .sortedByDescending { abs(it.fundingRate) * kotlin.math.ln(it.volume24h.coerceAtLeast(1.0)) }
-                    .take(10)
+                    .take(settings.hotCoinsLimit.coerceIn(0, 40))
                     .map { it.symbol }
                     .toList()
                 hotAddedCount = hotExtras.size
@@ -551,13 +551,19 @@ class MonitorService : Service() {
                 baseWatchlist
             }
 
-            val sem = Semaphore(4)
+            val sem = Semaphore(6)
             val candidates = coroutineScope {
                 watchlist.map { sym ->
                     async(Dispatchers.IO) {
                         sem.withPermit {
                             if (!AppRuntime.scannerRunning.get()) return@withPermit null
                             if (AppRuntime.journal.hasRecentSignal(sym)) return@withPermit null
+
+                            // Fast Zero-API Pre-Filter: skip illiquid coins BEFORE making any kline/depth HTTP calls!
+                            val preTick = tickersSnap[sym]
+                            if (preTick != null && preTick.volume24h > 0.0 && preTick.volume24h < settings.minVolume24hUsd) {
+                                return@withPermit null
+                            }
 
                             val c1h = if (sym == "BTCUSDT") btc1h else AppRuntime.api.fetchKlines(sym, "1h", 120)
                             if (c1h.size < 60) return@withPermit null
@@ -587,7 +593,7 @@ class MonitorService : Service() {
                                 oiDeltaPct = oiDelta,
                                 btcLivePrice = AppRuntime.getTicker("BTCUSDT")?.lastPrice ?: 0.0
                             )
-                            delay(45L)
+                            delay(25L)
                             if (cand != null && AppRuntime.brain.passesThreshold(cand, settings, ddShieldActive, macroRegime.thresholdBoost)) {
                                 if (settings.m15KnifeGuardEnabled) {
                                     val c15 = AppRuntime.api.fetchKlines(sym, "15m", 24)
@@ -720,7 +726,7 @@ class MonitorService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CH_FOREGROUND)
-            .setContentTitle("MEXC AI Trader v25.6 CORR-PRO")
+            .setContentTitle("MEXC AI Trader v25.7 ULTRA-100")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setOngoing(true)

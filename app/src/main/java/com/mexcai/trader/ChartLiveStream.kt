@@ -1,0 +1,267 @@
+package com.mexcai.trader
+
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Dedicated Ultra-Fast Real-Time WebSocket for the live Chart tab (150-250ms tick latency!).
+ * Works independently of MonitorService (so the chart ticks live EVEN when background scanner is OFF!).
+ *
+ * Primary:  MEXC Futures `sub.deal` (trade-by-trade tape) + `sub.ticker` on wss://contract.mexc.com/edge
+ * Fallback: Binance Futures `<sym>@aggTrade` on wss://fstream.binance.com/ws/<sym>@aggTrade
+ * Automatically pauses on MainActivity.onPause() or tab switch to save battery.
+ */
+class ChartLiveStream(
+    private val onLiveTick: (symbol: String, price: Double, change24hPct: Double?, fundingBps: Double?, tsMs: Long, source: String) -> Unit
+) {
+
+    private val client: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(0, TimeUnit.MILLISECONDS)
+        .writeTimeout(8, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .build()
+
+    private val scheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "ChartWsStream").apply { isDaemon = true }
+    }
+
+    private val lock = Any()
+    private val active = AtomicBoolean(false)
+    private val mexcFails = AtomicInteger(0)
+
+    @Volatile private var currentSymbol: String = ""
+    @Volatile private var socket: WebSocket? = null
+    @Volatile private var useBinance: Boolean = false
+    @Volatile private var lastMsgMs: Long = 0L
+    @Volatile private var lastEmitMs: Long = 0L
+
+    private var pingTask: ScheduledFuture<*>? = null
+    private var reconnectTask: ScheduledFuture<*>? = null
+
+    fun subscribe(symbol: String) {
+        val norm = symbol.trim().uppercase(Locale.US).replace("_", "")
+        if (!norm.endsWith("USDT")) return
+        synchronized(lock) {
+            if (active.get() && norm == currentSymbol && socket != null && (System.currentTimeMillis() - lastMsgMs) < 30_000L) {
+                return
+            }
+            currentSymbol = norm
+            active.set(true)
+            mexcFails.set(0)
+            lastEmitMs = 0L
+            startPingLoopLocked()
+            connectLocked(norm)
+        }
+    }
+
+    fun stop() {
+        synchronized(lock) {
+            active.set(false)
+            pingTask?.cancel(false)
+            pingTask = null
+            reconnectTask?.cancel(false)
+            reconnectTask = null
+            try {
+                socket?.close(1000, "Chart paused")
+            } catch (_: Exception) {
+            }
+            socket = null
+        }
+    }
+
+    fun shutdown() {
+        stop()
+        try {
+            scheduler.shutdownNow()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun isStreaming(symbol: String): Boolean {
+        val norm = symbol.trim().uppercase(Locale.US).replace("_", "")
+        return active.get() && currentSymbol == norm && socket != null && (System.currentTimeMillis() - lastMsgMs) < 12_000L
+    }
+
+    private fun startPingLoopLocked() {
+        pingTask?.cancel(false)
+        pingTask = scheduler.scheduleAtFixedRate({
+            if (!active.get()) return@scheduleAtFixedRate
+            val ws = socket
+            val now = System.currentTimeMillis()
+            if (ws != null) {
+                if (!useBinance) {
+                    try { ws.send("""{"method":"ping"}""") } catch (_: Exception) {}
+                }
+                if (lastMsgMs > 0L && (now - lastMsgMs) > 25_000L) {
+                    scheduleReconnect("Timeout")
+                }
+            }
+        }, 14, 14, TimeUnit.SECONDS)
+    }
+
+    private fun connectLocked(normSym: String) {
+        try { socket?.cancel() } catch (_: Exception) {}
+        socket = null
+        reconnectTask?.cancel(false)
+
+        val binFallback = mexcFails.get() >= 2 && (mexcFails.get() % 4 != 0)
+        useBinance = binFallback
+        val mexcSym = normSym.removeSuffix("USDT") + "_USDT"
+        val url = if (binFallback) {
+            "wss://fstream.binance.com/ws/${normSym.lowercase(Locale.US)}@aggTrade"
+        } else {
+            "wss://contract.mexc.com/edge"
+        }
+
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", "MexcAiTrader/25.7")
+            .build()
+
+        val targetSym = normSym
+        socket = client.newWebSocket(req, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                if (webSocket !== socket || !active.get() || currentSymbol != targetSym) {
+                    webSocket.close(1000, "Stale")
+                    return
+                }
+                lastMsgMs = System.currentTimeMillis()
+                if (!binFallback) {
+                    mexcFails.set(0)
+                    // Subscribe to BOTH real-time trade tape (sub.deal -> <150ms ticks) AND ticker (24h% + funding)
+                    val dealSub = JSONObject()
+                        .put("method", "sub.deal")
+                        .put("param", JSONObject().put("symbol", mexcSym))
+                        .toString()
+                    val tickSub = JSONObject()
+                        .put("method", "sub.ticker")
+                        .put("param", JSONObject().put("symbol", mexcSym))
+                        .toString()
+                    webSocket.send(dealSub)
+                    webSocket.send(tickSub)
+                }
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                if (webSocket !== socket || !active.get() || currentSymbol != targetSym) return
+                val now = System.currentTimeMillis()
+                lastMsgMs = now
+                try {
+                    if (binFallback) {
+                        parseBinanceAggTrade(targetSym, text, now)
+                    } else {
+                        parseMexcChartMsg(targetSym, text, now)
+                    }
+                } catch (_: Exception) {
+                }
+            }
+
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(1000, null)
+                if (webSocket === socket) scheduleReconnect("Closing")
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (webSocket === socket) scheduleReconnect("Closed")
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                if (webSocket === socket) {
+                    if (!binFallback) mexcFails.incrementAndGet()
+                    scheduleReconnect("Failure")
+                }
+            }
+        })
+    }
+
+    private fun scheduleReconnect(@Suppress("UNUSED_PARAMETER") reason: String) {
+        synchronized(lock) {
+            if (!active.get()) return
+            try { socket?.cancel() } catch (_: Exception) {}
+            socket = null
+            reconnectTask?.cancel(false)
+            val sym = currentSymbol
+            reconnectTask = scheduler.schedule({
+                synchronized(lock) {
+                    if (active.get() && currentSymbol == sym) {
+                        connectLocked(sym)
+                    }
+                }
+            }, 2, TimeUnit.SECONDS)
+        }
+    }
+
+    private fun parseMexcChartMsg(normSym: String, text: String, now: Long) {
+        if (!text.startsWith("{")) return
+        val root = JSONObject(text)
+        val ch = root.optString("channel", "")
+        if (ch == "pong" || ch.startsWith("rs.")) return
+
+        if (ch == "push.deal") {
+            // MEXC push.deal can be a single object {"p": ...} or JSONArray of deals
+            var px = 0.0
+            val dataAny = root.opt("data")
+            if (dataAny is JSONObject) {
+                px = dataAny.optDouble("p", 0.0)
+            } else if (dataAny is JSONArray && dataAny.length() > 0) {
+                px = dataAny.optJSONObject(dataAny.length() - 1)?.optDouble("p", 0.0) ?: 0.0
+            }
+            if (px.isFinite() && px > 0.0) {
+                emitThrottled(normSym, px, null, null, now, "MEXC_DEAL")
+            }
+        } else if (ch == "push.ticker") {
+            val d = root.optJSONObject("data") ?: return
+            val px = d.optDouble("lastPrice", 0.0)
+            if (px.isFinite() && px > 0.0) {
+                val chg = if (d.has("riseFallRate")) d.optDouble("riseFallRate", 0.0) * 100.0 else null
+                val fBps = if (d.has("fundingRate")) d.optDouble("fundingRate", 0.0) * 10_000.0 else null
+                emitThrottled(normSym, px, chg, fBps, now, "MEXC_WS")
+            }
+        }
+    }
+
+    private fun parseBinanceAggTrade(normSym: String, text: String, now: Long) {
+        if (!text.startsWith("{")) return
+        val root = JSONObject(text)
+        val px = root.optString("p", "0").toDoubleOrNull() ?: 0.0
+        if (px.isFinite() && px > 0.0) {
+            emitThrottled(normSym, px, null, null, now, "BIN_TRADE")
+        }
+    }
+
+    private fun emitThrottled(
+        sym: String,
+        price: Double,
+        chg24: Double?,
+        fBps: Double?,
+        now: Long,
+        src: String
+    ) {
+        // Ultra-smooth 180ms cadence (~5.5 real-time updates/sec, zero UI choke)
+        if (now - lastEmitMs < 180L && chg24 == null) return
+        lastEmitMs = now
+
+        val prev = AppRuntime.getTicker(sym)
+        if (prev != null) {
+            AppRuntime.latestTickers[sym] = prev.copy(
+                lastPrice = price,
+                change24hPct = chg24 ?: prev.change24hPct,
+                fundingRate = if (fBps != null) fBps / 10_000.0 else prev.fundingRate
+            )
+        }
+        onLiveTick(sym, price, chg24 ?: prev?.change24hPct, fBps ?: prev?.let { it.fundingRate * 10_000.0 }, now, src)
+    }
+}

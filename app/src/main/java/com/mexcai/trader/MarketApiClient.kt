@@ -303,8 +303,11 @@ class MarketApiClient {
         }
 
         if (fetched.isNotEmpty()) {
-            if (klineCache.size > 400) clearExpiredCache()
-            klineCache[cacheKey] = CacheEntry(fetched, now + ttlMs)
+            if (klineCache.size > 800) clearExpiredCache()
+            val barMs = stepSec * 1000L
+            val nextCloseMs = ((now / barMs) + 1L) * barMs + 2_500L
+            val expAt = minOf(now + ttlMs, nextCloseMs)
+            klineCache[cacheKey] = CacheEntry(fetched, expAt)
         }
         return fetched
     }

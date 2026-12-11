@@ -49,6 +49,7 @@ class MexcWebSocketClient(
     private val consecutiveMexcFailures = AtomicInteger(0)
     private val reconnectAttempt = AtomicInteger(0)
 
+    private val subLock = Any()
     private val subscribedMexcSymbols = ConcurrentHashMap.newKeySet<String>()
     private val desiredSymbols = ConcurrentHashMap.newKeySet<String>()
 
@@ -101,7 +102,7 @@ class MexcWebSocketClient(
     /**
      * Dynamically updates high-frequency sub.ticker subscriptions (open trades + chart symbol + BTCUSDT).
      */
-    fun syncSubscriptions(symbols: Set<String>) {
+    fun syncSubscriptions(symbols: Set<String>) = synchronized(subLock) {
         val nextSet = HashSet<String>()
         nextSet.add("BTCUSDT")
         for (s in symbols) {
@@ -115,13 +116,11 @@ class MexcWebSocketClient(
         if (!connected.get() || usingBinanceBackup) return
 
         val desiredMexc = nextSet.map { toMexcSym(it) }.toHashSet()
-        // Unsubscribe closed symbols
         val toRemove = subscribedMexcSymbols.filter { !desiredMexc.contains(it) }
         for (mSym in toRemove) {
             sendMexcJson(ws, "unsub.ticker", mSym)
             subscribedMexcSymbols.remove(mSym)
         }
-        // Subscribe newly opened / active chart symbols
         val toAdd = desiredMexc.filter { !subscribedMexcSymbols.contains(it) }
         for (mSym in toAdd) {
             sendMexcJson(ws, "sub.ticker", mSym)
@@ -174,7 +173,7 @@ class MexcWebSocketClient(
 
         val req = Request.Builder()
             .url(endpoint)
-            .header("User-Agent", "MexcAiTrader/25.5")
+            .header("User-Agent", "MexcAiTrader/25.7")
             .build()
 
         activeSocket = client.newWebSocket(req, object : WebSocketListener() {
@@ -195,12 +194,14 @@ class MexcWebSocketClient(
                     // 1) All-market futures ticker stream (low bandwidth, instant market-wide updates)
                     webSocket.send("""{"method":"sub.tickers","param":{}}""")
                     // 2) High-frequency single-symbol streams for open trades, BTC, and active Chart
-                    val toSub = desiredSymbols.map { toMexcSym(it) }
-                    for (mSym in toSub) {
-                        sendMexcJson(webSocket, "sub.ticker", mSym)
-                        subscribedMexcSymbols.add(mSym)
+                    synchronized(subLock) {
+                        val toSub = desiredSymbols.map { toMexcSym(it) }
+                        for (mSym in toSub) {
+                            sendMexcJson(webSocket, "sub.ticker", mSym)
+                            subscribedMexcSymbols.add(mSym)
+                        }
+                        AppRuntime.wsSubscribedCount = subscribedMexcSymbols.size
                     }
-                    AppRuntime.wsSubscribedCount = subscribedMexcSymbols.size
                     onStateChanged("WS_MEXC", true, gapMs)
                 } else {
                     AppRuntime.wsSubscribedCount = desiredSymbols.size
