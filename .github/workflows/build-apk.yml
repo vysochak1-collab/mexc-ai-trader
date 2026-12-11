@@ -49,7 +49,7 @@ jobs:
             echo "source=Permanent Release Keystore (app/mexc_release.jks)" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Build Signed Release APK (v25.1.${{ github.run_number }})
+      - name: Build Signed Release APK (v25.5.${{ github.run_number }})
         env:
           KEYSTORE_FILE: ${{ steps.keystore.outputs.ks_path }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -57,27 +57,26 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           gradle assembleRelease --no-daemon --stacktrace
-          APK_OUT="mexc-ai-trader-v25.1.${{ github.run_number }}.apk"
+          APK_OUT="mexc-ai-trader-v25.5.${{ github.run_number }}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$APK_OUT"
           ls -lh "$APK_OUT"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: mexc-ai-trader-apk-v25.1.${{ github.run_number }}
-          path: mexc-ai-trader-v25.1.${{ github.run_number }}.apk
+          name: mexc-ai-trader-apk-v25.5.${{ github.run_number }}
+          path: mexc-ai-trader-v25.5.${{ github.run_number }}.apk
           retention-days: 30
 
       - name: Publish GitHub Release (Phone OTA Auto-Update)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v25.1.${{ github.run_number }}
-          name: MEXC AI Trader v25.1.${{ github.run_number }} ULTRA
+          tag_name: v25.5.${{ github.run_number }}
+          name: MEXC AI Trader v25.5.${{ github.run_number }} ULTRA WS
           body: |
-            MEXC AI Trader v25.1.${{ github.run_number }} ULTRA (Signed Release)
-            - Smart Top-K Ліміт: денний ліміт рахує лише заповнені (Maker Fill) та підтверджені вручну угоди
-            - A+ SNIPER Bypass: елітні сигнали A+ SNIPER (P ≥ 70%) у сесії NY_PM проходять поверх ліміту (до +3/день)
-            - Кнопки «🧹 Очистити журнал» (зберігає Telegram, депозит і ваги ШІ) та «🛡 Скинути DD Shield» у вкладці ШІ+Журнал
-            - Точніший DD Shield (ігнорує дрібні scratch-закриття) + відкалібрований грейд A+ SNIPER
+            MEXC AI Trader v25.5.${{ github.run_number }} ULTRA WS (Signed Release)
+            - MEXC Futures WebSocket (wss://contract.mexc.com/edge) + авто-резерв Binance Futures WS та REST fallback
+            - Миттєва реакція без 15с затримки на Maker Fill, TP1 (+1.3R), TP/SL, Early Exit та потоковий OI Delta (holdVol)
+            - Економія батареї та трафіку: вимкнено 15с REST-опитування та 3с REST-опитування графіка при активному WS
             - Підпис: ${{ steps.keystore.outputs.source }}
-          files: mexc-ai-trader-v25.1.${{ github.run_number }}.apk
+          files: mexc-ai-trader-v25.5.${{ github.run_number }}.apk
