@@ -22,7 +22,8 @@ data class RiskPlan(
     val estLiqPrice: Double,
     val slDistPct: Double,
     val tpDistPct: Double,
-    val rrRatio: Double
+    val rrRatio: Double,
+    val belowMinNotional: Boolean = false
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("depositUsdt", depositUsdt)
@@ -40,6 +41,7 @@ data class RiskPlan(
         put("slDistPct", slDistPct)
         put("tpDistPct", tpDistPct)
         put("rrRatio", rrRatio)
+        put("belowMinNotional", belowMinNotional)
     }
 }
 
@@ -66,7 +68,9 @@ object RiskManager {
         session: String,
         settings: AppSettings,
         ddShieldActive: Boolean,
-        openSlots: Int
+        openSlots: Int,
+        regimeRiskMult: Double = 1.0,
+        regimeMaxLevCap: Int = 50
     ): RiskPlan {
         val deposit = settings.depositUsdt.coerceIn(10.0, 10_000_000.0)
         val maxRiskPct = settings.maxRiskPct.coerceIn(0.25, 5.0)
@@ -105,9 +109,14 @@ object RiskManager {
         if (ddShieldActive && settings.ddShieldEnabled) {
             targetRiskPct *= 0.50
         }
+        if (rrRatio >= 2.0) {
+            // Hybrid S2 Swing (1:3 / 1:4) carries wider variance; scale base risk by 0.85x for smooth compounding
+            targetRiskPct *= 0.85
+        }
         if (openSlots >= 4) {
             targetRiskPct *= 0.80
         }
+        targetRiskPct *= regimeRiskMult.coerceIn(0.45, 1.10)
         targetRiskPct = targetRiskPct.coerceIn(0.15, maxRiskPct)
 
         var riskUsdt = deposit * (targetRiskPct / 100.0)
@@ -115,7 +124,7 @@ object RiskManager {
         // 3) Liquidation-Safe AI Leverage
         // Guarantee SL always executes with wide safety cushion before MEXC Isolated Liquidation (~1/lev - MMR):
         val liqSafeMaxLev = max(1, floor(0.60 / (slDistPct + 0.004)).toInt())
-        val hardLevLimit = min(maxLevCap, liqSafeMaxLev)
+        val hardLevLimit = min(min(maxLevCap, regimeMaxLevCap.coerceIn(1, 50)), liqSafeMaxLev)
         val ddLevLimit = if (ddShieldActive && settings.ddShieldEnabled) {
             min(hardLevLimit, max(2, maxLevCap / 2))
         } else {
@@ -172,7 +181,8 @@ object RiskManager {
             estLiqPrice = estLiqPrice,
             slDistPct = slDistPct * 100.0,
             tpDistPct = tpDistPct * 100.0,
-            rrRatio = rrRatio
+            rrRatio = rrRatio,
+            belowMinNotional = notionalUsdt < 5.0
         )
     }
 
@@ -184,6 +194,10 @@ object RiskManager {
     ): RiskPlan {
         val parkVol = (sig.features.getOrElse(6) { 0.0 } + 1.0).coerceIn(0.4, 3.5)
         val entry = if (sig.userEntryPrice > 0.0) sig.userEntryPrice else sig.makerEntryPrice
+        val isStorm = settings.rrMode == "AUTO" && sig.marketRegime == "STORM_PANIC"
+        val isCalm = settings.rrMode == "AUTO" && sig.marketRegime == "CALM_DRIFT"
+        val rMult = if (isStorm) 0.50 else if (isCalm) 0.95 else 1.0
+        val rLevCap = if (isStorm) 6 else 50
         return calculate(
             direction = sig.direction,
             entryPrice = entry,
@@ -197,7 +211,9 @@ object RiskManager {
             session = sig.session,
             settings = settings,
             ddShieldActive = ddShieldActive,
-            openSlots = openSlots
+            openSlots = openSlots,
+            regimeRiskMult = rMult,
+            regimeMaxLevCap = rLevCap
         )
     }
 }

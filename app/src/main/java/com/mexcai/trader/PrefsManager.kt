@@ -32,6 +32,14 @@ class PrefsManager(context: Context) {
             maxRiskPct = prefs.getFloat("maxRiskPct", 2.0f).toDouble().coerceIn(0.25, 5.0),
             maxLeverage = prefs.getInt("maxLeverage", 20).coerceIn(1, 50),
             maxMarginPctPerTrade = prefs.getFloat("maxMarginPctPerTrade", 25.0f).toDouble().coerceIn(5.0, 50.0),
+            rrMode = run {
+                val raw = prefs.getString("rrMode", "AUTO") ?: "AUTO"
+                if (raw == "HYBRID" && !prefs.getBoolean("migratedAutoRegime", false)) {
+                    prefs.edit().putString("rrMode", "AUTO").putBoolean("migratedAutoRegime", true).apply()
+                    "AUTO"
+                } else if (raw == "P_S86" || raw == "HYBRID" || raw == "AUTO") raw else "AUTO"
+            },
+            s2TargetRr = prefs.getFloat("s2TargetRr", 3.0f).toDouble().coerceIn(2.5, 4.5),
             pDirThreshold = prefs.getFloat("pDirThreshold", 0.55f).toDouble(),
             nyOpenBoost = prefs.getFloat("nyOpenBoost", 0.035f).toDouble(),
             dailyTarget = prefs.getInt("dailyTarget", 7),
@@ -40,6 +48,12 @@ class PrefsManager(context: Context) {
             ddShieldEnabled = prefs.getBoolean("ddShieldEnabled", true),
             strictMakerFill = prefs.getBoolean("strictMakerFill", true),
             sniperBypassEnabled = prefs.getBoolean("sniperBypassEnabled", true),
+            liqSweepEnabled = prefs.getBoolean("liqSweepEnabled", true),
+            liqSlShieldEnabled = prefs.getBoolean("liqSlShieldEnabled", true),
+            hotCoinsEnabled = prefs.getBoolean("hotCoinsEnabled", true),
+            m15KnifeGuardEnabled = prefs.getBoolean("m15KnifeGuardEnabled", true),
+            maxSpreadPct = prefs.getFloat("maxSpreadPct", 0.12f).toDouble().coerceIn(0.03, 0.50),
+            minVolume24hUsd = prefs.getFloat("minVolume24hUsd", 15_000_000f).toDouble().coerceIn(1_000_000.0, 200_000_000.0),
             excludeMajorsAndTradFi = prefs.getBoolean("excludeMajorsAndTradFi", true),
             btcCorrGuardEnabled = prefs.getBoolean("btcCorrGuardEnabled", true),
             scanIntervalSec = prefs.getInt("scanIntervalSec", 60),
@@ -79,6 +93,8 @@ class PrefsManager(context: Context) {
             maxRiskPct = o.optDouble("maxRiskPct", cur.maxRiskPct).coerceIn(0.25, 5.0),
             maxLeverage = o.optInt("maxLeverage", cur.maxLeverage).coerceIn(1, 50),
             maxMarginPctPerTrade = o.optDouble("maxMarginPctPerTrade", cur.maxMarginPctPerTrade).coerceIn(5.0, 50.0),
+            rrMode = o.optString("rrMode", cur.rrMode).uppercase(Locale.US).let { if (it == "P_S86" || it == "HYBRID" || it == "AUTO") it else "AUTO" },
+            s2TargetRr = o.optDouble("s2TargetRr", cur.s2TargetRr).coerceIn(2.5, 4.5),
             pDirThreshold = o.optDouble("pDirThreshold", cur.pDirThreshold).coerceIn(0.45, 0.85),
             nyOpenBoost = o.optDouble("nyOpenBoost", cur.nyOpenBoost).coerceIn(0.0, 0.15),
             dailyTarget = o.optInt("dailyTarget", cur.dailyTarget).coerceIn(1, 25),
@@ -87,6 +103,12 @@ class PrefsManager(context: Context) {
             ddShieldEnabled = o.optBoolean("ddShieldEnabled", cur.ddShieldEnabled),
             strictMakerFill = o.optBoolean("strictMakerFill", cur.strictMakerFill),
             sniperBypassEnabled = o.optBoolean("sniperBypassEnabled", cur.sniperBypassEnabled),
+            liqSweepEnabled = o.optBoolean("liqSweepEnabled", cur.liqSweepEnabled),
+            liqSlShieldEnabled = o.optBoolean("liqSlShieldEnabled", cur.liqSlShieldEnabled),
+            hotCoinsEnabled = o.optBoolean("hotCoinsEnabled", cur.hotCoinsEnabled),
+            m15KnifeGuardEnabled = o.optBoolean("m15KnifeGuardEnabled", cur.m15KnifeGuardEnabled),
+            maxSpreadPct = o.optDouble("maxSpreadPct", cur.maxSpreadPct).coerceIn(0.03, 0.50),
+            minVolume24hUsd = o.optDouble("minVolume24hUsd", cur.minVolume24hUsd).coerceIn(1_000_000.0, 200_000_000.0),
             excludeMajorsAndTradFi = o.optBoolean("excludeMajorsAndTradFi", cur.excludeMajorsAndTradFi),
             btcCorrGuardEnabled = o.optBoolean("btcCorrGuardEnabled", cur.btcCorrGuardEnabled),
             scanIntervalSec = o.optInt("scanIntervalSec", cur.scanIntervalSec).coerceIn(20, 600),
@@ -106,6 +128,9 @@ class PrefsManager(context: Context) {
             .putFloat("maxRiskPct", updated.maxRiskPct.toFloat())
             .putInt("maxLeverage", updated.maxLeverage)
             .putFloat("maxMarginPctPerTrade", updated.maxMarginPctPerTrade.toFloat())
+            .putString("rrMode", updated.rrMode)
+            .putBoolean("migratedAutoRegime", true)
+            .putFloat("s2TargetRr", updated.s2TargetRr.toFloat())
             .putFloat("pDirThreshold", updated.pDirThreshold.toFloat())
             .putFloat("nyOpenBoost", updated.nyOpenBoost.toFloat())
             .putInt("dailyTarget", updated.dailyTarget)
@@ -114,6 +139,12 @@ class PrefsManager(context: Context) {
             .putBoolean("ddShieldEnabled", updated.ddShieldEnabled)
             .putBoolean("strictMakerFill", updated.strictMakerFill)
             .putBoolean("sniperBypassEnabled", updated.sniperBypassEnabled)
+            .putBoolean("liqSweepEnabled", updated.liqSweepEnabled)
+            .putBoolean("liqSlShieldEnabled", updated.liqSlShieldEnabled)
+            .putBoolean("hotCoinsEnabled", updated.hotCoinsEnabled)
+            .putBoolean("m15KnifeGuardEnabled", updated.m15KnifeGuardEnabled)
+            .putFloat("maxSpreadPct", updated.maxSpreadPct.toFloat())
+            .putFloat("minVolume24hUsd", updated.minVolume24hUsd.toFloat())
             .putBoolean("excludeMajorsAndTradFi", updated.excludeMajorsAndTradFi)
             .putBoolean("btcCorrGuardEnabled", updated.btcCorrGuardEnabled)
             .putInt("scanIntervalSec", updated.scanIntervalSec)

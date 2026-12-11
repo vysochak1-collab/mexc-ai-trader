@@ -126,7 +126,7 @@ class FloatingSignalService : Service() {
         }
 
         titleText = TextView(this).apply {
-            text = "⚡ MEXC AI v25.1"
+            text = "⚡ MEXC AI v25.5"
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
@@ -386,7 +386,10 @@ class FloatingSignalService : Service() {
             else -> sized.status
         }
         val rTxt = String.format(Locale.US, "%.2f", sized.btcCorr24)
-        metaText?.text = "🎯 ${sized.strategy} | EV $evTxt\n🕒 ${sized.session} • BTC r=$rTxt • ${sized.riskGrade} • $statusBadge"
+        val rrBadge = if (sized.targetRr >= 2.0) "🔥1:${String.format(Locale.US, "%.1f", sized.targetRr).replace(".0", "")}" else "P_S86"
+        val regBadge = MarketRegimeSnapshot.shortBadge(sized.marketRegime)
+        val advPart = if (sized.tradeAdvisory.isNotBlank()) "\n${sized.tradeAdvisory}" else ""
+        metaText?.text = "🎯 ${sized.strategy} [$rrBadge • $regBadge] | EV $evTxt\n🕒 ${sized.session} • BTC r=$rTxt • OI ${String.format(Locale.US, "%+.1f", sized.oiDeltaPct)}% • $statusBadge$advPart"
 
         val sign = if (pnlPct >= 0) "+" else ""
         livePriceText?.text = "Live: ${fmtPrice(live)}  (${sign}${String.format(Locale.US, "%.2f", pnlPct)}%)"
@@ -397,8 +400,9 @@ class FloatingSignalService : Service() {
         val rkStr = String.format(Locale.US, "%.1f", sized.riskUsdt)
         riskRow?.text = "⚖️ ${sized.aiLeverage}x | Маржа $$mStr | Поз $$sStr | Ризик -$$rkStr 📋"
         entryRow?.text = "Maker Вхід: ${fmtPrice(sized.makerEntryPrice)}  📋"
-        tpRow?.text = "TP: ${fmtPrice(sig.tpPrice)}  📋"
-        slRow?.text = "SL: ${fmtPrice(sig.slPrice)}  📋"
+        val tp1Part = if (sized.tp1Price > 0.0) " | TP1 ${fmtPrice(sized.tp1Price)}" else ""
+        tpRow?.text = "TP: ${fmtPrice(sized.tpPrice)} (${sized.tpReason})$tp1Part  📋"
+        slRow?.text = "SL: ${fmtPrice(sized.slPrice)} (${sized.slReason})  📋"
     }
 
     private fun copyText(value: String, label: String) {

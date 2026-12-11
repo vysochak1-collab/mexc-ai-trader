@@ -161,28 +161,46 @@ class SignalJournal(context: Context) {
      * - Respects manual reset timestamp (ddShieldResetAt)
      * - Ignores tiny scratch manual exits (pnlR > -0.25) when counting consecutive stop-outs
      */
+    /**
+     * Hybrid-Aware Drawdown Shield (v25.2):
+     * - Respects manual reset timestamp (ddShieldResetAt) & ignores tiny scratch exits (pnlR > -0.25)
+     * - Separates P_S86 short-TP losses (3L trigger) from S2 Hybrid 1:3/1:4 swing losses (6L trigger)
+     * - Uses -4.5R rolling drawdown cap when swing trades are present (-3.5R for pure P_S86)
+     */
     fun getDrawdownShieldState(): Triple<Boolean, Double, Int> = synchronized(lock) {
         val closed = records.filter {
             (it.status == "WIN" || it.status == "LOSS" || it.status == "CLOSED_MANUAL") &&
                 (it.exitAt >= ddShieldResetAt || (it.exitAt == 0L && it.createdAt >= ddShieldResetAt))
         }
+        val window = closed.takeLast(15)
         var peakR = 0.0
         var cumR = 0.0
-        var consecutiveLosses = 0
-        for (r in closed.takeLast(15)) {
+        var consShortTpLosses = 0
+        var consSwingLosses = 0
+        var hasSwing = false
+        for (r in window) {
+            val isSwing = r.targetRr >= 1.5
+            if (isSwing) hasSwing = true
             cumR += r.pnlR
             if (cumR > peakR) peakR = cumR
             val isWin = r.status == "WIN" || (r.status == "CLOSED_MANUAL" && r.pnlPct > 0.0)
             val isMeaningfulLoss = !isWin && (r.pnlR <= -0.25 || r.status == "LOSS")
-            consecutiveLosses = when {
-                isWin -> 0
-                isMeaningfulLoss -> consecutiveLosses + 1
-                else -> consecutiveLosses
+            if (isWin) {
+                consShortTpLosses = 0
+                consSwingLosses = 0
+            } else if (isMeaningfulLoss) {
+                if (isSwing) {
+                    consSwingLosses++
+                } else {
+                    consShortTpLosses++
+                }
             }
         }
         val currentDdR = cumR - peakR
-        val active = currentDdR <= -3.5 || consecutiveLosses >= 3
-        Triple(active, currentDdR, consecutiveLosses)
+        val ddLimitR = if (hasSwing) -4.5 else -3.5
+        val active = currentDdR <= ddLimitR || consShortTpLosses >= 3 || consSwingLosses >= 6
+        val reportLosses = if (consSwingLosses >= 6) consSwingLosses else consShortTpLosses
+        Triple(active, currentDdR, reportLosses)
     }
 
     fun getRecentSignals(limit: Int = 60): List<SignalRecord> = synchronized(lock) {
@@ -224,6 +242,32 @@ class SignalJournal(context: Context) {
         } else {
             records.add(updated)
         }
+        persistAllLocked()
+        updated
+    }
+
+
+    fun updateTradeAdvisory(
+        id: String,
+        advisory: String,
+        markTp1Sent: Boolean = false,
+        markExitWarnSent: Boolean = false
+    ): SignalRecord? = synchronized(lock) {
+        val idx = records.indexOfFirst { it.id == id }
+        if (idx < 0) return null
+        val cur = records[idx]
+        if (cur.tradeAdvisory == advisory &&
+            (!markTp1Sent || cur.tp1AlertSent) &&
+            (!markExitWarnSent || cur.exitWarnSent)
+        ) {
+            return cur
+        }
+        val updated = cur.copy(
+            tradeAdvisory = advisory,
+            tp1AlertSent = cur.tp1AlertSent || markTp1Sent,
+            exitWarnSent = cur.exitWarnSent || markExitWarnSent
+        )
+        records[idx] = updated
         persistAllLocked()
         updated
     }

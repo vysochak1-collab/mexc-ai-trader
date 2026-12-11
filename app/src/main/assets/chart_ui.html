@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>MEXC AI Trader v25.1 ULTRA</title>
+<title>MEXC AI Trader v25.5 ULTRA WS</title>
 <style>
   :root {
     --bg: #060A13;
@@ -238,6 +238,17 @@
   .muted { color: var(--muted); font-size: 11px; }
   .mono { font-family: ui-monospace, monospace; }
 
+  .regime-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: linear-gradient(135deg, rgba(167,139,250,0.12), rgba(56,189,248,0.10));
+    border: 1px solid rgba(167,139,250,0.34); border-radius: 13px;
+    padding: 8px 11px; margin-bottom: 10px;
+  }
+  .regime-bar.TREND_CLEAN { background: linear-gradient(135deg, rgba(0,230,118,0.14), rgba(56,189,248,0.10)); border-color: rgba(0,230,118,0.42); }
+  .regime-bar.RANGE_CHOP { background: linear-gradient(135deg, rgba(56,189,248,0.13), rgba(148,163,184,0.08)); border-color: rgba(56,189,248,0.38); }
+  .regime-bar.CALM_DRIFT { background: linear-gradient(135deg, rgba(167,139,250,0.14), rgba(0,230,118,0.08)); border-color: rgba(167,139,250,0.42); }
+  .regime-bar.STORM_PANIC { background: linear-gradient(135deg, rgba(255,82,99,0.18), rgba(251,191,36,0.10)); border-color: rgba(255,82,99,0.55); }
+
   .dep-bar {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
     background: linear-gradient(135deg, rgba(16,28,50,0.95), rgba(11,19,36,0.98));
@@ -281,7 +292,7 @@
   <div class="brand">
     <div class="brand-logo">⚡</div>
     <span>MEXC AI</span>
-    <span class="ver-chip" id="verLbl">v25.1</span>
+    <span class="ver-chip" id="verLbl">v25.5</span>
   </div>
   <div class="row">
     <span class="pill" id="sessPill">NY_PM</span>
@@ -294,7 +305,7 @@
   <div class="card">
     <div class="between" style="margin-bottom:8px">
       <div>
-        <div class="card-title" style="margin-bottom:2px">🛰 4-Core ULTRA Сканер (1H/4H/1D + FundingZ30 + GBDT)</div>
+        <div class="card-title" style="margin-bottom:2px">⚡ 4-Core WS Live (MEXC WebSocket + OI Δ + Hot-10 + Лікв. 25x/10x)</div>
         <div class="muted" id="scanStatusTxt">Готовий до запуску</div>
       </div>
       <span class="pill" id="thrPill">P≥55%</span>
@@ -308,6 +319,15 @@
       <button class="btn-amber" onclick="openMexcOverlay('')">🚀 MEXC + Віджет</button>
       <button class="btn-ghost" onclick="callBridge('closeOverlay')">✕ Сховати віджет</button>
     </div>
+  </div>
+
+  <!-- Live AI Market Regime Auto-Switcher Banner -->
+  <div class="regime-bar RANGE_CHOP" id="regimeBar">
+    <div>
+      <div style="font-weight:800;font-size:12.5px" id="regimeTitleTxt">🤖 Режим ШІ: 📦 БОКОВИК → P_S86</div>
+      <div class="muted" id="regimeReasonTxt">Очікування першого скану BTC (ER • Vol • Ширина)</div>
+    </div>
+    <span class="badge FILL" id="regimeModePill">AUTO</span>
   </div>
 
   <!-- Manual Deposit & AI Risk Budget Quick-Bar -->
@@ -324,12 +344,14 @@
 
   <!-- v22.0 Core Portfolio Risk Telemetry Strip -->
   <div class="risk-strip">
+    <div class="risk-chip">📐 R:R: <b id="rkRrMode" style="color:var(--purple)">ГІБРИД (1:3)</b></div>
     <div class="risk-chip">🎯 Слоти: <b id="rkSlots" style="color:var(--blue)">0/6</b></div>
     <div class="risk-chip">⚖️ L/S: <b id="rkLS" style="color:var(--text)">0L / 0S</b></div>
     <div class="risk-chip">📅 24h Fill: <b id="rkDaily" style="color:var(--amber)">0/7</b></div>
     <div class="risk-chip" id="rkShieldChip">🛡 Shield: <b id="rkShield" style="color:var(--green)">OK</b></div>
     <div class="risk-chip">🚫 Мажори: <b id="rkMajors" style="color:var(--green)">OFF</b></div>
     <div class="risk-chip">🔗 BTC Guard: <b id="rkBtcGuard" style="color:var(--blue)">ON</b></div>
+    <div class="risk-chip">🔌 Потік: <b id="rkWs" style="color:var(--muted)">OFF</b></div>
     <div class="risk-chip">⚡ RAM: <b id="rkRam" style="color:var(--purple)">-- MB</b></div>
   </div>
 
@@ -419,11 +441,18 @@
         <span class="badge" id="csFund">Fund: --</span>
         <span class="badge" id="csOb">OB: --</span>
         <span class="badge" id="csBtcCorr">BTC r: --</span>
+        <span class="badge" id="csOiDelta">OI: --</span>
+        <span class="badge FILL" id="csRrProfile">P_S86</span>
+        <span class="badge" id="csRegimeBadge">📦 БОКОВИК</span>
       </div>
       <div class="lvl-grid">
         <div class="lvl-pill" onclick="copyTextEl('csMaker')"><div class="l-top"><span>Maker Вхід</span><span>📋</span></div><div class="l-val" style="color:var(--blue)" id="csMaker">--</div></div>
         <div class="lvl-pill" onclick="copyTextEl('csTp')"><div class="l-top"><span>Take Profit</span><span>📋</span></div><div class="l-val" style="color:var(--green)" id="csTp">--</div></div>
         <div class="lvl-pill" onclick="copyTextEl('csSl')"><div class="l-top"><span>Stop Loss</span><span>📋</span></div><div class="l-val" style="color:var(--red)" id="csSl">--</div></div>
+      </div>
+      <div class="lvl-row" style="margin-top:6px;font-size:10.5px;padding:5px 8px">
+        <span style="color:var(--green)">🎯 Ціль TP: <b id="csTpReason">--</b></span>
+        <span style="color:var(--muted)">🛡️ SL: <b id="csSlReason">--</b></span>
       </div>
       <div class="rm-box" id="chartRmBox">
         <div class="between">
@@ -514,7 +543,7 @@
 
   <div class="card">
     <div class="card-title">🔄 Оновлення з телефону (GitHub Releases OTA)</div>
-    <div class="muted" id="otaStatusTxt">Поточна версія: v25.1</div>
+    <div class="muted" id="otaStatusTxt">Поточна версія: v25.5</div>
     <div class="row" style="margin-top:8px">
       <button class="btn-blue" style="flex:1" onclick="checkOta()">🔄 Перевірити оновлення</button>
       <button class="btn-green" id="otaInstallBtn" style="display:none;flex:1" onclick="installOta()">⬇ Завантажити APK</button>
@@ -572,6 +601,24 @@
           <input id="setMaxMarginPct" type="number" step="1" min="5" max="50" value="25" />
         </div>
       </div>
+      <div class="grid2">
+        <div>
+          <label>Режим R:R профілю</label>
+          <select id="setRrMode">
+            <option value="AUTO" selected>🤖 АВТО-ШІ (Сам визначає: Тренд / Боковик / Спокій / Шторм)</option>
+            <option value="HYBRID">🔥 ГІБРИД фікс. (S1+S4 P_S86, S2 Тренд 1:3+)</option>
+            <option value="P_S86">🛡️ Класичний P_S86 фікс. (всі 1:0.35)</option>
+          </select>
+        </div>
+        <div>
+          <label>Ціль R:R для тренду S2</label>
+          <select id="setS2Rr">
+            <option value="3.0" selected>1 : 3.0 (SL 1.5 / TP 4.5 ATR • 120h)</option>
+            <option value="3.5">1 : 3.5 (SL 1.5 / TP 5.25 ATR • 120h)</option>
+            <option value="4.0">1 : 4.0 (SL 1.5 / TP 6.0 ATR • 120h)</option>
+          </select>
+        </div>
+      </div>
     </div>
 
     <div class="grid2">
@@ -619,6 +666,32 @@
     <div class="switch-row">
       <span style="font-weight:700">🎯 A+ SNIPER Bypass у NY_PM (P≥70% поверх ліміту)</span>
       <input type="checkbox" id="setSniperBypass" checked />
+    </div>
+    <div class="switch-row">
+      <span style="font-weight:700">🔥 Стратегія S5 (Винос ліквідацій / Stop-Hunt)</span>
+      <input type="checkbox" id="setLiqSweep" checked />
+    </div>
+    <div class="switch-row">
+      <span style="font-weight:700">🛡️ SL Анти-закол (зсув за 50x/25x ліквідації)</span>
+      <input type="checkbox" id="setLiqSlShield" checked />
+    </div>
+    <div class="switch-row">
+      <span style="font-weight:700">🔥 Авто-пошук гарячих монет дня (Top-10 MEXC)</span>
+      <input type="checkbox" id="setHotCoins" checked />
+    </div>
+    <div class="switch-row">
+      <span style="font-weight:700">🔪 15m Анти-ніж фільтр (захист від падаючих ножів)</span>
+      <input type="checkbox" id="setM15Guard" checked />
+    </div>
+    <div class="grid2">
+      <div>
+        <label>Макс. спред стакана (%)</label>
+        <input id="setMaxSpread" type="number" step="0.01" min="0.03" max="0.50" value="0.12" />
+      </div>
+      <div>
+        <label>Мін. обсяг 24h ($M)</label>
+        <input id="setMinVolM" type="number" step="1" min="1" max="200" value="15" />
+      </div>
     </div>
 
     <div class="grid2">
@@ -679,6 +752,35 @@ function fmtQty(q) {
   if (q >= 10) return q.toFixed(2);
   if (q >= 1) return q.toFixed(3);
   return q.toFixed(4);
+}
+
+function regimeBadgeLabel(code) {
+  if (code === "TREND_CLEAN") return "📈 ТРЕНД";
+  if (code === "CALM_DRIFT") return "🍃 СПОКІЙНИЙ";
+  if (code === "STORM_PANIC") return "⛈️ ШТОРМ";
+  return "📦 БОКОВИК";
+}
+
+function rrTagHtml(s) {
+  const trr = Number(s.targetRr || 0.35);
+  const prof = String(s.rrProfile || "");
+  if (prof === "DEF_P_S86") {
+    return `<span class="badge LOSS">⛈️ ЗАХИСТ P_S86</span>`;
+  }
+  if (prof.startsWith("LIQ_SWEEP")) {
+    return `<span class="badge GRADE-A">🔥 LIQ SWEEP 1:${trr.toFixed(1)} (${s.maxHoldHours || 36}h)</span>`;
+  }
+  if (prof.startsWith("LIQ_1_")) {
+    return `<span class="badge SESS">🔥 LIQ 1:${trr.toFixed(1)}</span>`;
+  }
+  if (trr >= 2.4) {
+    const lbl = trr.toFixed(1).replace(".0", "");
+    return `<span class="badge FILL">🔥 SWING 1:${lbl} (${s.maxHoldHours || 120}h)</span>`;
+  }
+  if (trr >= 1.9) {
+    return `<span class="badge FILL">🍃 CALM 1:${trr.toFixed(1)} (${s.maxHoldHours || 72}h)</span>`;
+  }
+  return `<span class="badge">P_S86</span>`;
 }
 
 function gradeClass(g) {
@@ -760,11 +862,37 @@ function renderState() {
   const st = appState.journalStats || {};
   const set = appState.settings || {};
 
-  document.getElementById("verLbl").textContent = "v" + (appState.appVersion || "25.1");
+  document.getElementById("verLbl").textContent = "v" + (appState.appVersion || "25.5");
   document.getElementById("sessPill").textContent = appState.currentSession || "--";
+  const ws = appState.ws || {};
   const sp = document.getElementById("scanPill");
-  sp.innerHTML = appState.scannerRunning ? '<span class="pulse-dot"></span> LIVE' : 'OFF';
-  sp.className = "pill " + (appState.scannerRunning ? "on" : "off");
+  if (!appState.scannerRunning) {
+    sp.innerHTML = 'OFF';
+    sp.className = "pill off";
+  } else if (ws.connected) {
+    const wsTag = ws.state === "WS_BINANCE" ? "WS BIN" : "WS LIVE";
+    sp.innerHTML = `<span class="pulse-dot"></span> ${wsTag}`;
+    sp.className = "pill on";
+  } else {
+    sp.innerHTML = '🔄 REST';
+    sp.className = "pill warn";
+  }
+  const rkWs = document.getElementById("rkWs");
+  if (rkWs) {
+    if (ws.connected) {
+      const src = ws.state === "WS_BINANCE" ? "Binance WS" : "MEXC WS";
+      const tks = Number(ws.ticks || 0);
+      const tksStr = tks >= 1000 ? (tks / 1000).toFixed(1) + "k" : String(tks);
+      rkWs.textContent = `${src} (${tksStr})`;
+      rkWs.style.color = "var(--green)";
+    } else if (appState.scannerRunning) {
+      rkWs.textContent = ws.state === "CONNECTING" ? "Підключення..." : "REST 15с";
+      rkWs.style.color = "var(--amber)";
+    } else {
+      rkWs.textContent = "OFF";
+      rkWs.style.color = "var(--muted)";
+    }
+  }
   document.getElementById("scanStatusTxt").textContent = appState.lastScanStatus || "";
   document.getElementById("thrPill").textContent = "P≥" + ((appState.effectiveThreshold || 0.55) * 100).toFixed(1) + "%";
 
@@ -779,7 +907,33 @@ function renderState() {
     `Вільно: $${Number(rs.freeDepositUsdt ?? depVal).toFixed(0)} • У маржі: $${Number(rs.usedMarginUsdt || 0).toFixed(0)} • Ризик: -$${Number(rs.openRiskUsdt || 0).toFixed(1)}`;
 
   // Risk strip
-  const effSlots = (st.ddShieldActive && set.ddShieldEnabled) ? Math.min(3, set.maxSlots || 6) : (set.maxSlots || 6);
+  const modeStr = set.rrMode || "AUTO";
+  const reg = appState.marketRegime || {};
+  const regCode = reg.regime || "RANGE_CHOP";
+  const regLbl = reg.labelUk || regimeBadgeLabel(regCode);
+  const regProf = reg.autoProfileLabel || "P_S86";
+  const s2RrLbl = Number(set.s2TargetRr || 3.0).toFixed(1).replace(".0", "");
+
+  const rBar = document.getElementById("regimeBar");
+  rBar.className = "regime-bar " + regCode;
+  if (modeStr === "AUTO") {
+    document.getElementById("regimeTitleTxt").textContent = `🤖 Режим ШІ: ${regLbl} → ${regProf}`;
+    document.getElementById("regimeModePill").textContent = "AUTO-ШІ";
+  } else if (modeStr === "HYBRID") {
+    document.getElementById("regimeTitleTxt").textContent = `🔥 Фікс. ГІБРИД (1:${s2RrLbl}) • Ринок: ${regLbl}`;
+    document.getElementById("regimeModePill").textContent = "HYBRID";
+  } else {
+    document.getElementById("regimeTitleTxt").textContent = `🛡️ Фікс. P_S86 • Ринок: ${regLbl}`;
+    document.getElementById("regimeModePill").textContent = "P_S86";
+  }
+  document.getElementById("regimeReasonTxt").textContent = reg.reason || "Очікування скану BTC";
+
+  const rrModeEl = document.getElementById("rkRrMode");
+  rrModeEl.textContent = modeStr === "AUTO" ? `AUTO (${regProf})` : (modeStr === "HYBRID" ? `ГІБРИД 1:${s2RrLbl}` : "P_S86");
+  rrModeEl.style.color = regCode === "STORM_PANIC" ? "var(--red)" : (modeStr === "AUTO" ? "var(--green)" : "var(--purple)");
+
+  let baseSlotsUi = (st.ddShieldActive && set.ddShieldEnabled) ? Math.min(3, set.maxSlots || 6) : (set.maxSlots || 6);
+  const effSlots = (modeStr === "AUTO" && reg.maxSlotsCap) ? Math.min(baseSlotsUi, reg.maxSlotsCap) : baseSlotsUi;
   document.getElementById("rkSlots").textContent = `${st.openSlots || 0}/${effSlots}`;
   document.getElementById("rkLS").textContent = `${st.openLongs || 0}L / ${st.openShorts || 0}S`;
   const sbCnt = Number(st.sniperBypass24h || 0);
@@ -814,7 +968,7 @@ function renderState() {
   document.getElementById("kpiSumR").textContent = (sr >= 0 ? "+" : "") + sr.toFixed(1) + "R";
   document.getElementById("kpiTotal").textContent = st.totalSignals || 0;
   document.getElementById("pcUrlTxt").textContent = appState.pcServerUrl || "Запустіть сканер для старту сервера";
-  document.getElementById("otaStatusTxt").textContent = "Поточна версія: v" + (appState.appVersion || "25.1");
+  document.getElementById("otaStatusTxt").textContent = "Поточна версія: v" + (appState.appVersion || "25.5");
 
   // Dynamic Chart symbol dropdown sync (always reflects active watchlist!)
   const sel = document.getElementById("chartSymbol");
@@ -870,9 +1024,13 @@ function renderState() {
         <div class="conf-bar-wrap"><div class="conf-bar-fill" style="width:${Math.min(100, Math.max(10, aiPct))}%;background:${barCol}"></div></div>
         <div class="row" style="margin-top:7px">
           <span class="badge">🎯 ${s.strategy}</span>
+          ${rrTagHtml(s)}
+          <span class="badge">${regimeBadgeLabel(s.marketRegime)}</span>
           <span class="badge SESS">🕒 ${s.session}</span>
           <span class="badge">EV ${evR >= 0 ? "+" : ""}${evR.toFixed(2)}R</span>
           <span class="badge">🔗 BTC r=${Number(s.btcCorr24 || 0).toFixed(2)}</span>
+          <span class="badge">OI ${Number(s.oiDeltaPct || 0) >= 0 ? "+" : ""}${Number(s.oiDeltaPct || 0).toFixed(1)}%</span>
+          ${Number(s.spreadPct || 0) > 0 ? `<span class="badge">Спред ${Number(s.spreadPct).toFixed(2)}%</span>` : ""}
           <span class="muted">Live: ${fmtP(s.livePrice || s.entryPrice)}</span>
         </div>
         <div class="lvl-grid">
@@ -880,6 +1038,13 @@ function renderState() {
           <div class="lvl-pill" onclick="callBridge('copyToClipboard','${fmtP(s.tpPrice)}')"><div class="l-top"><span>TP</span><span>📋</span></div><div class="l-val" style="color:var(--green)">${fmtP(s.tpPrice)}</div></div>
           <div class="lvl-pill" onclick="callBridge('copyToClipboard','${fmtP(s.slPrice)}')"><div class="l-top"><span>SL</span><span>📋</span></div><div class="l-val" style="color:var(--red)">${fmtP(s.slPrice)}</div></div>
         </div>
+        <div class="lvl-row" style="margin-top:6px;font-size:10.5px;padding:5px 8px">
+          <span style="color:var(--green)">🎯 TP → <b>${s.tpReason || "Структурна ціль"}</b> (1:${Number(s.targetRr || 0.35).toFixed(2)})</span>
+          <span style="color:var(--muted)">SL: ${s.slReason || "ATR"}</span>
+        </div>
+        ${Number(s.tp1Price || 0) > 0 ? `<div class="lvl-row" style="margin-top:4px;font-size:10.5px;padding:4px 8px;border-color:rgba(251,191,36,0.35)" onclick="callBridge('copyToClipboard','${fmtP(s.tp1Price)}')"><span style="color:var(--amber)">💰 TP1 (+1.3R, фіксуй 45%)</span><b style="color:var(--amber)">${fmtP(s.tp1Price)} 📋</b></div>` : ""}
+        ${s.tradeAdvisory ? `<div class="lvl-row" style="margin-top:4px;font-size:11px;padding:5px 8px;border-color:${s.tradeAdvisory.includes("⚠️") ? "rgba(255,82,99,0.55)" : "rgba(0,230,118,0.38)"}"><b style="color:${s.tradeAdvisory.includes("⚠️") ? "var(--red)" : "var(--green)"}">${s.tradeAdvisory}</b></div>` : ""}
+        ${s.belowMinNotional ? `<div class="muted" style="margin-top:4px;color:var(--amber)">⚠️ Позиція &lt;$5 (мін. ліміт MEXC) — збільште депозит або ризик%</div>` : ""}
         <div class="rm-box">
           <div class="between">
             <span style="font-weight:800;font-size:11px;color:var(--amber)">⚖️ AI Плече: <b style="font-size:13px;color:var(--text)">${s.aiLeverage || 5}x</b></span>
@@ -958,6 +1123,8 @@ function renderState() {
     document.getElementById("setMaxRisk").value = s.maxRiskPct ?? 2.0;
     document.getElementById("setMaxLev").value = s.maxLeverage ?? 20;
     document.getElementById("setMaxMarginPct").value = s.maxMarginPctPerTrade ?? 25.0;
+    document.getElementById("setRrMode").value = s.rrMode || "AUTO";
+    document.getElementById("setS2Rr").value = Number(s.s2TargetRr ?? 3.0).toFixed(1);
     document.getElementById("setPdir").value = s.pDirThreshold ?? 0.55;
     document.getElementById("setNyBoost").value = s.nyOpenBoost ?? 0.035;
     document.getElementById("setDaily").value = s.dailyTarget ?? 7;
@@ -968,6 +1135,12 @@ function renderState() {
     document.getElementById("setExclMajors").checked = s.excludeMajorsAndTradFi !== false;
     document.getElementById("setBtcGuard").checked = s.btcCorrGuardEnabled !== false;
     document.getElementById("setSniperBypass").checked = s.sniperBypassEnabled !== false;
+    document.getElementById("setLiqSweep").checked = s.liqSweepEnabled !== false;
+    document.getElementById("setLiqSlShield").checked = s.liqSlShieldEnabled !== false;
+    document.getElementById("setHotCoins").checked = s.hotCoinsEnabled !== false;
+    document.getElementById("setM15Guard").checked = s.m15KnifeGuardEnabled !== false;
+    document.getElementById("setMaxSpread").value = s.maxSpreadPct ?? 0.12;
+    document.getElementById("setMinVolM").value = Math.round((s.minVolume24hUsd ?? 15000000) / 1000000);
     document.getElementById("setScanSec").value = s.scanIntervalSec ?? 60;
     document.getElementById("setPcPort").value = s.pcPort ?? 8765;
     document.getElementById("setWatchlist").value = s.watchlistCsv || "";
@@ -1084,28 +1257,35 @@ function updateLivePriceHud(price, change24hPct, tsMs) {
   chgEl.className = "badge " + (chg >= 0 ? "LONG" : "SHORT");
 
   const t = tsMs ? new Date(tsMs) : new Date();
+  const srcLbl = (appState && appState.ws && appState.ws.connected) ? "⚡WS " : "LIVE ";
   document.getElementById("liveTickTime").textContent =
-    "LIVE " + t.toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    srcLbl + t.toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
   if (chartData) {
     document.getElementById("chartLiveInfo").textContent = `${chartData.symbol} (${chartData.interval}) • ${fmtP(price)}`;
   }
 }
 
+let lastWsChartTickMs = 0;
+
 function startChartLivePolling() {
   if (liveTickTimer) clearInterval(liveTickTimer);
   liveTickTimer = setInterval(() => {
     const chartTab = document.getElementById("tab-chart");
     if (!chartTab || !chartTab.classList.contains("active")) return;
+    const wsActive = appState && appState.ws && appState.ws.connected;
+    // Skip REST polling when WebSocket pushed a fresh live tick within last 10 seconds!
+    if (wsActive && (Date.now() - lastWsChartTickMs) < 10000) return;
     const sym = document.getElementById("chartSymbol").value || (chartData && chartData.symbol) || "ZECUSDT";
     callBridge("fetchLivePrice", sym);
-  }, 3000);
+  }, 3500);
 }
 
 window.onLivePriceTick = function(jsonStr) {
   try {
     const tick = JSON.parse(jsonStr);
     if (!tick || !tick.ok || !tick.livePrice) return;
+    if (tick.viaWs) lastWsChartTickMs = Date.now();
     const activeSym = document.getElementById("chartSymbol").value || "";
     if (chartData && tick.symbol === chartData.symbol) {
       chartData.livePrice = tick.livePrice;
@@ -1172,9 +1352,31 @@ window.onChartData = function(jsonStr) {
       const bc = Number(sig.btcCorr24 || 0);
       const bb = Number(sig.btcBeta24 || 1);
       document.getElementById("csBtcCorr").textContent = `BTC r=${bc.toFixed(2)} (β=${bb.toFixed(1)})`;
+      const oid = Number(sig.oiDeltaPct || 0);
+      document.getElementById("csOiDelta").textContent = `OI ${oid >= 0 ? "+" : ""}${oid.toFixed(1)}% • Sp ${Number(sig.spreadPct || 0).toFixed(2)}%`;
+      const trr = Number(sig.targetRr || 0.35);
+      const rrEl = document.getElementById("csRrProfile");
+      if (sig.rrProfile === "DEF_P_S86") {
+        rrEl.textContent = "⛈️ ЗАХИСТ P_S86";
+        rrEl.className = "badge LOSS";
+      } else if (trr >= 2.4) {
+        rrEl.textContent = `🔥 SWING 1:${trr.toFixed(1).replace(".0", "")} (${sig.maxHoldHours || 120}h)`;
+        rrEl.className = "badge FILL";
+      } else if (trr >= 1.9) {
+        rrEl.textContent = `🍃 CALM 1:${trr.toFixed(1)} (${sig.maxHoldHours || 72}h)`;
+        rrEl.className = "badge FILL";
+      } else {
+        rrEl.textContent = "P_S86 (48h)";
+        rrEl.className = "badge";
+      }
+      const rbEl = document.getElementById("csRegimeBadge");
+      rbEl.textContent = regimeBadgeLabel(sig.marketRegime || (chartData.marketRegime && chartData.marketRegime.regime));
+      rbEl.className = "badge " + (sig.marketRegime === "STORM_PANIC" ? "LOSS" : (sig.marketRegime === "TREND_CLEAN" ? "WIN" : ""));
       document.getElementById("csMaker").textContent = fmtP(sig.makerEntryPrice);
       document.getElementById("csTp").textContent = fmtP(sig.tpPrice);
       document.getElementById("csSl").textContent = fmtP(sig.slPrice);
+      document.getElementById("csTpReason").textContent = (sig.tpReason || "Структурна ціль") + " (1:" + Number(sig.targetRr || 0.35).toFixed(2) + ")";
+      document.getElementById("csSlReason").textContent = sig.slReason || "ATR";
       const gEl = document.getElementById("csRmGrade");
       gEl.textContent = sig.riskGrade || "B STANDARD";
       gEl.className = "badge " + gradeClass(sig.riskGrade);
@@ -1340,6 +1542,52 @@ function drawChart() {
     ctx.fillRect(x - cw / 2, volBaseY - vh, cw, vh);
   });
 
+  // Structural Liquidity Zones: Unfilled 1H/4H FVG Boxes + VP POC + VWAP 48h (drawn behind candles)
+  const slv = chartData.structureLevels || null;
+  if (slv) {
+    const fvgs = slv.fvgs || [];
+    fvgs.forEach(z => {
+      if (!z || !z.low || !z.high) return;
+      const yTop = Math.max(padTop, Math.min(H - padBot, yOf(z.high)));
+      const yBot = Math.max(padTop, Math.min(H - padBot, yOf(z.low)));
+      const boxH = Math.max(2, yBot - yTop);
+      ctx.fillStyle = z.bull ? "rgba(0, 230, 118, 0.10)" : "rgba(255, 82, 99, 0.10)";
+      ctx.fillRect(0, yTop, plotW, boxH);
+      ctx.strokeStyle = z.bull ? "rgba(0, 230, 118, 0.35)" : "rgba(255, 82, 99, 0.35)";
+      ctx.lineWidth = 0.8;
+      ctx.strokeRect(0, yTop, plotW, boxH);
+      ctx.fillStyle = z.bull ? "rgba(0, 230, 118, 0.72)" : "rgba(255, 82, 99, 0.72)";
+      ctx.font = "bold 9px monospace";
+      ctx.fillText(`FVG ${z.tf || ""}`, 6, yTop + 10);
+    });
+
+    function drawStructLine(price, color, tag) {
+      if (!price || price < lo || price > hi) return;
+      const y = yOf(price);
+      ctx.save();
+      ctx.strokeStyle = color; ctx.lineWidth = 1.0; ctx.setLineDash([2, 4]);
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(plotW, y); ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = color; ctx.font = "bold 9px monospace";
+      ctx.fillText(tag, 6, y - 3);
+    }
+    drawStructLine(slv.poc, "rgba(251, 191, 36, 0.78)", "VP POC");
+    function drawLiqBand(price, color, fillCol, tag) {
+      if (!price || price < lo || price > hi) return;
+      const y = yOf(price);
+      ctx.fillStyle = fillCol;
+      ctx.fillRect(0, y - 5, plotW, 10);
+      ctx.save();
+      ctx.strokeStyle = color; ctx.lineWidth = 1.2; ctx.setLineDash([4, 3]);
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(plotW, y); ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = color; ctx.font = "bold 9px monospace";
+      ctx.fillText(tag, 6, y - 3);
+    }
+    drawLiqBand(slv.liq25Up, "rgba(251, 146, 60, 0.90)", "rgba(251, 146, 60, 0.12)", "🔥 Лікв. 25x (Short)");
+    drawLiqBand(slv.liq25Dn, "rgba(244, 114, 182, 0.90)", "rgba(244, 114, 182, 0.12)", "🔥 Лікв. 25x (Long)");
+  }
+
   // Candles
   slice.forEach((c, idx) => {
     const x = idx * step + step * 0.5;
@@ -1381,6 +1629,7 @@ function drawChart() {
 
   if (sig) {
     drawLevel(sig.tpPrice, "#00E676", "TP");
+    if (sig.tp1Price && sig.tp1Price > 0) drawLevel(sig.tp1Price, "#FBBF24", "TP1");
     drawLevel(sig.makerEntryPrice, "#38BDF8", "MK");
     drawLevel(sig.slPrice, "#FF5263", "SL");
     if (chartData.activeTrade && chartData.activeTrade.userEntryPrice) {
@@ -1475,6 +1724,8 @@ function saveSettingsForm() {
     maxRiskPct: parseFloat(document.getElementById("setMaxRisk").value) || 2.0,
     maxLeverage: parseInt(document.getElementById("setMaxLev").value, 10) || 20,
     maxMarginPctPerTrade: parseFloat(document.getElementById("setMaxMarginPct").value) || 25.0,
+    rrMode: document.getElementById("setRrMode").value || "AUTO",
+    s2TargetRr: parseFloat(document.getElementById("setS2Rr").value) || 3.0,
     pDirThreshold: parseFloat(document.getElementById("setPdir").value) || 0.55,
     nyOpenBoost: parseFloat(document.getElementById("setNyBoost").value) || 0.035,
     dailyTarget: parseInt(document.getElementById("setDaily").value, 10) || 7,
@@ -1485,6 +1736,12 @@ function saveSettingsForm() {
     excludeMajorsAndTradFi: document.getElementById("setExclMajors").checked,
     btcCorrGuardEnabled: document.getElementById("setBtcGuard").checked,
     sniperBypassEnabled: document.getElementById("setSniperBypass").checked,
+    liqSweepEnabled: document.getElementById("setLiqSweep").checked,
+    liqSlShieldEnabled: document.getElementById("setLiqSlShield").checked,
+    hotCoinsEnabled: document.getElementById("setHotCoins").checked,
+    m15KnifeGuardEnabled: document.getElementById("setM15Guard").checked,
+    maxSpreadPct: parseFloat(document.getElementById("setMaxSpread").value) || 0.12,
+    minVolume24hUsd: (parseFloat(document.getElementById("setMinVolM").value) || 15) * 1000000,
     scanIntervalSec: parseInt(document.getElementById("setScanSec").value, 10) || 60,
     pcPort: parseInt(document.getElementById("setPcPort").value, 10) || 8765,
     watchlistCsv: document.getElementById("setWatchlist").value

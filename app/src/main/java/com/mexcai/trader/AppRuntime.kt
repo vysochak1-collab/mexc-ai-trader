@@ -3,10 +3,12 @@ package com.mexcai.trader
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 object AppRuntime {
     @Volatile
@@ -26,25 +28,28 @@ object AppRuntime {
 
     val scannerRunning = AtomicBoolean(false)
 
-    // Atomic immutable snapshot eliminates clear()+putAll() race condition & PnL flicker!
-    @Volatile
-    var latestTickers: Map<String, TickerSnapshot> = emptyMap()
-        private set
+    // Lock-free ConcurrentHashMap (NEVER cleared -> zero empty-map race AND zero GC churn on high-freq WS ticks!)
+    val latestTickers = ConcurrentHashMap<String, TickerSnapshot>()
 
     val listeners = CopyOnWriteArrayList<() -> Unit>()
+    val chartTickListeners = CopyOnWriteArrayList<(TickerSnapshot) -> Unit>()
 
-    @Volatile
-    var pcServerUrl: String = ""
-    @Volatile
-    var lastScanTime: Long = 0L
-    @Volatile
-    var lastScanDurationMs: Long = 0L
-    @Volatile
-    var lastScanStatus: String = "Готовий до запуску"
-    @Volatile
-    var selectedOverlaySignalId: String = ""
-    @Volatile
-    var pinnedOverlayPreview: SignalRecord? = null
+    @Volatile var pcServerUrl: String = ""
+    @Volatile var lastScanTime: Long = 0L
+    @Volatile var lastScanDurationMs: Long = 0L
+    @Volatile var lastScanStatus: String = "Готовий до запуску"
+    @Volatile var selectedOverlaySignalId: String = ""
+    @Volatile var pinnedOverlayPreview: SignalRecord? = null
+    @Volatile var currentRegime: MarketRegimeSnapshot = MarketRegimeSnapshot.defaultWaiting()
+
+    // Real-Time WebSocket Telemetry
+    @Volatile var wsState: String = "OFF" // OFF, CONNECTING, WS_MEXC, WS_BINANCE, REST_FALLBACK
+    @Volatile var wsConnected: Boolean = false
+    @Volatile var wsLastMsgMs: Long = 0L
+    @Volatile var wsSubscribedCount: Int = 0
+    @Volatile var activeChartSymbol: String = ""
+    val wsTicksCount = AtomicLong(0L)
+    private val lastUiNotifyMs = AtomicLong(0L)
 
     fun ensureInit(context: Context) {
         if (initialized) return
@@ -60,13 +65,40 @@ object AppRuntime {
 
     fun replaceTickersAtomic(freshMap: Map<String, TickerSnapshot>) {
         if (freshMap.isEmpty()) return
-        latestTickers = HashMap(freshMap)
+        latestTickers.putAll(freshMap)
     }
 
     fun updateSingleTicker(symbol: String, snap: TickerSnapshot) {
-        val copy = HashMap(latestTickers)
-        copy[symbol] = snap
-        latestTickers = copy
+        latestTickers[symbol] = snap
+        if (snap.openInterest > 0.0) {
+            api.recordOiSample(symbol, snap.openInterest, System.currentTimeMillis())
+        }
+        if (symbol == activeChartSymbol && chartTickListeners.isNotEmpty()) {
+            for (cb in chartTickListeners) {
+                try { cb.invoke(snap) } catch (_: Exception) {}
+            }
+        }
+    }
+
+    fun updateTickersFromWs(batch: List<TickerSnapshot>) {
+        val now = System.currentTimeMillis()
+        val chartSym = activeChartSymbol
+        var chartSnap: TickerSnapshot? = null
+        for (snap in batch) {
+            latestTickers[snap.symbol] = snap
+            if (snap.openInterest > 0.0) {
+                api.recordOiSample(snap.symbol, snap.openInterest, now)
+            }
+            if (chartSym.isNotBlank() && snap.symbol == chartSym) {
+                chartSnap = snap
+            }
+        }
+        wsTicksCount.addAndGet(batch.size.toLong())
+        if (chartSnap != null && chartTickListeners.isNotEmpty()) {
+            for (cb in chartTickListeners) {
+                try { cb.invoke(chartSnap) } catch (_: Exception) {}
+            }
+        }
     }
 
     fun getTicker(symbol: String): TickerSnapshot? = latestTickers[symbol]
@@ -85,11 +117,41 @@ object AppRuntime {
         }
     }
 
+    fun getWsTelemetry(): JSONObject {
+        val now = System.currentTimeMillis()
+        val ageMs = if (wsLastMsgMs > 0L) (now - wsLastMsgMs).coerceAtLeast(0L) else -1L
+        return JSONObject().apply {
+            put("state", wsState)
+            put("connected", wsConnected)
+            put("ticks", wsTicksCount.get())
+            put("subscribed", wsSubscribedCount)
+            put("lastMsgAgeMs", ageMs)
+        }
+    }
+
     fun notifyListeners() {
+        lastUiNotifyMs.set(System.currentTimeMillis())
         for (cb in listeners) {
             try {
                 cb.invoke()
             } catch (_: Exception) {
+            }
+        }
+    }
+
+    /**
+     * Battery-friendly throttled UI repaint for high-frequency WebSocket ticks (at most once per 1.5s).
+     * Critical state transitions (Maker Fill, TP1, WIN/LOSS, Early Exit) still call notifyListeners() immediately!
+     */
+    fun notifyListenersThrottled(minIntervalMs: Long = 1500L) {
+        val now = System.currentTimeMillis()
+        val prev = lastUiNotifyMs.get()
+        if (now - prev >= minIntervalMs && lastUiNotifyMs.compareAndSet(prev, now)) {
+            for (cb in listeners) {
+                try {
+                    cb.invoke()
+                } catch (_: Exception) {
+                }
             }
         }
     }
@@ -105,7 +167,6 @@ object AppRuntime {
             ?: pinnedOverlayPreview
             ?: journal.getRecentSignals(1).firstOrNull()
     }
-
 
     fun clearJournalPreserveSettings(): Int {
         val removed = journal.clearJournalPreserveAi()
@@ -156,9 +217,8 @@ object AppRuntime {
         val updated = journal.markUserEntry(sizedSig, entryPx)
         selectedOverlaySignalId = updated.id
         pinnedOverlayPreview = null
-        val settings = prefs.load()
         ioExecutor.execute {
-            telegram.sendTradeEntered(settings, updated)
+            telegram.sendTradeEntered(settingsNow, updated)
         }
         notifyListeners()
         return updated
@@ -212,7 +272,6 @@ object AppRuntime {
 
     fun buildFullStateJson(): JSONObject {
         val settings = prefs.load()
-        val tickersSnap = latestTickers
         val signals = journal.getRecentSignals(50)
         val sigArr = JSONArray()
         val ddActiveState = journal.getDrawdownShieldState().first
@@ -222,7 +281,7 @@ object AppRuntime {
                 s.withRiskPlan(RiskManager.calculateForSignal(s, settings, ddActiveState, openCntState))
             } else s
             val o = sized.toJson()
-            val live = tickersSnap[s.symbol]?.lastPrice ?: s.entryPrice
+            val live = latestTickers[s.symbol]?.lastPrice ?: s.entryPrice
             o.put("livePrice", live)
             val base = if (s.userEntryPrice > 0.0) s.userEntryPrice else if (s.makerFilled) s.makerEntryPrice else s.entryPrice
             val unrealPct = if (base > 0.0) {
@@ -235,13 +294,16 @@ object AppRuntime {
         val stats = journal.getSummaryStats()
         val ddActive = stats.optBoolean("ddShieldActive", false)
         val sess = brain.detectCurrentSession()
-        val effThr = brain.effectiveThreshold(sess, settings, ddActive)
+        val regSnap = currentRegime
+        val effThr = brain.effectiveThreshold(sess, settings, ddActive, regSnap.thresholdBoost)
 
         return JSONObject().apply {
             put("appVersion", BuildConfig.VERSION_NAME)
             put("scannerRunning", scannerRunning.get())
             put("currentSession", sess)
             put("effectiveThreshold", effThr)
+            put("marketRegime", regSnap.toJson())
+            put("ws", getWsTelemetry())
             put("pcServerUrl", pcServerUrl)
             put("lastScanTime", lastScanTime)
             put("lastScanDurationMs", lastScanDurationMs)

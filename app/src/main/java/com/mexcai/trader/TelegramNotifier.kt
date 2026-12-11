@@ -41,15 +41,25 @@ class TelegramNotifier {
         val evSign = if (s.expectedEvR >= 0.0) "+" else ""
         val msg = buildString {
             val bypassTag = if (s.sniperBypass) " [🎯 SNIPER BYPASS]" else ""
-            append("<b>⚡ MEXC AI v25.1 ULTRA: ${s.symbol} $dirEmoji (${s.aiLeverage}x)$bypassTag</b>\n")
+            val rrLbl = if (s.targetRr >= 2.0) "🔥 SWING 1:${fmt(s.targetRr, 1).replace(".0", "")} (${s.maxHoldHours}h)" else "P_S86 (48h)"
+            append("<b>⚡ MEXC AI v25.5 WS: ${s.symbol} $dirEmoji (${s.aiLeverage}x)$bypassTag</b>\n")
             append("🧠 4-Core AI: <b>${fmt(s.aiProb * 100, 1)}%</b> | EV: <b>$evSign${fmt(s.expectedEvR, 2)}R</b> | ⭐ <b>${s.riskGrade}</b>\n")
-            append("🎯 Стратегія: <code>${s.strategy}</code> | 🕒 <b>${s.session}</b>\n")
+            val regLbl = MarketRegimeSnapshot.shortBadge(s.marketRegime)
+            append("🎯 Стратегія: <code>${s.strategy}</code> | 📐 <b>$rrLbl</b>\n")
+            append("🌊 Режим ринку ШІ: <b>$regLbl</b> | 🕒 <b>${s.session}</b>\n")
             append("⚖️ <b>AI Ризик-Менеджмент</b> (Деп $${fmt(settings.depositUsdt, 0)}):\n")
             append("   • Плече: <b>${s.aiLeverage}x</b> | Маржа: <code>$${fmt(s.marginUsdt, 2)}</code> | Позиція: <code>$${fmt(s.positionSizeUsdt, 2)}</code>\n")
             append("   • Ризик (SL): <b>-$${fmt(s.riskUsdt, 2)}</b> (${fmt(s.riskPct, 2)}%) | Профіт (TP): <b>+$${fmt(s.estProfitUsdt, 2)}</b>\n")
             append("💰 Maker Вхід: <code>${fmtPrice(s.makerEntryPrice)}</code> (Ринк: ${fmtPrice(s.entryPrice)})\n")
-            append("✅ TP: <code>${fmtPrice(s.tpPrice)}</code> | 🛑 SL: <code>${fmtPrice(s.slPrice)}</code> | ☠️ Лікв: ~${fmtPrice(s.estLiqPrice)}\n")
-            append("💸 Funding: ${fmt(s.fundingBps, 2)} bps | OB: ${fmt(s.obImbalance * 100, 0)}% | 🔗 BTC r=<b>${fmt(s.btcCorr24, 2)}</b>\n")
+            append("✅ TP: <code>${fmtPrice(s.tpPrice)}</code> → <b>${s.tpReason}</b> (1:${fmt(s.targetRr, 2)})\n")
+            append("🛑 SL: <code>${fmtPrice(s.slPrice)}</code> (${s.slReason}) | ☠️ Лікв: ~${fmtPrice(s.estLiqPrice)}\n")
+            if (s.tp1Price > 0.0) {
+                append("💰 TP1 (+1.3R, 45%): <code>${fmtPrice(s.tp1Price)}</code>\n")
+            }
+            if (s.belowMinNotional) {
+                append("⚠️ <i>Позиція &lt;$5 (мін. ліміт MEXC) — перевірте обсяг ордера</i>\n")
+            }
+            append("💸 Fund: ${fmt(s.fundingBps, 2)}bp | OI Δ: <b>${fmt(s.oiDeltaPct, 1)}%</b> | Спред: ${fmt(s.spreadPct, 2)}% | BTC r=<b>${fmt(s.btcCorr24, 2)}</b>\n")
             append("⏳ TTL лімітки: 15 хв (Strict Maker)")
         }
         sendHtml(settings, msg)
@@ -75,6 +85,16 @@ class TelegramNotifier {
             append("🎯 ${s.strategy} | 🕒 ${s.session}\n")
             append("📊 Результат: <b>${fmt(s.pnlPct, 2)}%</b> (${fmt(s.pnlR, 2)}R)\n")
             append("🧠 4-Core ШІ оновлено! Live WR: <b>${fmt(wrPct, 1)}%</b> | Навчено: $learnedCount")
+        }
+        sendHtml(settings, msg)
+    }
+
+
+    fun sendTradeAdvisory(settings: AppSettings, s: SignalRecord, title: String, detailsHtml: String) {
+        val msg = buildString {
+            append("<b>$title</b>\n")
+            append("$detailsHtml\n")
+            append("🎯 ${s.strategy} | 🕒 ${s.session}")
         }
         sendHtml(settings, msg)
     }

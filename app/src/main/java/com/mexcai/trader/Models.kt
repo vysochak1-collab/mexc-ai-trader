@@ -106,6 +106,26 @@ data class SignalRecord(
     var positionQty: Double = 0.0,
     var estLiqPrice: Double = 0.0,
     var riskGrade: String = "B STANDARD",
+    var rrProfile: String = "P_S86",
+    var marketRegime: String = "RANGE_CHOP",
+    var tpReason: String = "Структурна ціль",
+    var slReason: String = "Структурний стоп",
+    var vpPoc: Double = 0.0,
+    var vwap48: Double = 0.0,
+    var fvgMagnetPrice: Double = 0.0,
+    var obWallPrice: Double = 0.0,
+    var structuralConfluence: Double = 0.0,
+    var liqTargetPrice: Double = 0.0,
+    var liqSlShielded: Boolean = false,
+    var oiDeltaPct: Double = 0.0,
+    var spreadPct: Double = 0.0,
+    var tp1Price: Double = 0.0,
+    var tp1AlertSent: Boolean = false,
+    var exitWarnSent: Boolean = false,
+    var tradeAdvisory: String = "",
+    var belowMinNotional: Boolean = false,
+    var targetRr: Double = 0.354,
+    var maxHoldHours: Int = 48,
     var sniperBypass: Boolean = false,
     var pnlUsdt: Double = 0.0,
     // Lifecycle & Outcome Fields
@@ -136,7 +156,8 @@ data class SignalRecord(
         estProfitUsdt = plan.estProfitUsdt,
         positionQty = plan.positionQty,
         estLiqPrice = plan.estLiqPrice,
-        riskGrade = plan.riskGrade
+        riskGrade = plan.riskGrade,
+        belowMinNotional = plan.belowMinNotional
     )
 
     fun toJson(): JSONObject = JSONObject().apply {
@@ -174,6 +195,26 @@ data class SignalRecord(
         put("positionQty", positionQty)
         put("estLiqPrice", estLiqPrice)
         put("riskGrade", riskGrade)
+        put("rrProfile", rrProfile)
+        put("marketRegime", marketRegime)
+        put("tpReason", tpReason)
+        put("slReason", slReason)
+        put("vpPoc", vpPoc)
+        put("vwap48", vwap48)
+        put("fvgMagnetPrice", fvgMagnetPrice)
+        put("obWallPrice", obWallPrice)
+        put("structuralConfluence", structuralConfluence)
+        put("liqTargetPrice", liqTargetPrice)
+        put("liqSlShielded", liqSlShielded)
+        put("oiDeltaPct", oiDeltaPct)
+        put("spreadPct", spreadPct)
+        put("tp1Price", tp1Price)
+        put("tp1AlertSent", tp1AlertSent)
+        put("exitWarnSent", exitWarnSent)
+        put("tradeAdvisory", tradeAdvisory)
+        put("belowMinNotional", belowMinNotional)
+        put("targetRr", targetRr)
+        put("maxHoldHours", maxHoldHours)
         put("sniperBypass", sniperBypass)
         put("pnlUsdt", pnlUsdt)
         put("status", status)
@@ -197,7 +238,7 @@ data class SignalRecord(
     }
 
     companion object {
-        const val FEATURE_COUNT = 32
+        const val FEATURE_COUNT = 40
 
         fun fromJson(o: JSONObject): SignalRecord {
             val fArr = o.optJSONArray("features")
@@ -243,6 +284,26 @@ data class SignalRecord(
                 positionQty = o.optDouble("positionQty", 0.0),
                 estLiqPrice = o.optDouble("estLiqPrice", 0.0),
                 riskGrade = o.optString("riskGrade", "B STANDARD"),
+                rrProfile = o.optString("rrProfile", "P_S86"),
+                marketRegime = o.optString("marketRegime", "RANGE_CHOP"),
+                tpReason = o.optString("tpReason", "Структурна ціль"),
+                slReason = o.optString("slReason", "Структурний стоп"),
+                vpPoc = o.optDouble("vpPoc", 0.0),
+                vwap48 = o.optDouble("vwap48", 0.0),
+                fvgMagnetPrice = o.optDouble("fvgMagnetPrice", 0.0),
+                obWallPrice = o.optDouble("obWallPrice", 0.0),
+                structuralConfluence = o.optDouble("structuralConfluence", 0.0),
+                liqTargetPrice = o.optDouble("liqTargetPrice", 0.0),
+                liqSlShielded = o.optBoolean("liqSlShielded", false),
+                oiDeltaPct = o.optDouble("oiDeltaPct", 0.0),
+                spreadPct = o.optDouble("spreadPct", 0.0),
+                tp1Price = o.optDouble("tp1Price", 0.0),
+                tp1AlertSent = o.optBoolean("tp1AlertSent", false),
+                exitWarnSent = o.optBoolean("exitWarnSent", false),
+                tradeAdvisory = o.optString("tradeAdvisory", ""),
+                belowMinNotional = o.optBoolean("belowMinNotional", false),
+                targetRr = o.optDouble("targetRr", 0.354),
+                maxHoldHours = o.optInt("maxHoldHours", 48),
                 sniperBypass = o.optBoolean("sniperBypass", false),
                 pnlUsdt = o.optDouble("pnlUsdt", 0.0),
                 status = o.optString("status", "TRACKING"),
@@ -275,6 +336,8 @@ data class AppSettings(
     val maxRiskPct: Double = 2.0,
     val maxLeverage: Int = 20,
     val maxMarginPctPerTrade: Double = 25.0,
+    val rrMode: String = "AUTO",
+    val s2TargetRr: Double = 3.0,
     // Core Strategy & Portfolio Filters
     val pDirThreshold: Double = 0.55,
     val nyOpenBoost: Double = 0.035,
@@ -284,6 +347,12 @@ data class AppSettings(
     val ddShieldEnabled: Boolean = true,
     val strictMakerFill: Boolean = true,
     val sniperBypassEnabled: Boolean = true,
+    val liqSweepEnabled: Boolean = true,
+    val liqSlShieldEnabled: Boolean = true,
+    val hotCoinsEnabled: Boolean = true,
+    val m15KnifeGuardEnabled: Boolean = true,
+    val maxSpreadPct: Double = 0.12,
+    val minVolume24hUsd: Double = 15_000_000.0,
     val excludeMajorsAndTradFi: Boolean = true,
     val btcCorrGuardEnabled: Boolean = true,
     val scanIntervalSec: Int = 60,
@@ -303,6 +372,8 @@ data class AppSettings(
         put("maxRiskPct", maxRiskPct)
         put("maxLeverage", maxLeverage)
         put("maxMarginPctPerTrade", maxMarginPctPerTrade)
+        put("rrMode", rrMode)
+        put("s2TargetRr", s2TargetRr)
         put("pDirThreshold", pDirThreshold)
         put("nyOpenBoost", nyOpenBoost)
         put("dailyTarget", dailyTarget)
@@ -311,6 +382,12 @@ data class AppSettings(
         put("ddShieldEnabled", ddShieldEnabled)
         put("strictMakerFill", strictMakerFill)
         put("sniperBypassEnabled", sniperBypassEnabled)
+        put("liqSweepEnabled", liqSweepEnabled)
+        put("liqSlShieldEnabled", liqSlShieldEnabled)
+        put("hotCoinsEnabled", hotCoinsEnabled)
+        put("m15KnifeGuardEnabled", m15KnifeGuardEnabled)
+        put("maxSpreadPct", maxSpreadPct)
+        put("minVolume24hUsd", minVolume24hUsd)
         put("excludeMajorsAndTradFi", excludeMajorsAndTradFi)
         put("btcCorrGuardEnabled", btcCorrGuardEnabled)
         put("scanIntervalSec", scanIntervalSec)

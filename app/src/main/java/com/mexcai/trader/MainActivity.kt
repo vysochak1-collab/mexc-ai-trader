@@ -36,8 +36,27 @@ class MainActivity : AppCompatActivity() {
     private var pendingImportMerge = true
     private lateinit var updater: GitHubUpdater
 
+    private var lastChartWsPushMs = 0L
+
     private val stateListener: () -> Unit = {
         runOnUiThread { pushStateToJs() }
+    }
+
+    private val chartTickListener: (TickerSnapshot) -> Unit = { snap ->
+        val now = System.currentTimeMillis()
+        if (now - lastChartWsPushMs >= 750L) {
+            lastChartWsPushMs = now
+            val payload = JSONObject().apply {
+                put("ok", true)
+                put("symbol", snap.symbol)
+                put("livePrice", snap.lastPrice)
+                put("change24hPct", snap.change24hPct)
+                put("fundingBps", snap.fundingRate * 10000.0)
+                put("ts", now)
+                put("viaWs", true)
+            }
+            sendJsEvent("onLivePriceTick", payload.toString())
+        }
     }
 
     private val notifPermLauncher = registerForActivityResult(
@@ -107,6 +126,7 @@ class MainActivity : AppCompatActivity() {
         wv.loadUrl("file:///android_asset/chart_ui.html")
 
         AppRuntime.listeners.add(stateListener)
+        AppRuntime.chartTickListeners.add(chartTickListener)
     }
 
     private fun requestInitialPermissions() {
@@ -144,6 +164,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         AppRuntime.listeners.remove(stateListener)
+        AppRuntime.chartTickListeners.remove(chartTickListener)
         webView?.let { wv ->
             try {
                 wv.stopLoading()
@@ -270,6 +291,14 @@ class MainActivity : AppCompatActivity() {
             AppRuntime.ioExecutor.execute {
                 try {
                     val norm = symbol.uppercase(Locale.US).replace("_", "")
+                    AppRuntime.activeChartSymbol = norm
+                    if (AppRuntime.scannerRunning.get()) {
+                        try {
+                            startService(Intent(this@MainActivity, MonitorService::class.java).apply {
+                                action = MonitorService.ACTION_SYNC_WS
+                            })
+                        } catch (_: Exception) {}
+                    }
                     val candles = AppRuntime.api.fetchKlines(norm, interval, 160, bypassCache = true)
                     val c1h = if (interval == "1h") candles else AppRuntime.api.fetchKlines(norm, "1h", 120)
                     val c4h = if (interval == "4h") candles else AppRuntime.api.fetchKlines(norm, "4h", 60)
@@ -284,12 +313,19 @@ class MainActivity : AppCompatActivity() {
                     }
                     val tickersSnap = AppRuntime.latestTickers
                     val tick = freshTick ?: tickersSnap[norm]
-                    val obImb = AppRuntime.api.fetchOrderBookImbalance(norm)
+                    val obSnap = AppRuntime.api.fetchOrderBookSnapshot(norm)
+                    val obImb = obSnap.imbalance
+                    val oiDelta = AppRuntime.api.fetchOiDelta1hPct(norm)
                     val green = tickersSnap.values.count { it.change24hPct > 0.0 }
                     val breadth = if (tickersSnap.isNotEmpty()) green.toDouble() / tickersSnap.size else 0.5
 
                     val settings = AppRuntime.prefs.load()
                     val (ddActive, _, _) = AppRuntime.journal.getDrawdownShieldState()
+                    val nowChartMs = System.currentTimeMillis()
+                    val closedBtcChart = if (btc1h.size >= 3 && btc1h.last().time + 3_600_000L > nowChartMs - 5_000L) btc1h.dropLast(1) else btc1h
+                    val macroRegime = MarketRegimeEngine.detectMacroRegime(closedBtcChart, breadth, settings.s2TargetRr)
+                    AppRuntime.currentRegime = macroRegime
+
                     val evalSig = AppRuntime.brain.evaluateSymbol(
                         symbol = norm,
                         mexcSymbol = tick?.mexcSymbol ?: AppRuntime.api.toMexcSymbol(norm),
@@ -302,7 +338,10 @@ class MainActivity : AppCompatActivity() {
                         settings = settings,
                         fundingHistoryBps = fHist,
                         ddShieldActive = ddActive,
-                        openSlots = AppRuntime.journal.countOpenSlots()
+                        openSlots = AppRuntime.journal.countOpenSlots(),
+                        macroRegime = macroRegime,
+                        obSnapshot = obSnap,
+                        oiDeltaPct = oiDelta
                     )
 
                     val activeUserSig = AppRuntime.journal.getActiveUserTrades().firstOrNull { it.symbol == norm }
@@ -321,10 +360,27 @@ class MainActivity : AppCompatActivity() {
                         put("obImbalance", obImb)
                         put("assetExclusionTag", AssetFilter.exclusionTag(norm))
                         put("currentSession", AppRuntime.brain.detectCurrentSession())
-                        put("effectiveThreshold", AppRuntime.brain.effectiveThreshold(AppRuntime.brain.detectCurrentSession(), settings, ddActive))
+                        put("effectiveThreshold", AppRuntime.brain.effectiveThreshold(AppRuntime.brain.detectCurrentSession(), settings, ddActive, macroRegime.thresholdBoost))
+                        put("marketRegime", macroRegime.toJson())
+                        val closed1hChart = if (c1h.size >= 3 && c1h.last().time + 3_600_000L > nowChartMs - 5_000L) c1h.dropLast(1) else c1h
+                        val closed4hChart = if (c4h.size >= 3 && c4h.last().time + 14_400_000L > nowChartMs - 5_000L) c4h.dropLast(1) else c4h
+                        if (closed1hChart.size >= 30) {
+                            val clPx = closed1hChart.last().close
+                            val lb24 = closed1hChart.dropLast(1).takeLast(24)
+                            val cPdh = lb24.maxOfOrNull { it.high } ?: clPx * 1.02
+                            val cPdl = lb24.minOfOrNull { it.low } ?: clPx * 0.98
+                            val trList = (maxOf(1, closed1hChart.size - 14) until closed1hChart.size).map { idx ->
+                                val cur = closed1hChart[idx]; val prev = closed1hChart[idx - 1]
+                                maxOf(cur.high - cur.low, maxOf(kotlin.math.abs(cur.high - prev.close), kotlin.math.abs(cur.low - prev.close)))
+                            }
+                            val cAtr = (if (trList.isNotEmpty()) trList.average() else clPx * 0.01).coerceAtLeast(clPx * 0.004)
+                            val fBpsChart = (tick?.fundingRate ?: 0.0) * 10_000.0
+                            val sLvls = StructuralTargetEngine.extractLevels(closed1hChart, closed4hChart, clPx, cAtr, cPdh, cPdl, fBpsChart)
+                            put("structureLevels", sLvls.toChartJson())
+                        }
                         if (evalSig != null) {
                             put("evaluatedSignal", evalSig.toJson())
-                            put("passesAllFilters", AppRuntime.brain.passesThreshold(evalSig, settings, ddActive))
+                            put("passesAllFilters", AppRuntime.brain.passesThreshold(evalSig, settings, ddActive, macroRegime.thresholdBoost))
                         }
                         if (activeUserSig != null) put("activeTrade", activeUserSig.toJson())
                     }
