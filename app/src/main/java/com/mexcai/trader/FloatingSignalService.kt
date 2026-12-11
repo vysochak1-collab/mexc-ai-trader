@@ -358,8 +358,7 @@ class FloatingSignalService : Service() {
         titleText?.text = "${sig.symbol} $dirTag ($aiPct)"
 
         val statusBadge = if (sig.userEntered) "✅ В УГОДІ" else sig.status
-        metaText?.text = "🎯 ${sig.strategy}
-🕒 ${sig.session} • $statusBadge"
+        metaText?.text = "🎯 ${sig.strategy}\n🕒 ${sig.session} • $statusBadge"
 
         val sign = if (pnlPct >= 0) "+" else ""
         livePriceText?.text = "Ціна: ${fmtPrice(live)}  (${sign}${String.format(Locale.US, "%.2f", pnlPct)}%)"

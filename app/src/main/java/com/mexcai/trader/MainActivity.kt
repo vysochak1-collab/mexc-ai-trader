@@ -360,9 +360,7 @@ class MainActivity : AppCompatActivity() {
                 val settings = AppRuntime.prefs.load()
                 val ok = AppRuntime.telegram.sendHtml(
                     settings,
-                    "<b>✅ MEXC AI Trader v${BuildConfig.VERSION_NAME} підключено!</b>
-🕒 Сесія: ${AppRuntime.brain.detectCurrentSession()}
-💻 PC Bridge: ${AppRuntime.pcServerUrl.ifBlank { "Запустіть сканер" }}",
+                    "<b>✅ MEXC AI Trader v${BuildConfig.VERSION_NAME} підключено!</b>\n🕒 Сесія: ${AppRuntime.brain.detectCurrentSession()}\n💻 PC Bridge: ${AppRuntime.pcServerUrl.ifBlank { "Запустіть сканер" }}",
                     force = true
                 )
                 runOnUiThread {

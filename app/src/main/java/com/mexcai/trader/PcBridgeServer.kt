@@ -165,23 +165,14 @@ class PcBridgeServer(private val context: Context) {
             else -> "Error"
         }
         val headers = buildString {
-            append("HTTP/1.1 $status $statusText
-")
-            append("Content-Type: $contentType
-")
-            append("Content-Length: ${bytes.size}
-")
-            append("Access-Control-Allow-Origin: *
-")
-            append("Access-Control-Allow-Methods: GET, POST, OPTIONS
-")
-            append("Access-Control-Allow-Headers: Content-Type
-")
-            append("Cache-Control: no-store
-")
-            append("Connection: close
-
-")
+            append("HTTP/1.1 $status $statusText\r\n")
+            append("Content-Type: $contentType\r\n")
+            append("Content-Length: ${bytes.size}\r\n")
+            append("Access-Control-Allow-Origin: *\r\n")
+            append("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n")
+            append("Access-Control-Allow-Headers: Content-Type\r\n")
+            append("Cache-Control: no-store\r\n")
+            append("Connection: close\r\n\r\n")
         }
         out.write(headers.toByteArray(Charsets.UTF_8))
         if (bytes.isNotEmpty()) out.write(bytes)
