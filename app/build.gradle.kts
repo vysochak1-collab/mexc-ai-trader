@@ -4,7 +4,7 @@ plugins {
 }
 
 val versionMajor = 26
-val versionMinor = 2
+val versionMinor = 4
 val versionPatch = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
 
 android {

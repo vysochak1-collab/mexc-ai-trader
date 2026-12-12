@@ -43,7 +43,7 @@ class TelegramNotifier {
             val bypassTag = if (s.sniperBypass) " [🎯 SNIPER BYPASS]" else ""
             val rrLbl = if (s.targetRr >= 2.0) "🔥 SWING 1:${fmt(s.targetRr, 1).replace(".0", "")} (${s.maxHoldHours}h)" else "P_S86 (48h)"
             val exName = ExchangeConfig.displayName(settings.exchange)
-            append("<b>⚡ ${exName.uppercase(Locale.US)} AI v26.2 ULTRA-100: ${s.symbol} $dirEmoji (${s.aiLeverage}x)$bypassTag</b>\n")
+            append("<b>⚡ ${exName.uppercase(Locale.US)} AI v26.4 ULTRA-100: ${s.symbol} $dirEmoji (${s.aiLeverage}x)$bypassTag</b>\n")
             append("🧠 4-Core AI: <b>${fmt(s.aiProb * 100, 1)}%</b> | EV: <b>$evSign${fmt(s.expectedEvR, 2)}R</b> | ⭐ <b>${s.riskGrade}</b>\n")
             val regLbl = MarketRegimeSnapshot.shortBadge(s.marketRegime)
             append("🎯 Стратегія: <code>${s.strategy}</code> | 📐 <b>$rrLbl</b>\n")
@@ -74,6 +74,9 @@ class TelegramNotifier {
             }
             append("💸 Fund: ${fmt(s.fundingBps, 2)}bp | OI Δ: <b>${fmt(s.oiDeltaPct, 1)}%</b> | Спред: ${fmt(s.spreadPct, 2)}%\n")
             append("🔗 BTC r_max=<b>${fmt(s.effectiveBtcCorr(), 2)}</b> (72h:${fmt(s.btcCorr72, 2)}) | β-=<b>${fmt(s.btcBetaDown, 2)}</b> | RS24: ${fmt(s.rs24Pct, 1)}%\n")
+            if (s.entryTimingLabel.isNotBlank()) {
+                append("⚡ <b>${s.entryTimingLabel}</b>\n")
+            }
             append("⏳ TTL лімітки: 15 хв (Strict Maker)")
         }
         sendHtml(settings, msg)

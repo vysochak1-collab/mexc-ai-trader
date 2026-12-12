@@ -933,6 +933,18 @@ class AiBrainEngine(private val context: Context) {
         val calibratedProb = (finalProb + structAdj).coerceIn(0.05, 0.95)
 
         val sigId = "${symbol}_${direction}_${nowMs}"
+        val distToMakerPct = if (makerEntry > 0.0) ((abs(livePrice - makerEntry) / makerEntry) * 100.0) else 0.0
+        val initTimingStatus = when {
+            distToMakerPct <= 0.16 && liveOb.spreadPct <= 0.08 -> "PLACE_NOW"
+            distToMakerPct <= 0.42 -> "APPROACHING"
+            else -> "WAIT_PULLBACK"
+        }
+        val initTimingLabel = when (initTimingStatus) {
+            "PLACE_NOW" -> "🎯 РОЗМІСТИ ОРДЕР ЗАРАЗ (${String.format(Locale.US, "%.2f", distToMakerPct)}% до Maker)"
+            "APPROACHING" -> "⚡ ГОТУЙ ЛІМІТКУ (${String.format(Locale.US, "%.2f", distToMakerPct)}% до Maker)"
+            else -> "⏳ ЧЕКАЙ ВІДКАТ ДО MAKER (${String.format(Locale.US, "%.2f", distToMakerPct)}%)"
+        }
+        val initTimingScore = (96.0 - distToMakerPct * 95.0 - liveOb.spreadPct * 120.0).toInt().coerceIn(25, 99)
 
         val aiRiskProf = AppRuntime.buildAiRiskProfile(strategy, session, settings.exchange, settings)
         val riskPlan = RiskManager.calculate(
@@ -1000,6 +1012,10 @@ class AiBrainEngine(private val context: Context) {
             riskGrade = riskPlan.riskGrade,
             aiRiskMult = riskPlan.aiRiskMult,
             aiRiskReason = riskPlan.aiRiskReason,
+            entryTimingStatus = initTimingStatus,
+            entryTimingLabel = initTimingLabel,
+            entryTimingScore = initTimingScore,
+            entryAlertSent = (initTimingStatus == "PLACE_NOW"),
             rrProfile = rrProfile,
             marketRegime = coinRegime.regime,
             tpReason = targetPlan.tpReason,

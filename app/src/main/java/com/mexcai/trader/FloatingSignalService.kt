@@ -132,7 +132,7 @@ class FloatingSignalService : Service() {
         }
 
         titleText = TextView(this).apply {
-            text = "⚡ ${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI v26.2"
+            text = "⚡ ${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI v26.4"
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
@@ -476,7 +476,10 @@ class FloatingSignalService : Service() {
         val regBadge = MarketRegimeSnapshot.shortBadge(sized.marketRegime)
         val advPart = if (sized.tradeAdvisory.isNotBlank()) "\n${sized.tradeAdvisory}" else ""
         val exTag = ExchangeConfig.displayName(sized.exchange)
-        metaText?.text = "🏛 $exTag • 🎯 ${sized.strategy} [$rrBadge • $regBadge] | EV $evTxt\n🕒 ${sized.session} • BTC r=$rTxt • OI ${String.format(Locale.US, "%+.1f", sized.oiDeltaPct)}% • $statusBadge$advPart"
+        val timingLine = if (!sized.userEntered && sized.status == "TRACKING" && sized.entryTimingLabel.isNotBlank()) {
+            "\n${sized.entryTimingLabel}"
+        } else ""
+        metaText?.text = "🏛 $exTag • 🎯 ${sized.strategy} [$rrBadge • $regBadge] | EV $evTxt\n🕒 ${sized.session} • BTC r=$rTxt • OI ${String.format(Locale.US, "%+.1f", sized.oiDeltaPct)}% • $statusBadge$advPart$timingLine"
 
         val sign = if (pnlPct >= 0) "+" else ""
         livePriceText?.text = "Live: ${fmtPrice(live)}  (${sign}${String.format(Locale.US, "%.2f", pnlPct)}%)"

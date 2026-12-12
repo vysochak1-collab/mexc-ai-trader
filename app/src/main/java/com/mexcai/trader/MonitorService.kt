@@ -113,7 +113,7 @@ class MonitorService : Service() {
             AppRuntime.notifyListeners()
         }
 
-        val notif = buildForegroundNotification("⚡ ${ExchangeConfig.displayName(settings.exchange)} WS v26.2 • ${AppRuntime.brain.detectCurrentSession()}")
+        val notif = buildForegroundNotification("⚡ ${ExchangeConfig.displayName(settings.exchange)} WS v26.4 • ${AppRuntime.brain.detectCurrentSession()}")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(FG_NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
@@ -456,6 +456,80 @@ class MonitorService : Service() {
             var isFilled = freshSig.userEntered || freshSig.makerFilled
             var stateChanged = false
 
+            // Live Maker Limit Order Placement Advisor (evaluates EVERY un-entered TRACKING signal on every WS tick!)
+            if (!freshSig.userEntered && freshSig.status == "TRACKING" && freshSig.makerEntryPrice > 0.0) {
+                val mk = freshSig.makerEntryPrice
+                val isL = freshSig.direction == "LONG"
+                // Signed distance to Maker: positive = price still approaching Maker; <= 0 = at or past Maker level
+                val signedGapPct = if (isL) ((price - mk) / mk) * 100.0 else ((mk - price) / mk) * 100.0
+                val absGapPct = abs(signedGapPct)
+                val slDistPct = ((abs(mk - freshSig.slPrice) / mk) * 100.0).coerceAtLeast(0.5)
+                val btcChg24 = btcTick?.change24hPct ?: 0.0
+                val btcHostile = (isL && btcChg24 <= -3.2) || (!isL && btcChg24 >= 3.2)
+
+                val newStatus: String
+                val newLabel: String
+                val newScore: Int
+                val fmtMk = if (mk >= 1000.0) String.format(Locale.US, "%.2f", mk) else if (mk >= 1.0) String.format(Locale.US, "%.4f", mk) else String.format(Locale.US, "%.6f", mk)
+
+                when {
+                    btcHostile -> {
+                        newStatus = "CHASE_GUARD"
+                        newLabel = "⚠️ ПАУЗА ЛІМІТКИ: сильний рух BTC проти (${String.format(Locale.US, "%+.1f", btcChg24)}%)"
+                        newScore = 20
+                    }
+                    signedGapPct in -0.22..0.16 -> {
+                        newStatus = "PLACE_NOW"
+                        val tag = if (signedGapPct <= 0.0) "НА РІВНІ MAKER" else "${String.format(Locale.US, "%.2f", absGapPct)}% до Maker"
+                        newLabel = "🎯 РОЗМІСТИ ОРДЕР ЗАРАЗ ($tag • $fmtMk)"
+                        newScore = (98.0 - absGapPct * 45.0).toInt().coerceIn(85, 99)
+                    }
+                    signedGapPct < -0.22 && absGapPct < slDistPct * 0.45 -> {
+                        newStatus = "PLACE_NOW"
+                        newLabel = "🔥 НАЙКРАЩИЙ МОМЕНТ ДЛЯ ВХОДУ (ціна вигідніша за Maker на ${String.format(Locale.US, "%.2f", absGapPct)}%)"
+                        newScore = 95
+                    }
+                    signedGapPct < -0.22 -> {
+                        newStatus = "CHASE_GUARD"
+                        newLabel = "🛑 НЕ СТАВ ЛІМІТКУ: ціна пішла глибоко до SL (-${String.format(Locale.US, "%.2f", absGapPct)}%)"
+                        newScore = 15
+                    }
+                    signedGapPct <= 0.45 -> {
+                        newStatus = "APPROACHING"
+                        newLabel = "⚡ ГОТУЙ ЛІМІТКУ (${String.format(Locale.US, "%.2f", signedGapPct)}% до Maker • $fmtMk)"
+                        newScore = (82.0 - signedGapPct * 40.0).toInt().coerceIn(65, 84)
+                    }
+                    else -> {
+                        newStatus = "WAIT_PULLBACK"
+                        newLabel = "⏳ ЧЕКАЙ ВІДКАТ ДО MAKER (+${String.format(Locale.US, "%.2f", signedGapPct)}% вище)"
+                        newScore = (60.0 - signedGapPct * 15.0).toInt().coerceIn(25, 64)
+                    }
+                }
+
+                val shouldAlertNow = (newStatus == "PLACE_NOW" && !freshSig.entryAlertSent)
+                val updTiming = AppRuntime.journal.updateEntryTiming(
+                    id = freshSig.id,
+                    status = newStatus,
+                    label = newLabel,
+                    score = newScore,
+                    markAlertSent = shouldAlertNow
+                )
+                if (updTiming != null && updTiming != freshSig) {
+                    stateChanged = true
+                }
+                if (shouldAlertNow) {
+                    val szFmt = String.format(Locale.US, "%.1f", freshSig.positionSizeUsdt)
+                    AppRuntime.ioExecutor.execute {
+                        AppRuntime.telegram.sendTradeAdvisory(
+                            settings, freshSig,
+                            "🎯 РОЗМІСТИ ОРДЕР ЗАРАЗ: ${freshSig.symbol} (${freshSig.direction} ${freshSig.aiLeverage}x)",
+                            "Найкращий момент для лімітки! Ціна підійшла до зони <b>Maker <code>$fmtMk</code></b> (поточна <code>$price</code>). Позиція: <b>$$szFmt</b> • SL: <code>${freshSig.slPrice}</code> • TP: <code>${freshSig.tpPrice}</code>."
+                        )
+                    }
+                    pushAdvisoryNotification(freshSig, "🎯 РОЗМІСТИ ОРДЕР ${freshSig.symbol} @ $fmtMk!")
+                }
+            }
+
             if (!isFilled && freshSig.status == "TRACKING") {
                 val fillTrigger = if (freshSig.direction == "LONG") {
                     price <= freshSig.makerEntryPrice * (1.0 - strictPen)
@@ -478,7 +552,7 @@ class MonitorService : Service() {
                     )
                     return true
                 } else {
-                    return false
+                    return stateChanged
                 }
             }
 
@@ -850,9 +924,12 @@ class MonitorService : Service() {
             val macroStatus = MacroNewsGuard.evaluate()
             val macroBlocked = settings.macroNewsGuardEnabled && macroStatus.inBlackout
 
+            val openSymbolsSet = AppRuntime.journal.getOpenForTracking().map { it.symbol }.toHashSet()
+
             for (cand in candidates) {
                 if (dailyCapBlocked || macroBlocked) break
                 if (!cand.passesMinGrade(settings.minSignalGrade)) continue
+                if (openSymbolsSet.contains(cand.symbol)) continue
                 if (openSlots >= effMaxSlots) break
                 if (cand.direction == "LONG" && openLongs >= effMaxSameDir) continue
                 if (cand.direction == "SHORT" && openShorts >= effMaxSameDir) continue
@@ -882,6 +959,7 @@ class MonitorService : Service() {
                 }
 
                 AppRuntime.journal.addOrUpdateSignal(finalCand)
+                openSymbolsSet.add(finalCand.symbol)
                 AppRuntime.selectedOverlaySignalId = finalCand.id
                 admittedCount++
                 openSlots++
@@ -973,7 +1051,7 @@ class MonitorService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CH_FOREGROUND)
-            .setContentTitle("${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI Trader v26.2 ULTRA-100")
+            .setContentTitle("${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI Trader v26.4 ULTRA-100")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setOngoing(true)
@@ -1000,7 +1078,7 @@ class MonitorService : Service() {
         val chanId = if (isPriority) CH_SIGNALS else CH_SIGNALS_STD
         val notif = NotificationCompat.Builder(this, chanId)
             .setContentTitle("${if (s.sniperBypass) "🎯 SNIPER " else "⚡ "}${s.symbol} ${s.direction} ${s.aiLeverage}x • $rrTag ($probStr)")
-            .setContentText("🎯 ${s.tpReason} | Маржа $$marginStr | Поз $$sizeStr | ${s.strategy}")
+            .setContentText("${if (s.entryTimingStatus == "PLACE_NOW") "🎯 РОЗМІСТИ ОРДЕР ЗАРАЗ! " else ""}Ціль: ${s.tpReason} | Маржа $$marginStr | Поз $$sizeStr")
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)

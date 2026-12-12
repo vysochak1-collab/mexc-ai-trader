@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>MEXC AI Trader v26.2 ULTRA-100 REALTIME — PC Bridge & Mini-Widget</title>
+<title>MEXC AI Trader v26.4 ULTRA-100 REALTIME — PC Bridge & Mini-Widget</title>
 <style>
   :root {
     --bg: #0B0E14; --card: #131722; --card2: #1E222D; --surface: rgba(11,14,20,0.88);
@@ -89,7 +89,7 @@
 <div id="fullView">
   <div class="header">
     <div>
-      <h2 style="margin:0;font-size:19px" id="pcHeaderTitle">⚡ MEXC AI Trader v26.2 ULTRA-100 REALTIME — PC Bridge</h2>
+      <h2 style="margin:0;font-size:19px" id="pcHeaderTitle">⚡ MEXC AI Trader v26.4 ULTRA-100 REALTIME — PC Bridge</h2>
       <div style="color:var(--muted);font-size:12px;margin-top:2px" id="connStatus">Підключення до телефону...</div>
     </div>
     <div class="row">
@@ -125,7 +125,7 @@
 
 <div id="miniOnlyView" style="display:none">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border)">
-    <b style="font-size:13px;color:var(--blue)" id="miniHeaderBrand">⚡ MEXC AI v26.2 ULTRA-100</b>
+    <b style="font-size:13px;color:var(--blue)" id="miniHeaderBrand">⚡ MEXC AI v26.4 ULTRA-100</b>
     <span id="miniConnDot" style="font-size:11px;color:var(--green)">● LIVE</span>
   </div>
   <div id="miniOnlyBody"></div>
@@ -173,6 +173,7 @@ window.addEventListener("pointercancel", () => { pointerActive = false; }, true)
 let pcSoundEnabled = localStorage.getItem("mexc_ai_pc_sound") !== "off";
 let seenSignalIds = new Set();
 let seenAdvisories = new Map();
+let seenPlaceNowIds = new Set();
 let audioCtx = null;
 
 function playPcChime(kind = "std") {
@@ -520,6 +521,11 @@ function renderDashboard(force = false) {
         seenSignalIds.add(s.id);
         playPcChime(String(s.riskGrade || "").startsWith("A") ? "sniper" : "std");
       }
+      if (!s.userEntered && s.status === "TRACKING" && s.entryTimingStatus === "PLACE_NOW" && !seenPlaceNowIds.has(s.id)) {
+        seenPlaceNowIds.add(s.id);
+        playPcChime("sniper");
+        showToast(`🎯 РОЗМІСТИ ОРДЕР ЗАРАЗ: ${s.symbol} @ ${fmtP(s.makerEntryPrice)}`, "ok");
+      }
       const prevAdv = seenAdvisories.get(s.id) || "";
       if (s.tradeAdvisory && s.tradeAdvisory !== prevAdv) {
         seenAdvisories.set(s.id, s.tradeAdvisory);
@@ -554,9 +560,9 @@ function renderDashboard(force = false) {
   document.getElementById("pcDepositBadge").textContent = `💵 Деп: $${dep.toFixed(0)} (Вільно $${Number(rs.freeDepositUsdt ?? dep).toFixed(0)})`;
   const exCodePc = getActiveExchange();
   const exNamePc = getExchangeName(exCodePc);
-  const hdrT = document.getElementById("pcHeaderTitle"); if (hdrT) hdrT.textContent = `⚡ ${exNamePc} AI Trader v26.2 ULTRA-100 REALTIME — PC Bridge`;
+  const hdrT = document.getElementById("pcHeaderTitle"); if (hdrT) hdrT.textContent = `⚡ ${exNamePc} AI Trader v26.4 ULTRA-100 REALTIME — PC Bridge`;
   const hdrBtn = document.getElementById("btnHeaderMexc"); if (hdrBtn) hdrBtn.textContent = `🚀 Перейти в ${exNamePc}`;
-  const miniBrand = document.getElementById("miniHeaderBrand"); if (miniBrand) miniBrand.textContent = `⚡ ${exNamePc} AI v26.2 ULTRA-100`;
+  const miniBrand = document.getElementById("miniHeaderBrand"); if (miniBrand) miniBrand.textContent = `⚡ ${exNamePc} AI v26.4 ULTRA-100`;
   const exSel = document.getElementById("pcExchangeSelect"); if (exSel && document.activeElement !== exSel) exSel.value = exCodePc;
   const depInp = document.getElementById("pcDepositInput");
   if (depInp && document.activeElement !== depInp) depInp.value = Math.round(dep * 100) / 100;
@@ -564,7 +570,7 @@ function renderDashboard(force = false) {
 
   if (!pointerActive || force) {
     const sigs = (state.signals || []).slice(0, 18);
-    const gridHash = exCodePc + "#" + sigs.map(s => `${s.id}:${s.status}:${s.makerFilled}:${s.userEntered}:${s.aiLeverage}:${Number(s.positionSizeUsdt||0).toFixed(1)}:${fmtP(s.livePrice)}:${Number(s.livePnlPct||0).toFixed(2)}:${fmtP(s.tp1Price)}:${fmtP(s.tp2Price)}:${s.tp1HitRecorded}:${s.tp2HitRecorded}:${s.tradeAdvisory||""}`).join("|");
+    const gridHash = exCodePc + "#" + sigs.map(s => `${s.id}:${s.status}:${s.makerFilled}:${s.userEntered}:${s.aiLeverage}:${Number(s.positionSizeUsdt||0).toFixed(1)}:${fmtP(s.livePrice)}:${Number(s.livePnlPct||0).toFixed(2)}:${fmtP(s.tp1Price)}:${fmtP(s.tp2Price)}:${s.tp1HitRecorded}:${s.tp2HitRecorded}:${s.tradeAdvisory||""}:${s.entryTimingStatus||""}:${s.entryTimingLabel||""}`).join("|");
     if (force || gridHash !== lastGridHash) {
       lastGridHash = gridHash;
       const grid = document.getElementById("pcSignalsGrid");
@@ -603,6 +609,7 @@ function renderDashboard(force = false) {
             <span style="color:var(--green)">TP: +$${Number(s.estProfitUsdt || 0).toFixed(2)}</span>
             <span style="color:var(--muted)">Лікв ~${fmtP(s.estLiqPrice)}</span>
           </div>
+          ${!s.userEntered && s.status === "TRACKING" ? `<div class="lvl" style="border-color:${s.entryTimingStatus === "PLACE_NOW" ? "var(--green)" : (s.entryTimingStatus === "APPROACHING" ? "var(--amber)" : "var(--border)")};background:${s.entryTimingStatus === "PLACE_NOW" ? "rgba(38,166,154,0.16)" : "var(--surface)"}"><b style="color:${s.entryTimingStatus === "PLACE_NOW" ? "var(--green)" : (s.entryTimingStatus === "APPROACHING" ? "var(--amber)" : "var(--muted)")};font-size:11.5px">${s.entryTimingLabel || "⏳ Чекай підходу до Maker"}</b><span>${Number(s.entryTimingScore || 50)}%</span></div>` : ""}
           <div class="lvl" data-act="copy" data-val="${fmtP(s.makerEntryPrice)}" data-lbl="Maker"><span>Maker Вхід</span><b style="color:var(--blue)">${fmtP(s.makerEntryPrice)} 📋</b></div>
           ${Number(s.tp1Price||0)>0 ? `<div class="lvl" data-act="copy" data-val="${fmtP(s.tp1Price)}" data-lbl="TP1" style="border-color:rgba(251,191,36,0.40)"><span style="color:var(--amber)">💰 TP1 (${s.tp1ClosePct || 45}%) → ${s.tp1Reason || "структура"}</span><b style="color:var(--amber)">${fmtP(s.tp1Price)} 📋</b></div>` : ""}
           ${Number(s.breakevenPrice||0)>0 ? `<div class="lvl" data-act="copy" data-val="${fmtP(s.breakevenPrice)}" data-lbl="SL→БУ" style="border-color:rgba(56,189,248,0.35)"><span style="color:var(--blue)">🛡️ Після TP1: SL → БУ</span><b style="color:var(--blue)">${fmtP(s.breakevenPrice)} 📋</b></div>` : ""}

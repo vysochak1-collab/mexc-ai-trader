@@ -225,13 +225,22 @@ object RiskManager {
             hardLevLimit
         }
 
-        val volDamp = (1.15 / safePark.coerceIn(0.75, 2.5)).coerceIn(0.45, 1.15)
-        val rawLev = 1.0 + (ddLevLimit - 1.0) * (0.28 + 0.72 * quality) * volDamp
-        var leverage = rawLev.roundToInt().coerceIn(1, ddLevLimit)
+        val volDamp = (1.15 / safePark.coerceIn(0.75, 2.5)).coerceIn(0.55, 1.15)
+        val minPreferredLev = if (ddLevLimit >= 4) 4 else min(2, ddLevLimit)
+        val rawLev = minPreferredLev.toDouble() + (ddLevLimit - minPreferredLev).coerceAtLeast(0).toDouble() * (0.30 + 0.70 * quality) * volDamp
+        var leverage = rawLev.roundToInt().coerceIn(minPreferredLev, ddLevLimit)
 
         var notionalUsdt = riskUsdt / totalSlFrac
         var marginUsdt = notionalUsdt / leverage.toDouble()
         val maxMarginAllowed = deposit * maxMarginFrac
+        // Soft target margin cap (12% of deposit) so margin stays compact when SL is tight/moderate
+        val preferredMarginCap = min(maxMarginAllowed, deposit * 0.12)
+
+        if (marginUsdt > preferredMarginCap && leverage < ddLevLimit) {
+            val boostLev = kotlin.math.ceil(notionalUsdt / preferredMarginCap).toInt()
+            leverage = boostLev.coerceIn(leverage, ddLevLimit)
+            marginUsdt = notionalUsdt / leverage.toDouble()
+        }
 
         if (marginUsdt > maxMarginAllowed) {
             val neededLev = kotlin.math.ceil(notionalUsdt / maxMarginAllowed).toInt()

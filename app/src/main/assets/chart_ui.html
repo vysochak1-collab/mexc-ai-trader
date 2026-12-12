@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>MEXC AI Trader v26.2 MULTI-EXCHANGE PRO</title>
+<title>MEXC AI Trader v26.4 MULTI-EXCHANGE PRO</title>
 <style>
   :root {
     /* Theme 1 Dark: Carbon TradingView */
@@ -457,6 +457,30 @@
     border: 1.5px solid var(--border-bright); border-radius: 16px;
     padding: 14px; box-shadow: 0 18px 42px rgba(0, 0, 0, 0.55);
   }
+
+  @keyframes pulseEntryGlow {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(0, 230, 118, 0.35); }
+    50% { box-shadow: 0 0 14px 2px rgba(0, 230, 118, 0.55); }
+  }
+  .entry-timing-banner {
+    margin-top: 7px; padding: 7px 10px; border-radius: 10px;
+    font-size: 11.5px; font-weight: 900; display: flex;
+    align-items: center; justify-content: space-between; gap: 6px;
+  }
+  .entry-timing-banner.PLACE_NOW {
+    background: linear-gradient(135deg, rgba(0,230,118,0.22), rgba(56,189,248,0.16));
+    border: 1.5px solid var(--green); color: var(--green);
+    animation: pulseEntryGlow 1.8s infinite;
+  }
+  .entry-timing-banner.APPROACHING {
+    background: rgba(251,191,36,0.14); border: 1.2px solid var(--amber); color: var(--amber);
+  }
+  .entry-timing-banner.WAIT_PULLBACK {
+    background: var(--surface-soft); border: 1px solid var(--border); color: var(--muted); font-weight: 700;
+  }
+  .entry-timing-banner.CHASE_GUARD {
+    background: rgba(255,82,99,0.14); border: 1.2px solid var(--red); color: var(--red);
+  }
 </style>
 </head>
 <body>
@@ -465,7 +489,7 @@
   <div class="brand">
     <div class="brand-logo">⚡</div>
     <span id="brandTitleTxt">MEXC AI</span>
-    <span class="ver-chip" id="verLbl">v26.2</span>
+    <span class="ver-chip" id="verLbl">v26.4</span>
   </div>
   <div class="row" style="gap:5px">
     <button class="theme-toggle-btn" id="themeQuickBtn" onclick="toggleBothThemes()" title="Темна / Світла тема">🌙</button>
@@ -781,7 +805,7 @@
 
   <div class="card">
     <div class="card-title">🔄 Оновлення з телефону (GitHub Releases OTA)</div>
-    <div class="muted" id="otaStatusTxt">Поточна версія: v26.2</div>
+    <div class="muted" id="otaStatusTxt">Поточна версія: v26.4</div>
     <div class="row" style="margin-top:8px">
       <button class="btn-blue" style="flex:1" onclick="checkOta()">🔄 Перевірити оновлення</button>
       <button class="btn-green" id="otaInstallBtn" style="display:none;flex:1" onclick="installOta()">⬇ Завантажити APK</button>
@@ -1030,7 +1054,7 @@
   </div>
 </div>
 
-<!-- EDITABLE ENTRY / EXIT PRICE MODAL (v26.2) -->
+<!-- EDITABLE ENTRY / EXIT PRICE MODAL (v26.4) -->
 <div class="price-modal-backdrop" id="priceModalBackdrop" onclick="if(event.target===this)closePriceModal()">
   <div class="price-modal">
     <div style="font-weight:900;font-size:14px;margin-bottom:4px" id="pmTitle">Підтвердження ціни</div>
@@ -1836,6 +1860,7 @@ function renderState() {
           <span class="badge">💸 Fund ${Number(s.fundingBps||0).toFixed(1)}bp • ⏳ ${fmtFundingCountdown(s.nextFundingTime)}</span>
           <span class="muted">Live: ${fmtP(s.livePrice || s.entryPrice)}</span>
         </div>
+        ${!s.userEntered && s.status === "TRACKING" ? `<div class="entry-timing-banner ${s.entryTimingStatus || "WAIT_PULLBACK"}"><span>${s.entryTimingLabel || "⏳ Чекай підходу до Maker"}</span><span style="font-family:ui-monospace,monospace;font-size:10.5px">${Number(s.entryTimingScore || 50)}%</span></div>` : ""}
         <div class="lvl-grid">
           <div class="lvl-pill" onclick="callBridge('copyToClipboard','${fmtP(s.makerEntryPrice)}')"><div class="l-top"><span>Maker</span><span>📋</span></div><div class="l-val" style="color:var(--blue)">${fmtP(s.makerEntryPrice)}</div></div>
           <div class="lvl-pill" onclick="callBridge('copyToClipboard','${fmtP(s.tpPrice)}')"><div class="l-top"><span>TP</span><span>📋</span></div><div class="l-val" style="color:var(--green)">${fmtP(s.tpPrice)}</div></div>

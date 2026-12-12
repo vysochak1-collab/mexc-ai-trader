@@ -64,6 +64,17 @@ class SignalJournal(context: Context) {
     init {
         loadMeta()
         loadFromDisk()
+        purgeInvalidLegacyTracking()
+    }
+
+    private fun purgeInvalidLegacyTracking() = synchronized(lock) {
+        val before = records.size
+        records.removeAll { r ->
+            r.status == "TRACKING" && !r.userEntered && r.targetRr > 0.0 && r.targetRr < 0.98 && r.marketRegime != "STORM_PANIC"
+        }
+        if (records.size != before) {
+            persistAllLocked()
+        }
     }
 
     private fun loadMeta() = synchronized(lock) {
@@ -86,7 +97,6 @@ class SignalJournal(context: Context) {
 
     fun resetDrawdownShield(): Long = synchronized(lock) {
         ddShieldResetAt = System.currentTimeMillis()
-        dailyLossResetAt = ddShieldResetAt
         dailyLossResetAt = ddShieldResetAt
         saveMetaLocked()
         ddShieldResetAt
@@ -281,6 +291,31 @@ class SignalJournal(context: Context) {
             makerFilled = true,
             makerFilledAt = System.currentTimeMillis(),
             note = if (cur.note.isBlank()) "Strict Maker Filled @ $fillPrice" else cur.note
+        )
+        records[idx] = updated
+        persistAllLocked()
+        updated
+    }
+
+    fun updateEntryTiming(
+        id: String,
+        status: String,
+        label: String,
+        score: Int,
+        markAlertSent: Boolean = false
+    ): SignalRecord? = synchronized(lock) {
+        val idx = records.indexOfFirst { it.id == id }
+        if (idx < 0) return null
+        val cur = records[idx]
+        if (cur.status != "TRACKING" || cur.userEntered) return null
+        if (cur.entryTimingStatus == status && cur.entryTimingLabel == label && (!markAlertSent || cur.entryAlertSent)) {
+            return cur
+        }
+        val updated = cur.copy(
+            entryTimingStatus = status,
+            entryTimingLabel = label,
+            entryTimingScore = score.coerceIn(0, 100),
+            entryAlertSent = cur.entryAlertSent || markAlertSent
         )
         records[idx] = updated
         persistAllLocked()

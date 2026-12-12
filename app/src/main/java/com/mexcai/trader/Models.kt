@@ -278,6 +278,10 @@ data class SignalRecord(
     var aiRiskReason: String = "",
     var exitWarnSent: Boolean = false,
     var tradeAdvisory: String = "",
+    var entryTimingStatus: String = "WAIT_PULLBACK",
+    var entryTimingLabel: String = "⏳ Чекай підходу до Maker",
+    var entryTimingScore: Int = 50,
+    var entryAlertSent: Boolean = false,
     var belowMinNotional: Boolean = false,
     var targetRr: Double = 0.354,
     var maxHoldHours: Int = 48,
@@ -508,6 +512,10 @@ data class SignalRecord(
         put("aiRiskReason", aiRiskReason)
         put("exitWarnSent", exitWarnSent)
         put("tradeAdvisory", tradeAdvisory)
+        put("entryTimingStatus", entryTimingStatus)
+        put("entryTimingLabel", entryTimingLabel)
+        put("entryTimingScore", entryTimingScore)
+        put("entryAlertSent", entryAlertSent)
         put("belowMinNotional", belowMinNotional)
         put("targetRr", targetRr)
         put("maxHoldHours", maxHoldHours)
@@ -620,6 +628,10 @@ data class SignalRecord(
                 aiRiskReason = o.optString("aiRiskReason", ""),
                 exitWarnSent = o.optBoolean("exitWarnSent", false),
                 tradeAdvisory = o.optString("tradeAdvisory", ""),
+                entryTimingStatus = o.optString("entryTimingStatus", "WAIT_PULLBACK"),
+                entryTimingLabel = o.optString("entryTimingLabel", "⏳ Чекай підходу до Maker"),
+                entryTimingScore = o.optInt("entryTimingScore", 50),
+                entryAlertSent = o.optBoolean("entryAlertSent", false),
                 belowMinNotional = o.optBoolean("belowMinNotional", false),
                 targetRr = o.optDouble("targetRr", 0.354),
                 maxHoldHours = o.optInt("maxHoldHours", 48),
