@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>MEXC AI Trader v26.1 ULTRA-100 REALTIME — PC Bridge & Mini-Widget</title>
+<title>MEXC AI Trader v26.2 ULTRA-100 REALTIME — PC Bridge & Mini-Widget</title>
 <style>
   :root {
     --bg: #0B0E14; --card: #131722; --card2: #1E222D; --surface: rgba(11,14,20,0.88);
@@ -89,7 +89,7 @@
 <div id="fullView">
   <div class="header">
     <div>
-      <h2 style="margin:0;font-size:19px" id="pcHeaderTitle">⚡ MEXC AI Trader v26.1 ULTRA-100 REALTIME — PC Bridge</h2>
+      <h2 style="margin:0;font-size:19px" id="pcHeaderTitle">⚡ MEXC AI Trader v26.2 ULTRA-100 REALTIME — PC Bridge</h2>
       <div style="color:var(--muted);font-size:12px;margin-top:2px" id="connStatus">Підключення до телефону...</div>
     </div>
     <div class="row">
@@ -125,7 +125,7 @@
 
 <div id="miniOnlyView" style="display:none">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border)">
-    <b style="font-size:13px;color:var(--blue)" id="miniHeaderBrand">⚡ MEXC AI v26.1 ULTRA-100</b>
+    <b style="font-size:13px;color:var(--blue)" id="miniHeaderBrand">⚡ MEXC AI v26.2 ULTRA-100</b>
     <span id="miniConnDot" style="font-size:11px;color:var(--green)">● LIVE</span>
   </div>
   <div id="miniOnlyBody"></div>
@@ -554,9 +554,9 @@ function renderDashboard(force = false) {
   document.getElementById("pcDepositBadge").textContent = `💵 Деп: $${dep.toFixed(0)} (Вільно $${Number(rs.freeDepositUsdt ?? dep).toFixed(0)})`;
   const exCodePc = getActiveExchange();
   const exNamePc = getExchangeName(exCodePc);
-  const hdrT = document.getElementById("pcHeaderTitle"); if (hdrT) hdrT.textContent = `⚡ ${exNamePc} AI Trader v26.1 ULTRA-100 REALTIME — PC Bridge`;
+  const hdrT = document.getElementById("pcHeaderTitle"); if (hdrT) hdrT.textContent = `⚡ ${exNamePc} AI Trader v26.2 ULTRA-100 REALTIME — PC Bridge`;
   const hdrBtn = document.getElementById("btnHeaderMexc"); if (hdrBtn) hdrBtn.textContent = `🚀 Перейти в ${exNamePc}`;
-  const miniBrand = document.getElementById("miniHeaderBrand"); if (miniBrand) miniBrand.textContent = `⚡ ${exNamePc} AI v26.1 ULTRA-100`;
+  const miniBrand = document.getElementById("miniHeaderBrand"); if (miniBrand) miniBrand.textContent = `⚡ ${exNamePc} AI v26.2 ULTRA-100`;
   const exSel = document.getElementById("pcExchangeSelect"); if (exSel && document.activeElement !== exSel) exSel.value = exCodePc;
   const depInp = document.getElementById("pcDepositInput");
   if (depInp && document.activeElement !== depInp) depInp.value = Math.round(dep * 100) / 100;

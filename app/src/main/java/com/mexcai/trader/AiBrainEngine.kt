@@ -920,6 +920,10 @@ class AiBrainEngine(private val context: Context) {
         val slDistFrac = (abs(makerEntry - slPrice) / makerEntry.coerceAtLeast(1e-9)).coerceAtLeast(0.005)
         val exFeeDragR = ExchangeConfig.estimatedFeeDragR(settings.exchange, slDistFrac)
         val netExpectedEvR = expectedEvR - exFeeDragR
+        if (setupValid && targetRr < 1.00 && coinRegime.regime != "STORM_PANIC") {
+            setupValid = false
+            rejectReason = "Низький R:R (${String.format(Locale.US, "%.2f", targetRr)} < 1.00 — TP коротший за SL)"
+        }
         if (setupValid && exFeeDragR >= 0.015 && netExpectedEvR < -0.05) {
             setupValid = false
             rejectReason = "Комісія ${ExchangeConfig.displayName(settings.exchange)} з'їдає EV (Net ${String.format(Locale.US, "%+.2f", netExpectedEvR)}R)"

@@ -64,11 +64,7 @@ class PcBridgeServer(private val context: Context) {
                 while (running.get()) {
                     try {
                         val client = ss.accept()
-                        if (isLocalLanAddress(client.inetAddress)) {
-                            pool.execute { handleClient(client) }
-                        } else {
-                            try { client.close() } catch (_: Exception) {}
-                        }
+                        pool.execute { handleClient(client) }
                     } catch (_: Exception) {
                         if (!running.get()) break
                     }
@@ -195,7 +191,7 @@ class PcBridgeServer(private val context: Context) {
         try {
             socket.soTimeout = 5000
             socket.tcpNoDelay = true
-            try { socket.setSoLinger(true, 2) } catch (_: Exception) {}
+            try { socket.setSoLinger(false, 0) } catch (_: Exception) {}
 
             val input = BufferedInputStream(socket.getInputStream(), 8192)
             val out = BufferedOutputStream(socket.getOutputStream(), 16384)
@@ -232,14 +228,8 @@ class PcBridgeServer(private val context: Context) {
                 sendResponse(out, 200, "text/html; charset=utf-8", pcHtmlCache)
             }
 
-            // Graceful TCP half-close + drain prevents Linux RST (Chrome ERR_CONNECTION_CLOSED)
             try {
                 socket.shutdownOutput()
-                socket.soTimeout = 150
-                val drain = ByteArray(512)
-                while (input.read(drain) > 0) {
-                    // drain until client FIN or short timeout
-                }
             } catch (_: Exception) {
             }
         } catch (_: Exception) {

@@ -354,24 +354,24 @@ object StructuralTargetEngine {
 
         when {
             isSwingFull -> {
-                minSlDist = max(safeAtr * 1.15, makerEntry * 0.0090)
-                maxSlDist = max(safeAtr * 2.15, makerEntry * 0.0320)
-                fallbackSlDist = max(safeAtr * 1.50, makerEntry * 0.0110)
+                minSlDist = max(safeAtr * 1.10, makerEntry * 0.0085)
+                maxSlDist = max(safeAtr * 2.00, makerEntry * 0.0300)
+                fallbackSlDist = max(safeAtr * 1.40, makerEntry * 0.0105)
             }
             isSwingCalm -> {
-                minSlDist = max(safeAtr * 1.10, makerEntry * 0.0085)
-                maxSlDist = max(safeAtr * 1.95, makerEntry * 0.0280)
-                fallbackSlDist = max(safeAtr * 1.40, makerEntry * 0.0100)
+                minSlDist = max(safeAtr * 1.05, makerEntry * 0.0080)
+                maxSlDist = max(safeAtr * 1.85, makerEntry * 0.0260)
+                fallbackSlDist = max(safeAtr * 1.30, makerEntry * 0.0095)
             }
             isLiqSweep -> {
-                minSlDist = max(safeAtr * 1.25, makerEntry * 0.0100)
-                maxSlDist = max(safeAtr * 2.55, makerEntry * 0.0380)
-                fallbackSlDist = max(safeAtr * 1.85, makerEntry * 0.0150)
+                minSlDist = max(safeAtr * 1.05, makerEntry * 0.0085)
+                maxSlDist = max(safeAtr * 1.95, makerEntry * 0.0280)
+                fallbackSlDist = max(safeAtr * 1.35, makerEntry * 0.0110)
             }
             else -> {
-                minSlDist = max(safeAtr * 1.65, makerEntry * 0.0130)
-                maxSlDist = max(safeAtr * 2.85, makerEntry * 0.0420)
-                fallbackSlDist = max(safeAtr * 2.40, makerEntry * 0.0170)
+                minSlDist = max(safeAtr * 0.90, makerEntry * 0.0075)
+                maxSlDist = max(safeAtr * 1.65, makerEntry * 0.0220)
+                fallbackSlDist = max(safeAtr * 1.20, makerEntry * 0.0095)
             }
         }
 
@@ -525,9 +525,9 @@ object StructuralTargetEngine {
                 maxHoldHours = 48
             }
             else -> {
-                minTpDist = max(safeAtr * 0.65, makerEntry * exMinTpPct)
-                maxTpDist = max(safeAtr * 1.85, makerEntry * max(0.0220, exMinTpPct * 3.1))
-                idealTpDist = max(safeAtr * 0.95, makerEntry * (exMinTpPct * 1.25))
+                minTpDist = max(slDist * 1.05, max(safeAtr * 1.15, makerEntry * exMinTpPct))
+                maxTpDist = max(slDist * 2.40, max(safeAtr * 2.40, makerEntry * max(0.0260, exMinTpPct * 3.4)))
+                idealTpDist = max(slDist * 1.25, max(safeAtr * 1.45, makerEntry * (exMinTpPct * 1.45)))
                 maxHoldHours = 48
             }
         }
@@ -650,9 +650,9 @@ object StructuralTargetEngine {
         var tp2ClosePct = 0
 
         val minFeeClearedDist = max(makerEntry * exMinTpPct, safeAtr * 0.60)
-        val allowLadder = !isStormDef && finalRr >= 1.15 && finalTpDist > minFeeClearedDist * 1.45
+        val allowLadder = !isStormDef && finalRr >= 1.15 && finalTpDist > minFeeClearedDist * 1.25
 
-        if (allowLadder && finalRr >= 2.15) {
+        if (allowLadder && finalRr >= 2.00) {
             // TIER A: 3-Step Structural Swing Ladder (S2 TREND / wide CALM: >= 2.15R)
             val tp1Min = max(minFeeClearedDist, slDist * 0.70)
             val tp1Max = min(finalTpDist * 0.52, finalTpDist - max(safeAtr * 0.85, slDist * 0.65))
