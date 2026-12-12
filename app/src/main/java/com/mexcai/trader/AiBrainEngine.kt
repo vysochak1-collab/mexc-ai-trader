@@ -647,7 +647,6 @@ class AiBrainEngine(private val context: Context) {
             pdh = pdh,
             pdl = pdl,
             fundingBps = fundingBps,
-            nextFundingTime = ticker?.nextFundingTime ?: 0L,
             fundingZ30 = fundingZ30,
             volZ20 = volZ20
         )
@@ -982,6 +981,7 @@ class AiBrainEngine(private val context: Context) {
             setupValid = setupValid,
             rejectReason = rejectReason,
             fundingBps = fundingBps,
+            nextFundingTime = ticker?.nextFundingTime ?: 0L,
             obImbalance = obImbalance,
             createdAt = nowMs,
             ttlExpiresAt = nowMs + 15L * 60L * 1000L,
