@@ -311,8 +311,7 @@ object AppRuntime {
         val msg = "📅 Тижневий авто-профіт (${summary.prevWeekKey}): +$${String.format(java.util.Locale.US, "%.2f", addUsdt)} → Депозит $${String.format(java.util.Locale.US, "%.2f", updated.depositUsdt)}"
         lastScanStatus = msg
         ioExecutor.execute {
-            telegram.sendHtml(updated, "<b>$msg</b>
-Оновлено розміри позицій на новий тиждень (частка реінвесту: ${String.format(java.util.Locale.US, "%.0f", updated.weeklyCompoundSharePct)}%).")
+            telegram.sendHtml(updated, "<b>$msg</b>\nОновлено розміри позицій на новий тиждень (частка реінвесту: ${String.format(java.util.Locale.US, "%.0f", updated.weeklyCompoundSharePct)}%).")
         }
         notifyListeners()
         return Pair(true, msg)
