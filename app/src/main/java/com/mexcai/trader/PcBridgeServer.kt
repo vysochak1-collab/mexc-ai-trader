@@ -278,7 +278,7 @@ class PcBridgeServer(private val context: Context) {
                     if (AppRuntime.scannerRunning.get()) {
                         try {
                             context.startService(android.content.Intent(context, MonitorService::class.java).apply {
-                                action = MonitorService.ACTION_SWITCH_EXCHANGE
+                                this.action = MonitorService.ACTION_SWITCH_EXCHANGE
                             })
                         } catch (_: Exception) {}
                     }

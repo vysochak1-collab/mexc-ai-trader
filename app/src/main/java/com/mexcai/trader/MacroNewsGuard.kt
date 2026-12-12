@@ -146,7 +146,7 @@ object MacroNewsGuard {
             val label = "${upcoming.name} (${sdf.format(Date(upcoming.tsMs))} UTC)"
             return MacroGuardStatus(
                 inBlackout = false,
-                preWarning = diffMs in 0..warnMs,
+                preWarning = diffMs in 0L..warnMs,
                 activeEventName = "",
                 minutesToNext = mins,
                 nextEventName = label,

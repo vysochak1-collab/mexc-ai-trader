@@ -387,7 +387,9 @@ class MonitorService : Service() {
      * Automatic 15s REST Fallback (only active if WebSocket is disconnected / blocked by network).
      */
     private fun refreshTickersViaRestFallback() {
-        val tickers = AppRuntime.api.fetchAllTickers(scanExchange)
+        val settings = AppRuntime.prefs.load()
+        val activeEx = ExchangeConfig.normalize(settings.exchange)
+        val tickers = AppRuntime.api.fetchAllTickers(activeEx)
         if (tickers.isEmpty()) return
         AppRuntime.replaceTickersAtomic(tickers)
 
@@ -395,8 +397,6 @@ class MonitorService : Service() {
         val now = System.currentTimeMillis()
         val needsCandleReconcile = lastTickEvalMs > 0L && (now - lastTickEvalMs) > 90_000L
         lastTickEvalMs = now
-        val settings = AppRuntime.prefs.load()
-        val activeEx = ExchangeConfig.normalize(settings.exchange)
         val btcTick = tickers["BTCUSDT"]
 
         for (sig in openSignals) {
@@ -688,7 +688,7 @@ class MonitorService : Service() {
             val wsOnlineNow = wsClient?.isConnected() == true
             val needRestMeta = !wsOnlineNow || AppRuntime.latestTickers.size < 80 || (startMs - lastRestFundingSyncMs) >= 180_000L
             if (needRestMeta) {
-                val tickers = AppRuntime.api.fetchAllTickers()
+                val tickers = AppRuntime.api.fetchAllTickers(scanExchange)
                 if (tickers.isNotEmpty()) {
                     AppRuntime.mergeRestMetadata(tickers, preserveWsPrice = wsOnlineNow)
                     lastRestFundingSyncMs = System.currentTimeMillis()
