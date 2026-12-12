@@ -34,6 +34,15 @@ class PrefsManager(context: Context) {
                 .putBoolean("migratedOpt75Wl", true)
                 .apply()
         }
+        if (savedWl.contains("MKRUSDT", ignoreCase = true) || savedWl.contains("FTMUSDT", ignoreCase = true) || savedWl.contains("EOSUSDT", ignoreCase = true)) {
+            val cleaned = savedWl.split(",")
+                .map { it.trim().uppercase(Locale.US) }
+                .filter { it.isNotBlank() && !AssetFilter.isDelisted(it) }
+                .toMutableList()
+            if (!cleaned.contains("SKYUSDT")) cleaned.add("SKYUSDT")
+            savedWl = cleaned.distinct().joinToString(",")
+            prefs.edit().putString(key, savedWl).apply()
+        }
         return if (savedWl.isBlank()) defaultWl else savedWl
     }
 

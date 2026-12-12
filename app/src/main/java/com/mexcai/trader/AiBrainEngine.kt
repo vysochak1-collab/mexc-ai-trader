@@ -981,7 +981,7 @@ class AiBrainEngine(private val context: Context) {
             setupValid = setupValid,
             rejectReason = rejectReason,
             fundingBps = fundingBps,
-            nextFundingTime = ticker?.nextFundingTime ?: 0L,
+            nextFundingTime = ticker?.nextFundingTime?.takeIf { it > nowMs } ?: (((nowMs / 28_800_000L) + 1L) * 28_800_000L),
             obImbalance = obImbalance,
             createdAt = nowMs,
             ttlExpiresAt = nowMs + 15L * 60L * 1000L,

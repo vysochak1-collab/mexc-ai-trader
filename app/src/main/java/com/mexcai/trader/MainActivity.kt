@@ -789,15 +789,11 @@ class MainActivity : AppCompatActivity() {
                 pushStateToJs()
             }
             if (AppRuntime.scannerRunning.get()) {
-                if (exChanged) {
-                    try {
-                        startService(Intent(this@MainActivity, MonitorService::class.java).apply {
-                            action = MonitorService.ACTION_SWITCH_EXCHANGE
-                        })
-                    } catch (_: Exception) {}
-                } else {
-                    startScanner()
-                }
+                try {
+                    startService(Intent(this@MainActivity, MonitorService::class.java).apply {
+                        action = if (exChanged) MonitorService.ACTION_SWITCH_EXCHANGE else MonitorService.ACTION_SYNC_PC_BRIDGE
+                    })
+                } catch (_: Exception) {}
             }
         }
 

@@ -2,6 +2,8 @@ package com.mexcai.trader
 
 import android.content.Context
 import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
@@ -24,6 +26,7 @@ class PcBridgeServer(private val context: Context) {
     private var acceptThread: Thread? = null
     private var httpPool: ExecutorService? = null
     private var currentPort = 8765
+    @Volatile private var localIpPrefix: String = "192.168."
 
     private val pcHtmlCache: String by lazy {
         try {
@@ -33,18 +36,27 @@ class PcBridgeServer(private val context: Context) {
         }
     }
 
+    @Synchronized
     fun start(port: Int): String {
-        if (running.get() && currentPort == port) {
-            return buildUrl(port)
+        val safePort = port.coerceIn(1024, 65000)
+        if (running.get() && currentPort == safePort && serverSocket?.isClosed == false) {
+            val url = buildUrl(safePort)
+            AppRuntime.pcServerUrl = url
+            return url
         }
         stop()
-        currentPort = port
+        currentPort = safePort
         return try {
+            val localIp = getLocalIpAddress()
+            if (localIp != null && localIp.count { it == '.' } == 3) {
+                localIpPrefix = localIp.substringBeforeLast(".") + "."
+            }
+            // Bind explicitly to IPv4 0.0.0.0 so Android OEM kernels never drop IPv4 LAN clients
             val ss = ServerSocket().apply {
                 reuseAddress = true
-                bind(InetSocketAddress(port), 32)
+                bind(InetSocketAddress(InetAddress.getByName("0.0.0.0"), safePort), 50)
             }
-            val pool = Executors.newFixedThreadPool(12)
+            val pool = Executors.newFixedThreadPool(16)
             serverSocket = ss
             httpPool = pool
             running.set(true)
@@ -62,18 +74,20 @@ class PcBridgeServer(private val context: Context) {
                     }
                 }
             }.apply {
+                name = "PcBridgeAccept"
                 isDaemon = true
                 start()
             }
-            val url = buildUrl(port)
+            val url = buildUrl(safePort)
             AppRuntime.pcServerUrl = url
             url
         } catch (e: Exception) {
-            AppRuntime.pcServerUrl = "Помилка порту $port: ${e.message}"
+            AppRuntime.pcServerUrl = "Помилка порту $safePort: ${e.message}"
             AppRuntime.pcServerUrl
         }
     }
 
+    @Synchronized
     fun stop() {
         running.set(false)
         try {
@@ -89,10 +103,6 @@ class PcBridgeServer(private val context: Context) {
         AppRuntime.pcServerUrl = ""
     }
 
-    /**
-     * Handles IPv4, IPv6, and Android dual-stack IPv4-mapped IPv6 (e.g. ::ffff:192.168.1.x)
-     * so LAN browsers on the same Wi-Fi are never dropped with ERR_CONNECTION_CLOSED.
-     */
     private fun isLocalLanAddress(addr: InetAddress?): Boolean {
         if (addr == null) return false
         if (addr.isLoopbackAddress || addr.isSiteLocalAddress || addr.isLinkLocalAddress) return true
@@ -100,9 +110,11 @@ class PcBridgeServer(private val context: Context) {
         val clean = raw.removePrefix("::ffff:")
         return clean == "127.0.0.1" ||
             clean == "::1" ||
+            clean.startsWith(localIpPrefix) ||
             clean.startsWith("192.168.") ||
             clean.startsWith("10.") ||
             clean.startsWith("172.") ||
+            clean.startsWith("100.") ||
             clean.startsWith("169.254.") ||
             clean.startsWith("fe80:") ||
             clean.startsWith("fc") ||
@@ -110,13 +122,13 @@ class PcBridgeServer(private val context: Context) {
     }
 
     private fun readHttpRequest(input: InputStream): Triple<String, String, String>? {
-        val headerBuf = ByteArrayOutputStream()
+        val headerBuf = ByteArrayOutputStream(1024)
         var b: Int
         var state = 0
         while (headerBuf.size() < 32768) {
             b = input.read()
             if (b == -1) break
-            // Fast-reject TLS ClientHello (0x16) if browser attempted https:// on plain HTTP port
+            // Reject raw TLS ClientHello (0x16) if browser attempted https:// on plain HTTP port
             if (headerBuf.size() == 0 && b == 0x16) return null
             headerBuf.write(b)
             state = when (state) {
@@ -181,10 +193,12 @@ class PcBridgeServer(private val context: Context) {
 
     private fun handleClient(socket: Socket) {
         try {
-            socket.soTimeout = 4000
+            socket.soTimeout = 5000
             socket.tcpNoDelay = true
-            val input = socket.getInputStream()
-            val out = socket.getOutputStream()
+            try { socket.setSoLinger(true, 2) } catch (_: Exception) {}
+
+            val input = BufferedInputStream(socket.getInputStream(), 8192)
+            val out = BufferedOutputStream(socket.getOutputStream(), 16384)
 
             val parsed = readHttpRequest(input) ?: return
             val (method, rawTarget, bodyStr) = parsed
@@ -193,38 +207,43 @@ class PcBridgeServer(private val context: Context) {
 
             if (method == "OPTIONS" || path == "/favicon.ico") {
                 sendResponse(out, 204, "text/plain", "")
-                return
-            }
-
-            if (path == "/api/action") {
+            } else if (path == "/ping") {
+                val pong = JSONObject()
+                    .put("ok", true)
+                    .put("version", BuildConfig.VERSION_NAME)
+                    .put("exchange", AppRuntime.activeExchange())
+                    .toString()
+                sendResponse(out, 200, "application/json; charset=utf-8", pong)
+            } else if (path == "/api/action") {
                 val resp = if (method == "POST" && bodyStr.isNotBlank()) {
                     handlePcAction(bodyStr, queryParams)
                 } else {
                     handlePcAction("", queryParams)
                 }
                 sendResponse(out, 200, "application/json; charset=utf-8", resp)
-                return
+            } else if (path == "/api/state") {
+                val stateJson = try {
+                    AppRuntime.buildFullStateJson().toString()
+                } catch (e: Exception) {
+                    JSONObject().put("ok", false).put("error", e.message ?: "state_error").toString()
+                }
+                sendResponse(out, 200, "application/json; charset=utf-8", stateJson)
+            } else {
+                sendResponse(out, 200, "text/html; charset=utf-8", pcHtmlCache)
             }
 
-            when (path) {
-                "/api/state" -> {
-                    val stateJson = try {
-                        AppRuntime.buildFullStateJson().toString()
-                    } catch (e: Exception) {
-                        JSONObject().put("ok", false).put("error", e.message ?: "state_error").toString()
-                    }
-                    sendResponse(out, 200, "application/json; charset=utf-8", stateJson)
+            // Graceful TCP half-close + drain prevents Linux RST (Chrome ERR_CONNECTION_CLOSED)
+            try {
+                socket.shutdownOutput()
+                socket.soTimeout = 150
+                val drain = ByteArray(512)
+                while (input.read(drain) > 0) {
+                    // drain until client FIN or short timeout
                 }
-                else -> {
-                    sendResponse(out, 200, "text/html; charset=utf-8", pcHtmlCache)
-                }
+            } catch (_: Exception) {
             }
         } catch (_: Exception) {
         } finally {
-            try {
-                socket.shutdownOutput()
-            } catch (_: Exception) {
-            }
             try {
                 socket.close()
             } catch (_: Exception) {
@@ -354,7 +373,14 @@ class PcBridgeServer(private val context: Context) {
             append("Connection: close\r\n\r\n")
         }
         out.write(headers.toByteArray(Charsets.UTF_8))
-        if (bytes.isNotEmpty()) out.write(bytes)
+        if (bytes.isNotEmpty()) {
+            var offset = 0
+            while (offset < bytes.size) {
+                val chunk = minOf(8192, bytes.size - offset)
+                out.write(bytes, offset, chunk)
+                offset += chunk
+            }
+        }
         out.flush()
     }
 
@@ -365,22 +391,26 @@ class PcBridgeServer(private val context: Context) {
 
     private fun getLocalIpAddress(): String? {
         return try {
+            var fallbackIp: String? = null
             val interfaces = NetworkInterface.getNetworkInterfaces()
             while (interfaces.hasMoreElements()) {
                 val nif = interfaces.nextElement()
                 if (!nif.isUp || nif.isLoopback) continue
+                val ifName = (nif.name ?: "").lowercase(Locale.US)
+                val isWifi = ifName.startsWith("wlan") || ifName.startsWith("wifi") || ifName.startsWith("ap") || ifName.startsWith("eth")
                 val addrs = nif.inetAddresses
                 while (addrs.hasMoreElements()) {
                     val addr = addrs.nextElement()
                     if (addr is Inet4Address && !addr.isLoopbackAddress) {
                         val host = addr.hostAddress ?: continue
                         if (host.startsWith("192.168.") || host.startsWith("10.") || host.startsWith("172.")) {
-                            return host
+                            if (isWifi) return host
+                            if (fallbackIp == null) fallbackIp = host
                         }
                     }
                 }
             }
-            null
+            fallbackIp
         } catch (_: Exception) {
             null
         }

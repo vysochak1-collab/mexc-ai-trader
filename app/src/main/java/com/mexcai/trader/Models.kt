@@ -155,7 +155,16 @@ object AssetFilter {
             norm.startsWith("EUR") || norm.startsWith("GBP") || norm.startsWith("JPY")
     }
 
-    fun isExcluded(symbol: String): Boolean = isMajor(symbol) || isTradFi(symbol)
+    val EXCLUDED_DELISTED = setOf(
+        "MKRUSDT", "EOSUSDT", "FTMUSDT", "OCEANUSDT", "AGIXUSDT", "RNDRUSDT", "OMGUSDT", "LUNAUSDT"
+    )
+
+    fun isDelisted(symbol: String): Boolean {
+        val norm = symbol.trim().uppercase(Locale.US).replace("_", "")
+        return EXCLUDED_DELISTED.contains(norm)
+    }
+
+    fun isExcluded(symbol: String): Boolean = isMajor(symbol) || isTradFi(symbol) || isDelisted(symbol)
 
     fun exclusionTag(symbol: String): String = when {
         isMajor(symbol) -> "MAJOR"

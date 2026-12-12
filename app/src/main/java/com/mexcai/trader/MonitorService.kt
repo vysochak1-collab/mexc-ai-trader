@@ -89,16 +89,31 @@ class MonitorService : Service() {
                 }
                 return START_STICKY
             }
+            ACTION_SYNC_PC_BRIDGE -> {
+                val sNow = AppRuntime.prefs.load()
+                scope.launch(Dispatchers.IO) {
+                    if (sNow.pcBroadcastEnabled) {
+                        pcServer?.start(sNow.pcPort)
+                    } else {
+                        pcServer?.stop()
+                    }
+                    AppRuntime.notifyListeners()
+                }
+                return START_STICKY
+            }
         }
 
         val settings = AppRuntime.prefs.load()
-        if (settings.pcBroadcastEnabled) {
-            pcServer?.start(settings.pcPort)
-        } else {
-            pcServer?.stop()
+        scope.launch(Dispatchers.IO) {
+            if (settings.pcBroadcastEnabled) {
+                pcServer?.start(settings.pcPort)
+            } else {
+                pcServer?.stop()
+            }
+            AppRuntime.notifyListeners()
         }
 
-        val notif = buildForegroundNotification("⚡ ${ExchangeConfig.displayName(settings.exchange)} WS v26.0 • ${AppRuntime.brain.detectCurrentSession()}")
+        val notif = buildForegroundNotification("⚡ ${ExchangeConfig.displayName(settings.exchange)} WS v26.1 • ${AppRuntime.brain.detectCurrentSession()}")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(FG_NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
@@ -763,8 +778,12 @@ class MonitorService : Service() {
                             if (!AppRuntime.scannerRunning.get() || AppRuntime.activeExchange() != scanExchange) return@withPermit null
                             if (AppRuntime.journal.hasRecentSignal(sym)) return@withPermit null
 
-                            // Fast Zero-API Pre-Filter: skip illiquid coins BEFORE making any kline/depth HTTP calls!
+                            // Fast Zero-API Pre-Filter: skip delisted/unlisted or illiquid coins on active exchange!
+                            if (AssetFilter.isDelisted(sym)) return@withPermit null
                             val preTick = tickersSnap[sym] ?: tickersSnap[ExchangeConfig.toLinearContractSymbol(sym)]
+                            if (tickersSnap.size >= 40 && (preTick == null || preTick.lastPrice <= 0.0)) {
+                                return@withPermit null
+                            }
                             if (preTick != null && preTick.volume24h > 0.0 && preTick.volume24h < settings.minVolume24hUsd) {
                                 return@withPermit null
                             }
@@ -954,7 +973,7 @@ class MonitorService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CH_FOREGROUND)
-            .setContentTitle("${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI Trader v26.0 ULTRA-100")
+            .setContentTitle("${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI Trader v26.1 ULTRA-100")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setOngoing(true)
@@ -1027,5 +1046,6 @@ class MonitorService : Service() {
         const val ACTION_SCAN_NOW = "com.mexcai.trader.SCAN_NOW"
         const val ACTION_SYNC_WS = "com.mexcai.trader.SYNC_WS"
         const val ACTION_SWITCH_EXCHANGE = "com.mexcai.trader.SWITCH_EXCHANGE"
+        const val ACTION_SYNC_PC_BRIDGE = "com.mexcai.trader.SYNC_PC_BRIDGE"
     }
 }
