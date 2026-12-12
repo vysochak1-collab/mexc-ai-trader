@@ -7,25 +7,42 @@ import java.util.Locale
 class PrefsManager(context: Context) {
     private val prefs = context.getSharedPreferences("mexc_ai_trader_prefs", Context.MODE_PRIVATE)
 
-    fun load(): AppSettings {
-        var savedWl = prefs.getString("watchlistCsv", AppSettings.DEFAULT_WATCHLIST)
-            ?: AppSettings.DEFAULT_WATCHLIST
+    private fun watchlistKey(exchange: String): String = when (ExchangeConfig.normalize(exchange)) {
+        ExchangeConfig.BYBIT -> "watchlistCsv_BYBIT"
+        ExchangeConfig.BINANCE -> "watchlistCsv_BINANCE"
+        else -> "watchlistCsv"
+    }
 
-        if (savedWl == AppSettings.LEGACY_MAJOR_WATCHLIST ||
-            (savedWl.startsWith("BTCUSDT,ETHUSDT,SOLUSDT") && !prefs.getBoolean("migratedMidCapWl", false)) ||
-            (savedWl == AppSettings.LEGACY_35_WATCHLIST && !prefs.getBoolean("migratedOpt75Wl", false)) ||
-            (savedWl == AppSettings.LEGACY_45_WATCHLIST && !prefs.getBoolean("migratedOpt75Wl", false))
+    private fun loadWatchlistForExchange(exchange: String): String {
+        val normEx = ExchangeConfig.normalize(exchange)
+        val key = watchlistKey(normEx)
+        val defaultWl = ExchangeConfig.defaultWatchlist(normEx)
+        var savedWl = prefs.getString(key, null) ?: defaultWl
+
+        if (normEx == ExchangeConfig.MEXC && (
+                savedWl == AppSettings.LEGACY_MAJOR_WATCHLIST ||
+                    (savedWl.startsWith("BTCUSDT,ETHUSDT,SOLUSDT") && !prefs.getBoolean("migratedMidCapWl", false)) ||
+                    (savedWl == AppSettings.LEGACY_35_WATCHLIST && !prefs.getBoolean("migratedOpt75Wl", false)) ||
+                    (savedWl == AppSettings.LEGACY_45_WATCHLIST && !prefs.getBoolean("migratedOpt75Wl", false))
+                )
         ) {
-            savedWl = AppSettings.DEFAULT_WATCHLIST
+            savedWl = defaultWl
             prefs.edit()
-                .putString("watchlistCsv", savedWl)
+                .putString(key, savedWl)
                 .putBoolean("migratedMidCapWl", true)
                 .putBoolean("migratedOpt45Wl", true)
                 .putBoolean("migratedOpt75Wl", true)
                 .apply()
         }
+        return if (savedWl.isBlank()) defaultWl else savedWl
+    }
+
+    fun load(): AppSettings {
+        val exchange = ExchangeConfig.normalize(prefs.getString("exchange", ExchangeConfig.MEXC))
+        val savedWl = loadWatchlistForExchange(exchange)
 
         return AppSettings(
+            exchange = exchange,
             githubOwner = prefs.getString("githubOwner", "vysochak1-collab") ?: "vysochak1-collab",
             githubRepo = prefs.getString("githubRepo", "mexc-ai-trader") ?: "mexc-ai-trader",
             githubToken = prefs.getString("githubToken", "") ?: "",
@@ -67,9 +84,40 @@ class PrefsManager(context: Context) {
             pcPort = prefs.getInt("pcPort", 8765),
             pcBroadcastEnabled = prefs.getBoolean("pcBroadcastEnabled", true),
             makerDiscountPct = prefs.getFloat("makerDiscountPct", 0.0012f).toDouble(),
-            watchlistCsv = savedWl
+            watchlistCsv = savedWl,
+            minSignalGrade = (prefs.getString("minSignalGrade", "B_PLUS") ?: "B_PLUS").let {
+                if (it == "A_ONLY" || it == "B_PLUS" || it == "ALL") it else "ALL"
+            },
+            dailyLossCapEnabled = prefs.getBoolean("dailyLossCapEnabled", true),
+            dailyLossCapR = prefs.getFloat("dailyLossCapR", 3.0f).toDouble().coerceIn(1.0, 10.0),
+            dailyLossCapPct = prefs.getFloat("dailyLossCapPct", 4.0f).toDouble().coerceIn(1.0, 15.0),
+            recovery2xEnabled = prefs.getBoolean("recovery2xEnabled", false),
+            aiAutoRiskScaleEnabled = prefs.getBoolean("aiAutoRiskScaleEnabled", true),
+            aiAutoRiskMaxPct = prefs.getFloat("aiAutoRiskMaxPct", 3.0f).toDouble().coerceIn(1.0, 3.0),
+            aiAutoRiskMinTrades = prefs.getInt("aiAutoRiskMinTrades", 30).coerceIn(10, 150),
+            weeklyAutoCompoundEnabled = prefs.getBoolean("weeklyAutoCompoundEnabled", true),
+            weeklyCompoundSharePct = prefs.getFloat("weeklyCompoundSharePct", 100.0f).toDouble().coerceIn(10.0, 100.0),
+            lastWeeklyCompoundKey = prefs.getString("lastWeeklyCompoundKey", "") ?: "",
+            lastWeeklyAddedUsdt = prefs.getFloat("lastWeeklyAddedUsdt", 0.0f).toDouble(),
+            lastWeeklyCompoundAt = prefs.getLong("lastWeeklyCompoundAt", 0L),
+            trailingStopEnabled = prefs.getBoolean("trailingStopEnabled", true),
+            macroNewsGuardEnabled = prefs.getBoolean("macroNewsGuardEnabled", true),
+            autoRestartOnBoot = prefs.getBoolean("autoRestartOnBoot", true),
+            fundingInPnlEnabled = prefs.getBoolean("fundingInPnlEnabled", true)
         )
     }
+
+    fun updateExchange(exchangeCode: String): AppSettings {
+        val norm = ExchangeConfig.normalize(exchangeCode)
+        prefs.edit().putString("exchange", norm).apply()
+        return load()
+    }
+
+    fun setScannerRunningPersisted(running: Boolean) {
+        prefs.edit().putBoolean("wasScannerRunning", running).apply()
+    }
+
+    fun wasScannerRunning(): Boolean = prefs.getBoolean("wasScannerRunning", false)
 
     fun updateDeposit(amountUsdt: Double): AppSettings {
         val safe = if (amountUsdt.isFinite()) amountUsdt.coerceIn(10.0, 10_000_000.0) else 500.0
@@ -77,9 +125,28 @@ class PrefsManager(context: Context) {
         return load()
     }
 
-    fun resetToMidCapWatchlist(): AppSettings {
+    fun updateMinSignalGrade(grade: String): AppSettings {
+        val norm = grade.trim().uppercase(Locale.US).let { if (it == "A_ONLY" || it == "B_PLUS") it else "ALL" }
+        prefs.edit().putString("minSignalGrade", norm).apply()
+        return load()
+    }
+
+    fun recordWeeklyCompound(weekKey: String, addedUsdt: Double, newDepositUsdt: Double): AppSettings {
+        val safeDep = if (newDepositUsdt.isFinite()) newDepositUsdt.coerceIn(10.0, 10_000_000.0) else load().depositUsdt
+        val safeAdded = if (addedUsdt.isFinite()) addedUsdt else 0.0
         prefs.edit()
-            .putString("watchlistCsv", AppSettings.DEFAULT_WATCHLIST)
+            .putFloat("depositUsdt", safeDep.toFloat())
+            .putString("lastWeeklyCompoundKey", weekKey)
+            .putFloat("lastWeeklyAddedUsdt", safeAdded.toFloat())
+            .putLong("lastWeeklyCompoundAt", System.currentTimeMillis())
+            .apply()
+        return load()
+    }
+
+    fun resetToMidCapWatchlist(): AppSettings {
+        val ex = ExchangeConfig.normalize(prefs.getString("exchange", ExchangeConfig.MEXC))
+        prefs.edit()
+            .putString(watchlistKey(ex), ExchangeConfig.defaultWatchlist(ex))
             .putBoolean("excludeMajorsAndTradFi", true)
             .putBoolean("migratedMidCapWl", true)
             .apply()
@@ -89,7 +156,16 @@ class PrefsManager(context: Context) {
     fun saveFromJson(jsonStr: String): AppSettings {
         val o = JSONObject(jsonStr)
         val cur = load()
+        val nextExchange = ExchangeConfig.normalize(o.optString("exchange", cur.exchange))
+        val exchangeChanged = nextExchange != cur.exchange
+        val incomingWl = o.optString("watchlistCsv", "").uppercase(Locale.US).replace(" ", "")
+        val resolvedWl = when {
+            exchangeChanged -> loadWatchlistForExchange(nextExchange)
+            incomingWl.isNotBlank() -> incomingWl
+            else -> cur.watchlistCsv
+        }
         val updated = AppSettings(
+            exchange = nextExchange,
             githubOwner = o.optString("githubOwner", cur.githubOwner).trim(),
             githubRepo = o.optString("githubRepo", cur.githubRepo).trim(),
             githubToken = o.optString("githubToken", cur.githubToken).trim(),
@@ -125,9 +201,29 @@ class PrefsManager(context: Context) {
             pcPort = o.optInt("pcPort", cur.pcPort).coerceIn(1024, 65000),
             pcBroadcastEnabled = o.optBoolean("pcBroadcastEnabled", cur.pcBroadcastEnabled),
             makerDiscountPct = o.optDouble("makerDiscountPct", cur.makerDiscountPct).coerceIn(0.0, 0.01),
-            watchlistCsv = o.optString("watchlistCsv", cur.watchlistCsv).uppercase(Locale.US).replace(" ", "")
+            watchlistCsv = resolvedWl,
+            minSignalGrade = o.optString("minSignalGrade", cur.minSignalGrade).uppercase(Locale.US).let {
+                if (it == "A_ONLY" || it == "B_PLUS" || it == "ALL") it else "ALL"
+            },
+            dailyLossCapEnabled = o.optBoolean("dailyLossCapEnabled", cur.dailyLossCapEnabled),
+            dailyLossCapR = o.optDouble("dailyLossCapR", cur.dailyLossCapR).coerceIn(1.0, 10.0),
+            dailyLossCapPct = o.optDouble("dailyLossCapPct", cur.dailyLossCapPct).coerceIn(1.0, 15.0),
+            recovery2xEnabled = o.optBoolean("recovery2xEnabled", cur.recovery2xEnabled),
+            aiAutoRiskScaleEnabled = o.optBoolean("aiAutoRiskScaleEnabled", cur.aiAutoRiskScaleEnabled),
+            aiAutoRiskMaxPct = o.optDouble("aiAutoRiskMaxPct", cur.aiAutoRiskMaxPct).coerceIn(1.0, 3.0),
+            aiAutoRiskMinTrades = o.optInt("aiAutoRiskMinTrades", cur.aiAutoRiskMinTrades).coerceIn(10, 150),
+            weeklyAutoCompoundEnabled = o.optBoolean("weeklyAutoCompoundEnabled", cur.weeklyAutoCompoundEnabled),
+            weeklyCompoundSharePct = o.optDouble("weeklyCompoundSharePct", cur.weeklyCompoundSharePct).coerceIn(10.0, 100.0),
+            lastWeeklyCompoundKey = cur.lastWeeklyCompoundKey,
+            lastWeeklyAddedUsdt = cur.lastWeeklyAddedUsdt,
+            lastWeeklyCompoundAt = cur.lastWeeklyCompoundAt,
+            trailingStopEnabled = o.optBoolean("trailingStopEnabled", cur.trailingStopEnabled),
+            macroNewsGuardEnabled = o.optBoolean("macroNewsGuardEnabled", cur.macroNewsGuardEnabled),
+            autoRestartOnBoot = o.optBoolean("autoRestartOnBoot", cur.autoRestartOnBoot),
+            fundingInPnlEnabled = o.optBoolean("fundingInPnlEnabled", cur.fundingInPnlEnabled)
         )
         prefs.edit()
+            .putString("exchange", updated.exchange)
             .putString("githubOwner", updated.githubOwner)
             .putString("githubRepo", updated.githubRepo)
             .putString("githubToken", updated.githubToken)
@@ -166,7 +262,21 @@ class PrefsManager(context: Context) {
             .putInt("pcPort", updated.pcPort)
             .putBoolean("pcBroadcastEnabled", updated.pcBroadcastEnabled)
             .putFloat("makerDiscountPct", updated.makerDiscountPct.toFloat())
-            .putString("watchlistCsv", updated.watchlistCsv)
+            .putString(watchlistKey(updated.exchange), updated.watchlistCsv)
+            .putString("minSignalGrade", updated.minSignalGrade)
+            .putBoolean("dailyLossCapEnabled", updated.dailyLossCapEnabled)
+            .putFloat("dailyLossCapR", updated.dailyLossCapR.toFloat())
+            .putFloat("dailyLossCapPct", updated.dailyLossCapPct.toFloat())
+            .putBoolean("recovery2xEnabled", updated.recovery2xEnabled)
+            .putBoolean("aiAutoRiskScaleEnabled", updated.aiAutoRiskScaleEnabled)
+            .putFloat("aiAutoRiskMaxPct", updated.aiAutoRiskMaxPct.toFloat())
+            .putInt("aiAutoRiskMinTrades", updated.aiAutoRiskMinTrades)
+            .putBoolean("weeklyAutoCompoundEnabled", updated.weeklyAutoCompoundEnabled)
+            .putFloat("weeklyCompoundSharePct", updated.weeklyCompoundSharePct.toFloat())
+            .putBoolean("trailingStopEnabled", updated.trailingStopEnabled)
+            .putBoolean("macroNewsGuardEnabled", updated.macroNewsGuardEnabled)
+            .putBoolean("autoRestartOnBoot", updated.autoRestartOnBoot)
+            .putBoolean("fundingInPnlEnabled", updated.fundingInPnlEnabled)
             .putBoolean("migratedMidCapWl", true)
             .apply()
         return updated

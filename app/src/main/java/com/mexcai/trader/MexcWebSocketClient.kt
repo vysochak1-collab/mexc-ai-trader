@@ -17,16 +17,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Production Real-Time MEXC Futures WebSocket Client (wss://contract.mexc.com/edge)
- * with automatic Binance Futures WebSocket backup (wss://fstream.binance.com/ws/!miniTicker@arr).
- *
- * Features:
- *  - Subscribes to all-market MEXC tickers (sub.tickers) + high-frequency single-symbol streams (sub.ticker)
- *    for open signals, BTCUSDT benchmark, and active Chart symbol.
- *  - Streams live lastPrice, fundingRate, holdVol (live Open Interest for OI Delta 1H), riseFallRate, volume24h.
- *  - Official MEXC JSON heartbeat {"method":"ping"} every 18s + 45s silent-drop watchdog.
- *  - Exponential backoff reconnect (2s -> 4s -> 8s -> 15s -> 30s) with automatic failover to Binance WS
- *    after 2 consecutive MEXC failures, and periodic recovery back to MEXC primary.
+ * Multi-Exchange Real-Time Futures WebSocket Client supporting:
+ *  - MEXC Futures:    wss://contract.mexc.com/edge (sub.tickers + sub.ticker, ping {"method":"ping"})
+ *  - Bybit V5 Linear: wss://stream.bybit.com/v5/public/linear (tickers.<SYM> snapshot+delta, ping {"op":"ping"})
+ *  - Binance USDT-M:  wss://fstream.binance.com/ws/!miniTicker@arr
  */
 class MexcWebSocketClient(
     private val onTickersReceived: (List<TickerSnapshot>) -> Unit,
@@ -35,48 +29,82 @@ class MexcWebSocketClient(
 
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(0, TimeUnit.MILLISECONDS) // Required for persistent WebSockets
+        .readTimeout(0, TimeUnit.MILLISECONDS)
         .writeTimeout(10, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .build()
 
     private val scheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r ->
-        Thread(r, "MexcWsHeartbeat").apply { isDaemon = true }
+        Thread(r, "ExchangeWsHeartbeat").apply { isDaemon = true }
     }
 
     private val shouldRun = AtomicBoolean(false)
     private val connected = AtomicBoolean(false)
-    private val consecutiveMexcFailures = AtomicInteger(0)
+    private val consecutivePrimaryFailures = AtomicInteger(0)
     private val reconnectAttempt = AtomicInteger(0)
 
     private val subLock = Any()
-    private val subscribedMexcSymbols = ConcurrentHashMap.newKeySet<String>()
-    private val desiredSymbols = ConcurrentHashMap.newKeySet<String>()
+    private val subscribedKeys = ConcurrentHashMap.newKeySet<String>()
+    private val desiredSymbols = LinkedHashSet<String>() // guarded by subLock so BTC + open trades stay first
 
+    @Volatile private var primaryExchange: String = ExchangeConfig.MEXC
+    @Volatile private var connectedExchange: String = ExchangeConfig.MEXC
     @Volatile private var activeSocket: WebSocket? = null
-    @Volatile private var usingBinanceBackup: Boolean = false
     @Volatile private var lastMessageAtMs: Long = 0L
     @Volatile private var disconnectedSinceMs: Long = 0L
 
     private var heartbeatTask: ScheduledFuture<*>? = null
     private var reconnectTask: ScheduledFuture<*>? = null
 
-    fun start(initialSymbols: Set<String> = emptySet()) {
-        desiredSymbols.clear()
-        desiredSymbols.add("BTCUSDT")
+    fun start(initialSymbols: Set<String> = emptySet(), exchange: String = AppRuntime.activeExchange()) {
+        val normEx = ExchangeConfig.normalize(exchange)
+        val exchangeChanged = normEx != primaryExchange
+        primaryExchange = normEx
+
+        val ordered = LinkedHashSet<String>()
+        ordered.add("BTCUSDT")
         initialSymbols.forEach { s ->
             val norm = s.uppercase(Locale.US).replace("_", "")
-            if (norm.endsWith("USDT")) desiredSymbols.add(norm)
+            if (norm.endsWith("USDT")) ordered.add(norm)
+        }
+        synchronized(subLock) {
+            desiredSymbols.clear()
+            desiredSymbols.addAll(ordered)
         }
 
         if (!shouldRun.compareAndSet(false, true)) {
-            syncSubscriptions(desiredSymbols)
+            if (exchangeChanged) {
+                restartForExchange(normEx, ordered)
+            } else {
+                syncSubscriptions(ordered)
+            }
             return
         }
-        consecutiveMexcFailures.set(0)
+        consecutivePrimaryFailures.set(0)
         reconnectAttempt.set(0)
-        usingBinanceBackup = false
         startHeartbeatWatchdog()
+        connectNow()
+    }
+
+    fun restartForExchange(exchange: String, symbols: Set<String> = emptySet()) {
+        val normEx = ExchangeConfig.normalize(exchange)
+        primaryExchange = normEx
+        synchronized(subLock) {
+            desiredSymbols.clear()
+            desiredSymbols.add("BTCUSDT")
+            symbols.forEach { s ->
+                val norm = s.uppercase(Locale.US).replace("_", "")
+                if (norm.endsWith("USDT")) desiredSymbols.add(norm)
+            }
+        }
+        if (!shouldRun.get()) return
+        consecutivePrimaryFailures.set(0)
+        reconnectAttempt.set(0)
+        reconnectTask?.cancel(false)
+        connected.set(false)
+        subscribedKeys.clear()
+        try { activeSocket?.cancel() } catch (_: Exception) {}
+        activeSocket = null
         connectNow()
     }
 
@@ -87,7 +115,7 @@ class MexcWebSocketClient(
         heartbeatTask = null
         reconnectTask?.cancel(false)
         reconnectTask = null
-        subscribedMexcSymbols.clear()
+        subscribedKeys.clear()
         try {
             activeSocket?.close(1000, "Scanner stopped")
         } catch (_: Exception) {
@@ -106,11 +134,8 @@ class MexcWebSocketClient(
 
     fun isConnected(): Boolean = connected.get() && (System.currentTimeMillis() - lastMessageAtMs) < 55_000L
 
-    /**
-     * Dynamically updates high-frequency sub.ticker subscriptions (open trades + chart symbol + BTCUSDT).
-     */
     fun syncSubscriptions(symbols: Set<String>) = synchronized(subLock) {
-        val nextSet = HashSet<String>()
+        val nextSet = LinkedHashSet<String>()
         nextSet.add("BTCUSDT")
         for (s in symbols) {
             val norm = s.uppercase(Locale.US).replace("_", "")
@@ -120,20 +145,41 @@ class MexcWebSocketClient(
         desiredSymbols.addAll(nextSet)
 
         val ws = activeSocket ?: return
-        if (!connected.get() || usingBinanceBackup) return
+        if (!connected.get()) return
 
-        val desiredMexc = nextSet.map { toMexcSym(it) }.toHashSet()
-        val toRemove = subscribedMexcSymbols.filter { !desiredMexc.contains(it) }
-        for (mSym in toRemove) {
-            sendMexcJson(ws, "unsub.ticker", mSym)
-            subscribedMexcSymbols.remove(mSym)
+        when (connectedExchange) {
+            ExchangeConfig.MEXC -> {
+                val desiredMexc = nextSet.map { ExchangeConfig.toMexcPair(it) }.toHashSet()
+                val toRemove = subscribedKeys.filter { !desiredMexc.contains(it) }
+                for (mSym in toRemove) {
+                    sendMexcJson(ws, "unsub.ticker", mSym)
+                    subscribedKeys.remove(mSym)
+                }
+                val toAdd = desiredMexc.filter { !subscribedKeys.contains(it) }
+                for (mSym in toAdd) {
+                    sendMexcJson(ws, "sub.ticker", mSym)
+                    subscribedKeys.add(mSym)
+                }
+                AppRuntime.wsSubscribedCount = subscribedKeys.size
+            }
+            ExchangeConfig.BYBIT -> {
+                val desiredTopics = nextSet.take(80).map { "tickers.${ExchangeConfig.toLinearContractSymbol(it)}" }.toHashSet()
+                val toRemove = subscribedKeys.filter { !desiredTopics.contains(it) }
+                if (toRemove.isNotEmpty()) {
+                    sendBybitTopicBatches(ws, "unsubscribe", toRemove)
+                    toRemove.forEach { subscribedKeys.remove(it) }
+                }
+                val toAdd = desiredTopics.filter { !subscribedKeys.contains(it) }
+                if (toAdd.isNotEmpty()) {
+                    sendBybitTopicBatches(ws, "subscribe", toAdd)
+                    subscribedKeys.addAll(toAdd)
+                }
+                AppRuntime.wsSubscribedCount = subscribedKeys.size
+            }
+            else -> {
+                AppRuntime.wsSubscribedCount = desiredSymbols.size
+            }
         }
-        val toAdd = desiredMexc.filter { !subscribedMexcSymbols.contains(it) }
-        for (mSym in toAdd) {
-            sendMexcJson(ws, "sub.ticker", mSym)
-            subscribedMexcSymbols.add(mSym)
-        }
-        AppRuntime.wsSubscribedCount = subscribedMexcSymbols.size
     }
 
     private fun startHeartbeatWatchdog() {
@@ -143,14 +189,14 @@ class MexcWebSocketClient(
             val ws = activeSocket
             val now = System.currentTimeMillis()
             if (connected.get() && ws != null) {
-                if (!usingBinanceBackup) {
-                    // MEXC Futures requires periodic JSON ping to keep connection alive
-                    try {
-                        ws.send("""{"method":"ping"}""")
-                    } catch (_: Exception) {
+                try {
+                    when (connectedExchange) {
+                        ExchangeConfig.MEXC -> ws.send("""{"method":"ping"}""")
+                        ExchangeConfig.BYBIT -> ws.send("""{"op":"ping"}""")
+                        else -> Unit
                     }
+                } catch (_: Exception) {
                 }
-                // Silent drop watchdog: if no messages/pongs for 45s -> force clean reconnect
                 if (lastMessageAtMs > 0L && (now - lastMessageAtMs) > 45_000L) {
                     markDisconnectedAndReconnect("Watchdog timeout")
                 }
@@ -158,23 +204,30 @@ class MexcWebSocketClient(
         }, 18, 18, TimeUnit.SECONDS)
     }
 
+    private fun pickTargetExchange(): String {
+        val fails = consecutivePrimaryFailures.get()
+        if (fails >= 2 && (fails % 4 != 0)) {
+            return when (primaryExchange) {
+                ExchangeConfig.BINANCE -> ExchangeConfig.BYBIT
+                else -> ExchangeConfig.BINANCE
+            }
+        }
+        return primaryExchange
+    }
+
     private fun connectNow() {
         if (!shouldRun.get()) return
-        try {
-            activeSocket?.cancel()
-        } catch (_: Exception) {
-        }
+        try { activeSocket?.cancel() } catch (_: Exception) {}
         activeSocket = null
-        subscribedMexcSymbols.clear()
+        subscribedKeys.clear()
 
-        // Failover to Binance Futures WS if MEXC WS failed twice consecutively; periodically retry MEXC
-        val useBinance = consecutiveMexcFailures.get() >= 2 && (consecutiveMexcFailures.get() % 4 != 0)
-        usingBinanceBackup = useBinance
+        val targetEx = pickTargetExchange()
+        connectedExchange = targetEx
 
-        val endpoint = if (useBinance) {
-            "wss://fstream.binance.com/ws/!miniTicker@arr"
-        } else {
-            "wss://contract.mexc.com/edge"
+        val endpoint = when (targetEx) {
+            ExchangeConfig.BYBIT -> "wss://stream.bybit.com/v5/public/linear"
+            ExchangeConfig.BINANCE -> "wss://fstream.binance.com/ws/!miniTicker@arr"
+            else -> "wss://contract.mexc.com/edge"
         }
         onStateChanged("CONNECTING", false, 0L)
 
@@ -195,36 +248,44 @@ class MexcWebSocketClient(
                 lastMessageAtMs = now
                 connected.set(true)
                 reconnectAttempt.set(0)
+                if (targetEx == primaryExchange) consecutivePrimaryFailures.set(0)
 
-                if (!useBinance) {
-                    consecutiveMexcFailures.set(0)
-                    // 1) All-market futures ticker stream (low bandwidth, instant market-wide updates)
-                    webSocket.send("""{"method":"sub.tickers","param":{}}""")
-                    // 2) High-frequency single-symbol streams for open trades, BTC, and active Chart
-                    synchronized(subLock) {
-                        val toSub = desiredSymbols.map { toMexcSym(it) }
-                        for (mSym in toSub) {
-                            sendMexcJson(webSocket, "sub.ticker", mSym)
-                            subscribedMexcSymbols.add(mSym)
+                when (targetEx) {
+                    ExchangeConfig.MEXC -> {
+                        webSocket.send("""{"method":"sub.tickers","param":{}}""")
+                        synchronized(subLock) {
+                            val toSub = desiredSymbols.map { ExchangeConfig.toMexcPair(it) }
+                            for (mSym in toSub) {
+                                sendMexcJson(webSocket, "sub.ticker", mSym)
+                                subscribedKeys.add(mSym)
+                            }
+                            AppRuntime.wsSubscribedCount = subscribedKeys.size
                         }
-                        AppRuntime.wsSubscribedCount = subscribedMexcSymbols.size
                     }
-                    onStateChanged("WS_MEXC", true, gapMs)
-                } else {
-                    AppRuntime.wsSubscribedCount = desiredSymbols.size
-                    onStateChanged("WS_BINANCE", true, gapMs)
+                    ExchangeConfig.BYBIT -> {
+                        synchronized(subLock) {
+                            val topics = desiredSymbols.take(80).map { "tickers.${ExchangeConfig.toLinearContractSymbol(it)}" }
+                            sendBybitTopicBatches(webSocket, "subscribe", topics)
+                            subscribedKeys.addAll(topics)
+                            AppRuntime.wsSubscribedCount = subscribedKeys.size
+                        }
+                    }
+                    else -> {
+                        AppRuntime.wsSubscribedCount = desiredSymbols.size
+                    }
                 }
+                onStateChanged(ExchangeConfig.wsStateTag(targetEx), true, gapMs)
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
-                if (webSocket !== activeSocket || !shouldRun.get()) return
+                if (webSocket !== activeSocket || !shouldRun.get() || AppRuntime.activeExchange() != primaryExchange) return
                 lastMessageAtMs = System.currentTimeMillis()
                 AppRuntime.wsLastMsgMs = lastMessageAtMs
                 try {
-                    if (useBinance) {
-                        parseBinanceMiniTickerArr(text)
-                    } else {
-                        parseMexcMessage(text)
+                    when (targetEx) {
+                        ExchangeConfig.BYBIT -> parseBybitMessage(text)
+                        ExchangeConfig.BINANCE -> parseBinanceMiniTickerArr(text)
+                        else -> parseMexcMessage(text)
                     }
                 } catch (_: Exception) {
                 }
@@ -232,20 +293,16 @@ class MexcWebSocketClient(
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                 webSocket.close(1000, null)
-                if (webSocket === activeSocket) {
-                    markDisconnectedAndReconnect("Closing $code")
-                }
+                if (webSocket === activeSocket) markDisconnectedAndReconnect("Closing $code")
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                if (webSocket === activeSocket) {
-                    markDisconnectedAndReconnect("Closed $code")
-                }
+                if (webSocket === activeSocket) markDisconnectedAndReconnect("Closed $code")
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 if (webSocket === activeSocket) {
-                    if (!useBinance) consecutiveMexcFailures.incrementAndGet()
+                    if (targetEx == primaryExchange) consecutivePrimaryFailures.incrementAndGet()
                     markDisconnectedAndReconnect("Failure: ${t.message}")
                 }
             }
@@ -258,12 +315,9 @@ class MexcWebSocketClient(
         if (wasConn || disconnectedSinceMs == 0L) {
             disconnectedSinceMs = System.currentTimeMillis()
         }
-        subscribedMexcSymbols.clear()
+        subscribedKeys.clear()
         AppRuntime.wsSubscribedCount = 0
-        try {
-            activeSocket?.cancel()
-        } catch (_: Exception) {
-        }
+        try { activeSocket?.cancel() } catch (_: Exception) {}
         activeSocket = null
 
         onStateChanged("REST_FALLBACK", false, 0L)
@@ -302,9 +356,7 @@ class MexcWebSocketClient(
                     val snap = parseMexcTickerObj(item)
                     if (snap != null) batch.add(snap)
                 }
-                if (batch.isNotEmpty()) {
-                    onTickersReceived(batch)
-                }
+                if (batch.isNotEmpty()) onTickersReceived(batch)
             }
         }
     }
@@ -324,11 +376,7 @@ class MexcWebSocketClient(
             item.has("volume24") -> item.optDouble("volume24", prev?.volume24h ?: 0.0)
             else -> prev?.volume24h ?: 0.0
         }
-        val chgPct = if (item.has("riseFallRate")) {
-            item.optDouble("riseFallRate", 0.0) * 100.0
-        } else {
-            prev?.change24hPct ?: 0.0
-        }
+        val chgPct = if (item.has("riseFallRate")) item.optDouble("riseFallRate", 0.0) * 100.0 else (prev?.change24hPct ?: 0.0)
         val nextFt = prev?.nextFundingTime ?: estimateNextFundingUtc()
 
         return TickerSnapshot(
@@ -343,13 +391,75 @@ class MexcWebSocketClient(
         )
     }
 
+    private fun parseBybitMessage(text: String) {
+        if (!text.startsWith("{")) return
+        val root = JSONObject(text)
+        val op = root.optString("op", "")
+        if (op == "pong" || op == "subscribe" || op == "unsubscribe") return
+        val topic = root.optString("topic", "")
+        if (!topic.startsWith("tickers.")) return
+        val d = root.optJSONObject("data") ?: return
+        val sym = d.optString("symbol", topic.removePrefix("tickers.")).uppercase(Locale.US)
+        if (!sym.endsWith("USDT")) return
+
+        val prev = AppRuntime.getTicker(sym)
+        val lastPrice = if (d.has("lastPrice")) {
+            d.optString("lastPrice", "0").toDoubleOrNull() ?: (prev?.lastPrice ?: 0.0)
+        } else {
+            prev?.lastPrice ?: 0.0
+        }
+        if (!lastPrice.isFinite() || lastPrice <= 0.0) return
+
+        val funding = if (d.has("fundingRate")) {
+            d.optString("fundingRate", "0").toDoubleOrNull() ?: (prev?.fundingRate ?: 0.0)
+        } else {
+            prev?.fundingRate ?: 0.0
+        }
+        val nextFt = if (d.has("nextFundingTime")) {
+            d.optString("nextFundingTime", "0").toLongOrNull()?.takeIf { it > 0L }
+                ?: (prev?.nextFundingTime ?: estimateNextFundingUtc())
+        } else {
+            prev?.nextFundingTime ?: estimateNextFundingUtc()
+        }
+        val oi = if (d.has("openInterest")) {
+            d.optString("openInterest", "0").toDoubleOrNull() ?: (prev?.openInterest ?: 0.0)
+        } else {
+            prev?.openInterest ?: 0.0
+        }
+        val vol24 = if (d.has("turnover24h")) {
+            d.optString("turnover24h", "0").toDoubleOrNull() ?: (prev?.volume24h ?: 0.0)
+        } else {
+            prev?.volume24h ?: 0.0
+        }
+        val chgPct = if (d.has("price24hPcnt")) {
+            (d.optString("price24hPcnt", "0").toDoubleOrNull() ?: 0.0) * 100.0
+        } else {
+            prev?.change24hPct ?: 0.0
+        }
+
+        onTickersReceived(
+            listOf(
+                TickerSnapshot(
+                    symbol = sym,
+                    mexcSymbol = sym,
+                    lastPrice = lastPrice,
+                    fundingRate = funding,
+                    nextFundingTime = nextFt,
+                    openInterest = oi,
+                    volume24h = vol24,
+                    change24hPct = chgPct
+                )
+            )
+        )
+    }
+
     private fun parseBinanceMiniTickerArr(text: String) {
         if (!text.startsWith("[")) return
         val arr = JSONArray(text)
         val batch = ArrayList<TickerSnapshot>(arr.length())
         for (i in 0 until arr.length()) {
             val item = arr.optJSONObject(i) ?: continue
-            val sym = item.optString("s", "")
+            val sym = item.optString("s", "").uppercase(Locale.US)
             if (!sym.endsWith("USDT")) continue
             val close = item.optString("c", "0").toDoubleOrNull() ?: 0.0
             val open = item.optString("o", "0").toDoubleOrNull() ?: 0.0
@@ -360,7 +470,7 @@ class MexcWebSocketClient(
             batch.add(
                 TickerSnapshot(
                     symbol = sym,
-                    mexcSymbol = toMexcSym(sym),
+                    mexcSymbol = sym,
                     lastPrice = close,
                     fundingRate = prev?.fundingRate ?: 0.0,
                     nextFundingTime = prev?.nextFundingTime ?: estimateNextFundingUtc(),
@@ -370,9 +480,7 @@ class MexcWebSocketClient(
                 )
             )
         }
-        if (batch.isNotEmpty()) {
-            onTickersReceived(batch)
-        }
+        if (batch.isNotEmpty()) onTickersReceived(batch)
     }
 
     private fun sendMexcJson(ws: WebSocket, method: String, mexcSym: String) {
@@ -386,9 +494,20 @@ class MexcWebSocketClient(
         }
     }
 
-    private fun toMexcSym(normSym: String): String {
-        val clean = normSym.uppercase(Locale.US).replace("_", "")
-        return if (clean.endsWith("USDT")) clean.removeSuffix("USDT") + "_USDT" else clean
+    private fun sendBybitTopicBatches(ws: WebSocket, op: String, topics: List<String>) {
+        val chunks = topics.chunked(10)
+        for (chunk in chunks) {
+            try {
+                val args = JSONArray()
+                for (t in chunk) args.put(t)
+                val msg = JSONObject()
+                    .put("op", op)
+                    .put("args", args)
+                    .toString()
+                ws.send(msg)
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun estimateNextFundingUtc(): Long {

@@ -16,12 +16,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Dedicated Ultra-Fast Real-Time WebSocket for the live Chart tab (150-250ms tick latency!).
- * Works independently of MonitorService (so the chart ticks live EVEN when background scanner is OFF!).
- *
- * Primary:  MEXC Futures `sub.deal` (trade-by-trade tape) + `sub.ticker` on wss://contract.mexc.com/edge
- * Fallback: Binance Futures `<sym>@aggTrade` on wss://fstream.binance.com/ws/<sym>@aggTrade
- * Automatically pauses on MainActivity.onPause() or tab switch to save battery.
+ * Dedicated Ultra-Fast Real-Time WebSocket for the live Chart tab (~180ms tick latency).
+ * Automatically streams from the user's selected exchange:
+ *  - MEXC:    wss://contract.mexc.com/edge (sub.deal + sub.ticker)
+ *  - Bybit:   wss://stream.bybit.com/v5/public/linear (publicTrade.<SYM> + tickers.<SYM>)
+ *  - Binance: wss://fstream.binance.com/ws/<sym>@aggTrade
  */
 class ChartLiveStream(
     private val onLiveTick: (symbol: String, price: Double, change24hPct: Double?, fundingBps: Double?, tsMs: Long, source: String) -> Unit
@@ -40,30 +39,35 @@ class ChartLiveStream(
 
     private val lock = Any()
     private val active = AtomicBoolean(false)
-    private val mexcFails = AtomicInteger(0)
+    private val primaryFails = AtomicInteger(0)
 
     @Volatile private var currentSymbol: String = ""
+    @Volatile private var currentExchange: String = ExchangeConfig.MEXC
+    @Volatile private var connectedExchange: String = ExchangeConfig.MEXC
     @Volatile private var socket: WebSocket? = null
-    @Volatile private var useBinance: Boolean = false
     @Volatile private var lastMsgMs: Long = 0L
     @Volatile private var lastEmitMs: Long = 0L
 
     private var pingTask: ScheduledFuture<*>? = null
     private var reconnectTask: ScheduledFuture<*>? = null
 
-    fun subscribe(symbol: String) {
+    fun subscribe(symbol: String, exchange: String = AppRuntime.activeExchange()) {
         val norm = symbol.trim().uppercase(Locale.US).replace("_", "")
+        val normEx = ExchangeConfig.normalize(exchange)
         if (!norm.endsWith("USDT")) return
         synchronized(lock) {
-            if (active.get() && norm == currentSymbol && socket != null && (System.currentTimeMillis() - lastMsgMs) < 30_000L) {
+            if (active.get() && norm == currentSymbol && normEx == currentExchange &&
+                socket != null && (System.currentTimeMillis() - lastMsgMs) < 30_000L
+            ) {
                 return
             }
             currentSymbol = norm
+            currentExchange = normEx
             active.set(true)
-            mexcFails.set(0)
+            primaryFails.set(0)
             lastEmitMs = 0L
             startPingLoopLocked()
-            connectLocked(norm)
+            connectLocked(norm, normEx)
         }
     }
 
@@ -74,10 +78,7 @@ class ChartLiveStream(
             pingTask = null
             reconnectTask?.cancel(false)
             reconnectTask = null
-            try {
-                socket?.close(1000, "Chart paused")
-            } catch (_: Exception) {
-            }
+            try { socket?.close(1000, "Chart paused") } catch (_: Exception) {}
             socket = null
         }
     }
@@ -101,8 +102,13 @@ class ChartLiveStream(
             val ws = socket
             val now = System.currentTimeMillis()
             if (ws != null) {
-                if (!useBinance) {
-                    try { ws.send("""{"method":"ping"}""") } catch (_: Exception) {}
+                try {
+                    when (connectedExchange) {
+                        ExchangeConfig.MEXC -> ws.send("""{"method":"ping"}""")
+                        ExchangeConfig.BYBIT -> ws.send("""{"op":"ping"}""")
+                        else -> Unit
+                    }
+                } catch (_: Exception) {
                 }
                 if (lastMsgMs > 0L && (now - lastMsgMs) > 25_000L) {
                     scheduleReconnect("Timeout")
@@ -111,18 +117,25 @@ class ChartLiveStream(
         }, 14, 14, TimeUnit.SECONDS)
     }
 
-    private fun connectLocked(normSym: String) {
+    private fun connectLocked(normSym: String, primaryEx: String) {
         try { socket?.cancel() } catch (_: Exception) {}
         socket = null
         reconnectTask?.cancel(false)
 
-        val binFallback = mexcFails.get() >= 2 && (mexcFails.get() % 4 != 0)
-        useBinance = binFallback
-        val mexcSym = normSym.removeSuffix("USDT") + "_USDT"
-        val url = if (binFallback) {
-            "wss://fstream.binance.com/ws/${AppRuntime.api.toBinanceSymbol(normSym).lowercase(Locale.US)}@aggTrade"
+        val fails = primaryFails.get()
+        val targetEx = if (fails >= 2 && (fails % 4 != 0)) {
+            if (primaryEx == ExchangeConfig.BINANCE) ExchangeConfig.BYBIT else ExchangeConfig.BINANCE
         } else {
-            "wss://contract.mexc.com/edge"
+            primaryEx
+        }
+        connectedExchange = targetEx
+
+        val mexcSym = ExchangeConfig.toMexcPair(normSym)
+        val linearSym = ExchangeConfig.toLinearContractSymbol(normSym)
+        val url = when (targetEx) {
+            ExchangeConfig.BYBIT -> "wss://stream.bybit.com/v5/public/linear"
+            ExchangeConfig.BINANCE -> "wss://fstream.binance.com/ws/${linearSym.lowercase(Locale.US)}@aggTrade"
+            else -> "wss://contract.mexc.com/edge"
         }
 
         val req = Request.Builder()
@@ -133,36 +146,49 @@ class ChartLiveStream(
         val targetSym = normSym
         socket = client.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                if (webSocket !== socket || !active.get() || currentSymbol != targetSym) {
+                if (webSocket !== socket || !active.get() || currentSymbol != targetSym || currentExchange != primaryEx) {
                     webSocket.close(1000, "Stale")
                     return
                 }
                 lastMsgMs = System.currentTimeMillis()
-                if (!binFallback) {
-                    mexcFails.set(0)
-                    // Subscribe to BOTH real-time trade tape (sub.deal -> <150ms ticks) AND ticker (24h% + funding)
-                    val dealSub = JSONObject()
-                        .put("method", "sub.deal")
-                        .put("param", JSONObject().put("symbol", mexcSym))
-                        .toString()
-                    val tickSub = JSONObject()
-                        .put("method", "sub.ticker")
-                        .put("param", JSONObject().put("symbol", mexcSym))
-                        .toString()
-                    webSocket.send(dealSub)
-                    webSocket.send(tickSub)
+                if (targetEx == primaryEx) primaryFails.set(0)
+
+                when (targetEx) {
+                    ExchangeConfig.MEXC -> {
+                        val dealSub = JSONObject()
+                            .put("method", "sub.deal")
+                            .put("param", JSONObject().put("symbol", mexcSym))
+                            .toString()
+                        val tickSub = JSONObject()
+                            .put("method", "sub.ticker")
+                            .put("param", JSONObject().put("symbol", mexcSym))
+                            .toString()
+                        webSocket.send(dealSub)
+                        webSocket.send(tickSub)
+                    }
+                    ExchangeConfig.BYBIT -> {
+                        val args = JSONArray()
+                            .put("publicTrade.$linearSym")
+                            .put("tickers.$linearSym")
+                        val sub = JSONObject()
+                            .put("op", "subscribe")
+                            .put("args", args)
+                            .toString()
+                        webSocket.send(sub)
+                    }
+                    else -> Unit
                 }
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
-                if (webSocket !== socket || !active.get() || currentSymbol != targetSym) return
+                if (webSocket !== socket || !active.get() || currentSymbol != targetSym || AppRuntime.activeExchange() != primaryEx) return
                 val now = System.currentTimeMillis()
                 lastMsgMs = now
                 try {
-                    if (binFallback) {
-                        parseBinanceAggTrade(targetSym, text, now)
-                    } else {
-                        parseMexcChartMsg(targetSym, text, now)
+                    when (targetEx) {
+                        ExchangeConfig.BYBIT -> parseBybitChartMsg(targetSym, text, now)
+                        ExchangeConfig.BINANCE -> parseBinanceAggTrade(targetSym, text, now)
+                        else -> parseMexcChartMsg(targetSym, text, now)
                     }
                 } catch (_: Exception) {
                 }
@@ -179,7 +205,7 @@ class ChartLiveStream(
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 if (webSocket === socket) {
-                    if (!binFallback) mexcFails.incrementAndGet()
+                    if (targetEx == primaryEx) primaryFails.incrementAndGet()
                     scheduleReconnect("Failure")
                 }
             }
@@ -193,10 +219,11 @@ class ChartLiveStream(
             socket = null
             reconnectTask?.cancel(false)
             val sym = currentSymbol
+            val ex = currentExchange
             reconnectTask = scheduler.schedule({
                 synchronized(lock) {
-                    if (active.get() && currentSymbol == sym) {
-                        connectLocked(sym)
+                    if (active.get() && currentSymbol == sym && currentExchange == ex) {
+                        connectLocked(sym, ex)
                     }
                 }
             }, 2, TimeUnit.SECONDS)
@@ -210,7 +237,6 @@ class ChartLiveStream(
         if (ch == "pong" || ch.startsWith("rs.")) return
 
         if (ch == "push.deal") {
-            // MEXC push.deal can be a single object {"p": ...} or JSONArray of deals
             var px = 0.0
             val dataAny = root.opt("data")
             if (dataAny is JSONObject) {
@@ -218,9 +244,7 @@ class ChartLiveStream(
             } else if (dataAny is JSONArray && dataAny.length() > 0) {
                 px = dataAny.optJSONObject(dataAny.length() - 1)?.optDouble("p", 0.0) ?: 0.0
             }
-            if (px.isFinite() && px > 0.0) {
-                emitThrottled(normSym, px, null, null, now, "MEXC_DEAL")
-            }
+            if (px.isFinite() && px > 0.0) emitThrottled(normSym, px, null, null, now, "MEXC_DEAL")
         } else if (ch == "push.ticker") {
             val d = root.optJSONObject("data") ?: return
             val px = d.optDouble("lastPrice", 0.0)
@@ -232,13 +256,32 @@ class ChartLiveStream(
         }
     }
 
+    private fun parseBybitChartMsg(normSym: String, text: String, now: Long) {
+        if (!text.startsWith("{")) return
+        val root = JSONObject(text)
+        val topic = root.optString("topic", "")
+        if (topic.startsWith("publicTrade.")) {
+            val arr = root.optJSONArray("data") ?: return
+            if (arr.length() == 0) return
+            val px = arr.optJSONObject(arr.length() - 1)?.optString("p", "0")?.toDoubleOrNull() ?: 0.0
+            if (px.isFinite() && px > 0.0) emitThrottled(normSym, px, null, null, now, "BYBIT_TRADE")
+        } else if (topic.startsWith("tickers.")) {
+            val d = root.optJSONObject("data") ?: return
+            val prev = AppRuntime.getTicker(normSym)
+            val px = if (d.has("lastPrice")) (d.optString("lastPrice", "0").toDoubleOrNull() ?: 0.0) else (prev?.lastPrice ?: 0.0)
+            if (px.isFinite() && px > 0.0) {
+                val chg = if (d.has("price24hPcnt")) (d.optString("price24hPcnt", "0").toDoubleOrNull() ?: 0.0) * 100.0 else null
+                val fBps = if (d.has("fundingRate")) (d.optString("fundingRate", "0").toDoubleOrNull() ?: 0.0) * 10_000.0 else null
+                emitThrottled(normSym, px, chg, fBps, now, "BYBIT_WS")
+            }
+        }
+    }
+
     private fun parseBinanceAggTrade(normSym: String, text: String, now: Long) {
         if (!text.startsWith("{")) return
         val root = JSONObject(text)
         val px = root.optString("p", "0").toDoubleOrNull() ?: 0.0
-        if (px.isFinite() && px > 0.0) {
-            emitThrottled(normSym, px, null, null, now, "BIN_TRADE")
-        }
+        if (px.isFinite() && px > 0.0) emitThrottled(normSym, px, null, null, now, "BIN_TRADE")
     }
 
     private fun emitThrottled(
@@ -249,7 +292,6 @@ class ChartLiveStream(
         now: Long,
         src: String
     ) {
-        // Ultra-smooth 180ms cadence (~5.5 real-time updates/sec, zero UI choke)
         if (now - lastEmitMs < 180L && chg24 == null) return
         lastEmitMs = now
 

@@ -38,10 +38,16 @@ class FloatingSignalService : Service() {
     private var livePriceText: TextView? = null
     private var riskRow: TextView? = null
     private var entryRow: TextView? = null
+    private var tp1Row: TextView? = null
+    private var tp2Row: TextView? = null
     private var tpRow: TextView? = null
     private var slRow: TextView? = null
+    private var partialTpBtn: TextView? = null
     private var enterBtn: TextView? = null
     private var exitBtn: TextView? = null
+    private var prevBtn: TextView? = null
+    private var nextBtn: TextView? = null
+    private var pagerTxt: TextView? = null
     private var toggleBtn: TextView? = null
 
     private var currentSignal: SignalRecord? = null
@@ -126,7 +132,7 @@ class FloatingSignalService : Service() {
         }
 
         titleText = TextView(this).apply {
-            text = "⚡ MEXC AI v25.7"
+            text = "⚡ ${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI v26.0"
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
@@ -157,13 +163,48 @@ class FloatingSignalService : Service() {
             setOnClickListener { stopSelf() }
         }
 
-        val spacer = View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(6), dp(1))
+        prevBtn = TextView(this).apply {
+            text = "◀"
+            setTextColor(Color.parseColor("#E2E8F0"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(7), dp(2), dp(7), dp(2))
+            background = roundedBg("#162238", "#2B3D5E", 7)
+            setOnClickListener {
+                AppRuntime.cycleOverlaySignal(-1)
+                refreshOverlayData()
+            }
+        }
+        pagerTxt = TextView(this).apply {
+            text = "1/1"
+            setTextColor(Color.parseColor("#94A3B8"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(5), 0, dp(5), 0)
+        }
+        nextBtn = TextView(this).apply {
+            text = "▶"
+            setTextColor(Color.parseColor("#E2E8F0"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(7), dp(2), dp(7), dp(2))
+            background = roundedBg("#162238", "#2B3D5E", 7)
+            setOnClickListener {
+                AppRuntime.cycleOverlaySignal(+1)
+                refreshOverlayData()
+            }
         }
 
+        val spacer1 = View(this).apply { layoutParams = LinearLayout.LayoutParams(dp(5), dp(1)) }
+        val spacer2 = View(this).apply { layoutParams = LinearLayout.LayoutParams(dp(5), dp(1)) }
+
         header.addView(titleText)
+        header.addView(prevBtn)
+        header.addView(pagerTxt)
+        header.addView(nextBtn)
+        header.addView(spacer1)
         header.addView(toggleBtn)
-        header.addView(spacer)
+        header.addView(spacer2)
         header.addView(closeBtn)
 
         val body = LinearLayout(this).apply {
@@ -193,11 +234,50 @@ class FloatingSignalService : Service() {
         entryRow = makeCopyableRow("#38BDF8") {
             currentSignal?.let { copyText(fmtPrice(it.makerEntryPrice), "Maker Вхід") }
         }
+        tp1Row = makeCopyableRow("#FBBF24") {
+            currentSignal?.let { if (it.tp1Price > 0.0) copyText(fmtPrice(it.tp1Price), "TP1") }
+        }.apply { visibility = View.GONE }
+        tp2Row = makeCopyableRow("#38BDF8") {
+            currentSignal?.let { if (it.tp2Price > 0.0) copyText(fmtPrice(it.tp2Price), "TP2") }
+        }.apply { visibility = View.GONE }
         tpRow = makeCopyableRow("#00E676") {
             currentSignal?.let { copyText(fmtPrice(it.tpPrice), "Take Profit") }
         }
         slRow = makeCopyableRow("#F87171") {
             currentSignal?.let { copyText(fmtPrice(it.slPrice), "Stop Loss") }
+        }
+
+        partialTpBtn = TextView(this).apply {
+            text = "💰 Зафіксував TP1 (SL→БУ)"
+            setTextColor(Color.parseColor("#1A1002"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            background = roundedBg("#FBBF24", "#F59E0B", 9)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(4)
+            }
+            visibility = View.GONE
+            setOnClickListener {
+                val sig = currentSignal ?: return@setOnClickListener
+                val step = if (sig.tp1HitRecorded && sig.tp2Price > 0.0 && !sig.tp2HitRecorded) 2 else 1
+                val live = AppRuntime.getTicker(sig.symbol)?.lastPrice ?: if (step == 2) sig.tp2Price else sig.tp1Price
+                AppRuntime.ioExecutor.execute {
+                    AppRuntime.confirmPartialTp(sig.id, step, live)
+                    mainHandler.post {
+                        Toast.makeText(
+                            this@FloatingSignalService,
+                            if (step == 2) "💎 TP2 зафіксовано • SL під TP1" else "💰 TP1 зафіксовано • SL→БУ",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        refreshOverlayData()
+                    }
+                }
+            }
         }
 
         val btnRow = LinearLayout(this).apply {
@@ -218,7 +298,7 @@ class FloatingSignalService : Service() {
             }
             setOnClickListener {
                 val sig = currentSignal ?: return@setOnClickListener
-                val live = AppRuntime.getTicker(sig.symbol)?.lastPrice ?: sig.entryPrice
+                val live = if (ExchangeConfig.normalize(sig.exchange) == AppRuntime.activeExchange()) (AppRuntime.getTicker(sig.symbol)?.lastPrice ?: sig.entryPrice) else sig.entryPrice
                 AppRuntime.ioExecutor.execute {
                     AppRuntime.confirmUserEntry(sig, live)
                     mainHandler.post {
@@ -244,7 +324,7 @@ class FloatingSignalService : Service() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             setOnClickListener {
                 val sig = currentSignal ?: return@setOnClickListener
-                val live = AppRuntime.getTicker(sig.symbol)?.lastPrice ?: sig.entryPrice
+                val live = if (ExchangeConfig.normalize(sig.exchange) == AppRuntime.activeExchange()) (AppRuntime.getTicker(sig.symbol)?.lastPrice ?: sig.entryPrice) else sig.entryPrice
                 AppRuntime.ioExecutor.execute {
                     val res = AppRuntime.confirmUserExit(sig.id, live)
                     mainHandler.post {
@@ -268,8 +348,11 @@ class FloatingSignalService : Service() {
         body.addView(livePriceText)
         body.addView(riskRow)
         body.addView(entryRow)
+        body.addView(tp1Row)
+        body.addView(tp2Row)
         body.addView(tpRow)
         body.addView(slRow)
+        body.addView(partialTpBtn)
         body.addView(btnRow)
 
         bodyContainer = body
@@ -351,17 +434,20 @@ class FloatingSignalService : Service() {
         val sig = AppRuntime.getTopSignalForOverlay()
         currentSignal = sig
         if (sig == null) {
-            titleText?.text = "⚡ MEXC AI • Очікування"
+            titleText?.text = "⚡ ${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI • Очікування"
             metaText?.text = "Сесія: ${AppRuntime.brain.detectCurrentSession()}"
             livePriceText?.text = "Активних сигналів поки немає"
             riskRow?.text = "Депозит: $${String.format(Locale.US, "%.0f", AppRuntime.prefs.load().depositUsdt)} • Очікування"
             entryRow?.text = "Запустіть сканер у додатку"
+            tp1Row?.visibility = View.GONE
+            tp2Row?.visibility = View.GONE
+            partialTpBtn?.visibility = View.GONE
             tpRow?.text = ""
             slRow?.text = ""
             return
         }
 
-        val live = AppRuntime.getTicker(sig.symbol)?.lastPrice ?: sig.entryPrice
+        val live = if (ExchangeConfig.normalize(sig.exchange) == AppRuntime.activeExchange()) (AppRuntime.getTicker(sig.symbol)?.lastPrice ?: sig.entryPrice) else sig.entryPrice
         val base = if (sig.userEntryPrice > 0.0) sig.userEntryPrice else if (sig.makerFilled) sig.makerEntryPrice else sig.entryPrice
         val pnlPct = if (base > 0.0) {
             if (sig.direction == "LONG") ((live - base) / base) * 100.0 else ((base - live) / base) * 100.0
@@ -374,7 +460,7 @@ class FloatingSignalService : Service() {
         val settings = AppRuntime.prefs.load()
         val sized = if (sig.positionSizeUsdt <= 0.0) {
             val dd = AppRuntime.journal.getDrawdownShieldState().first
-            sig.withRiskPlan(RiskManager.calculateForSignal(sig, settings, dd, AppRuntime.journal.countOpenSlots()))
+            sig.withRiskPlan(RiskManager.calculateForSignal(sig, settings, dd, AppRuntime.journal.countOpenSlots(), AppRuntime.buildAiRiskProfile(sig.strategy, sig.session, sig.exchange, settings)))
         } else sig
         currentSignal = sized
 
@@ -389,7 +475,8 @@ class FloatingSignalService : Service() {
         val rrBadge = if (sized.targetRr >= 2.0) "🔥1:${String.format(Locale.US, "%.1f", sized.targetRr).replace(".0", "")}" else "P_S86"
         val regBadge = MarketRegimeSnapshot.shortBadge(sized.marketRegime)
         val advPart = if (sized.tradeAdvisory.isNotBlank()) "\n${sized.tradeAdvisory}" else ""
-        metaText?.text = "🎯 ${sized.strategy} [$rrBadge • $regBadge] | EV $evTxt\n🕒 ${sized.session} • BTC r=$rTxt • OI ${String.format(Locale.US, "%+.1f", sized.oiDeltaPct)}% • $statusBadge$advPart"
+        val exTag = ExchangeConfig.displayName(sized.exchange)
+        metaText?.text = "🏛 $exTag • 🎯 ${sized.strategy} [$rrBadge • $regBadge] | EV $evTxt\n🕒 ${sized.session} • BTC r=$rTxt • OI ${String.format(Locale.US, "%+.1f", sized.oiDeltaPct)}% • $statusBadge$advPart"
 
         val sign = if (pnlPct >= 0) "+" else ""
         livePriceText?.text = "Live: ${fmtPrice(live)}  (${sign}${String.format(Locale.US, "%.2f", pnlPct)}%)"
@@ -400,9 +487,64 @@ class FloatingSignalService : Service() {
         val rkStr = String.format(Locale.US, "%.1f", sized.riskUsdt)
         riskRow?.text = "⚖️ ${sized.aiLeverage}x | Маржа $$mStr | Поз $$sStr | Ризик -$$rkStr 📋"
         entryRow?.text = "Maker Вхід: ${fmtPrice(sized.makerEntryPrice)}  📋"
-        val tp1Part = if (sized.tp1Price > 0.0) " | TP1 ${fmtPrice(sized.tp1Price)}" else ""
-        tpRow?.text = "TP: ${fmtPrice(sized.tpPrice)} (${sized.tpReason})$tp1Part  📋"
-        slRow?.text = "SL: ${fmtPrice(sized.slPrice)} (${sized.slReason})  📋"
+        val totalQty = sized.positionQty.coerceAtLeast(0.0)
+        fun fmtQ(q: Double): String = when {
+            q >= 1000.0 -> String.format(Locale.US, "%.1f", q)
+            q >= 10.0 -> String.format(Locale.US, "%.2f", q)
+            q >= 1.0 -> String.format(Locale.US, "%.3f", q)
+            else -> String.format(Locale.US, "%.4f", q)
+        }
+        if (sized.tp1Price > 0.0) {
+            val p1 = if (sized.tp1ClosePct > 0) sized.tp1ClosePct else 45
+            val q1 = fmtQ(totalQty * p1 / 100.0)
+            val beStr = if (sized.breakevenPrice > 0.0) " • БУ ${fmtPrice(sized.breakevenPrice)}" else ""
+            tp1Row?.visibility = View.VISIBLE
+            tp1Row?.text = "${if (sized.tp1HitRecorded) "✅ " else ""}TP1 ($p1% • $q1): ${fmtPrice(sized.tp1Price)}$beStr  📋"
+        } else {
+            tp1Row?.visibility = View.GONE
+        }
+        if (sized.tp2Price > 0.0) {
+            val p1 = if (sized.tp1ClosePct > 0) sized.tp1ClosePct else 35
+            val p2 = if (sized.tp2ClosePct > 0) sized.tp2ClosePct else 35
+            val rem = (100 - p1 - p2).coerceAtLeast(15)
+            val q2 = fmtQ(totalQty * p2 / 100.0)
+            val q3 = fmtQ(totalQty * rem / 100.0)
+            tp2Row?.visibility = View.VISIBLE
+            tp2Row?.text = "${if (sized.tp2HitRecorded) "✅ " else ""}TP2 ($p2% • $q2): ${fmtPrice(sized.tp2Price)}  📋"
+            tpRow?.text = "TP3 ($rem% • $q3): ${fmtPrice(sized.tpPrice)} (${sized.tpReason})  📋"
+        } else if (sized.tp1Price > 0.0) {
+            val p1 = if (sized.tp1ClosePct > 0) sized.tp1ClosePct else 45
+            val rem = (100 - p1).coerceAtLeast(30)
+            val q2 = fmtQ(totalQty * rem / 100.0)
+            tp2Row?.visibility = View.GONE
+            tpRow?.text = "TP2 ($rem% • $q2): ${fmtPrice(sized.tpPrice)} (${sized.tpReason})  📋"
+        } else {
+            tp2Row?.visibility = View.GONE
+            tpRow?.text = "TP (${fmtQ(totalQty)}): ${fmtPrice(sized.tpPrice)} (${sized.tpReason})  📋"
+        }
+        val showP1Btn = sized.userEntered && sized.tp1Price > 0.0 && !sized.tp1HitRecorded
+        val showP2Btn = sized.userEntered && sized.tp1HitRecorded && sized.tp2Price > 0.0 && !sized.tp2HitRecorded
+        if (showP1Btn) {
+            partialTpBtn?.visibility = View.VISIBLE
+            partialTpBtn?.text = "💰 Зафіксував TP1 (SL→БУ)"
+        } else if (showP2Btn) {
+            partialTpBtn?.visibility = View.VISIBLE
+            partialTpBtn?.text = "💎 Зафіксував TP2 (SL під TP1)"
+        } else {
+            partialTpBtn?.visibility = View.GONE
+        }
+        val (pIdx, pTot) = AppRuntime.getOverlayPositionInfo()
+        pagerTxt?.text = "$pIdx/$pTot"
+        val showNav = pTot > 1
+        prevBtn?.visibility = if (showNav) View.VISIBLE else View.GONE
+        pagerTxt?.visibility = if (showNav) View.VISIBLE else View.GONE
+        nextBtn?.visibility = if (showNav) View.VISIBLE else View.GONE
+        val slTag = when {
+            sized.trailingSlActive -> "SL (📈 Трейл)"
+            sized.slMovedToBe -> "SL (БУ)"
+            else -> "SL (${sized.slReason})"
+        }
+        slRow?.text = "$slTag: ${fmtPrice(sized.effectiveSlPrice())}  📋"
     }
 
     private fun copyText(value: String, label: String) {

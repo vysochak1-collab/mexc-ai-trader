@@ -4,6 +4,129 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 
+object ExchangeConfig {
+    const val MEXC = "MEXC"
+    const val BYBIT = "BYBIT"
+    const val BINANCE = "BINANCE"
+
+    fun normalize(raw: String?): String = when (raw?.trim()?.uppercase(Locale.US)) {
+        BYBIT -> BYBIT
+        BINANCE -> BINANCE
+        else -> MEXC
+    }
+
+    fun displayName(exchange: String?): String = when (normalize(exchange)) {
+        BYBIT -> "Bybit"
+        BINANCE -> "Binance"
+        else -> "MEXC"
+    }
+
+    fun wsStateTag(exchange: String?): String = when (normalize(exchange)) {
+        BYBIT -> "WS_BYBIT"
+        BINANCE -> "WS_BINANCE"
+        else -> "WS_MEXC"
+    }
+
+    fun toMexcPair(symbol: String): String {
+        val clean = symbol.trim().uppercase(Locale.US).replace("_", "")
+        return if (clean.endsWith("USDT")) clean.removeSuffix("USDT") + "_USDT" else clean
+    }
+
+    fun toLinearContractSymbol(symbol: String): String {
+        val clean = symbol.trim().uppercase(Locale.US).replace("_", "")
+        return when (clean) {
+            "FLOKIUSDT" -> "1000FLOKIUSDT"
+            "BONKUSDT" -> "1000BONKUSDT"
+            "SHIBUSDT" -> "1000SHIBUSDT"
+            "PEPEUSDT" -> "1000PEPEUSDT"
+            "XECUSDT" -> "1000XECUSDT"
+            "LUNCUSDT" -> "1000LUNCUSDT"
+            else -> clean
+        }
+    }
+
+    fun formatPairSymbol(exchange: String?, symbol: String): String {
+        return when (normalize(exchange)) {
+            BYBIT, BINANCE -> toLinearContractSymbol(symbol)
+            else -> toMexcPair(symbol)
+        }
+    }
+
+    fun webFuturesUrl(exchange: String?, symbol: String): String {
+        val norm = normalize(exchange)
+        return when (norm) {
+            BYBIT -> "https://www.bybit.com/trade/usdt/${toLinearContractSymbol(symbol)}"
+            BINANCE -> "https://www.binance.com/en/futures/${toLinearContractSymbol(symbol)}"
+            else -> "https://futures.mexc.com/exchange/${toMexcPair(symbol)}"
+        }
+    }
+
+    fun androidPackages(exchange: String?): List<String> = when (normalize(exchange)) {
+        BYBIT -> listOf(
+            "com.bybit.app",
+            "com.bybit.global",
+            "com.bybit.app.lite"
+        )
+        BINANCE -> listOf(
+            "com.binance.dev",
+            "com.binance.android",
+            "com.binance.us"
+        )
+        else -> listOf(
+            "com.mexcpro.client",
+            "com.mexc.global",
+            "com.mexc.exchange",
+            "com.mexc.pro",
+            "com.mxc.global",
+            "com.mxc.exchange",
+            "com.mexc.client",
+            "com.mexc.app",
+            "com.mexcglobal.client"
+        )
+    }
+
+    fun deepLinkUris(exchange: String?): List<String> = when (normalize(exchange)) {
+        BYBIT -> listOf("bybitapp://", "bybit://")
+        BINANCE -> listOf("bnc://app.binance.com/futures", "bnc://", "binance://")
+        else -> listOf("mexc://")
+    }
+
+    fun defaultWatchlist(exchange: String?): String = when (normalize(exchange)) {
+        BYBIT -> AppSettings.DEFAULT_WATCHLIST_BYBIT
+        BINANCE -> AppSettings.DEFAULT_WATCHLIST_BINANCE
+        else -> AppSettings.DEFAULT_WATCHLIST
+    }
+
+    // Verified Dec-2026 VIP0 Perpetual Futures fee schedules (fractional: 0.0002 = 0.02%)
+    fun makerFeeFrac(exchange: String?): Double = when (normalize(exchange)) {
+        BYBIT -> 0.00020
+        BINANCE -> 0.00020
+        else -> 0.00000
+    }
+
+    fun takerFeeFrac(exchange: String?): Double = when (normalize(exchange)) {
+        BYBIT -> 0.00055
+        BINANCE -> 0.00050
+        else -> 0.00010
+    }
+
+    // Minimum TP distance floor (% of entry): stretched on paid-fee exchanges so fees never eat scalps
+    fun minTpFloorPct(exchange: String?): Double = when (normalize(exchange)) {
+        BYBIT -> 0.0072
+        BINANCE -> 0.0070
+        else -> 0.0050
+    }
+
+    // Expected blended round-trip fee drag expressed in R (72% Maker+Maker TP, 28% Maker+Taker SL)
+    fun estimatedFeeDragR(exchange: String?, slDistFrac: Double): Double {
+        val safeSl = slDistFrac.coerceAtLeast(0.005)
+        val mk = makerFeeFrac(exchange)
+        val tk = takerFeeFrac(exchange)
+        val avgRoundTrip = 0.72 * (2.0 * mk) + 0.28 * (mk + tk)
+        return (avgRoundTrip / safeSl).coerceIn(0.0, 0.25)
+    }
+}
+
 object AssetFilter {
     val EXCLUDED_MAJORS = setOf(
         "BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "BNBUSDT", "DOGEUSDT",
@@ -74,6 +197,7 @@ data class SignalRecord(
     val id: String,
     val symbol: String,
     val mexcSymbol: String,
+    val exchange: String = ExchangeConfig.MEXC,
     val direction: String,
     val strategy: String,
     val session: String,
@@ -124,7 +248,25 @@ data class SignalRecord(
     var oiDeltaPct: Double = 0.0,
     var spreadPct: Double = 0.0,
     var tp1Price: Double = 0.0,
+    var tp1Reason: String = "",
+    var tp1ClosePct: Int = 0,
     var tp1AlertSent: Boolean = false,
+    var tp2Price: Double = 0.0,
+    var tp2Reason: String = "",
+    var tp2ClosePct: Int = 0,
+    var tp2AlertSent: Boolean = false,
+    var breakevenPrice: Double = 0.0,
+    var tp1HitRecorded: Boolean = false,
+    var tp1FillPrice: Double = 0.0,
+    var tp2HitRecorded: Boolean = false,
+    var tp2FillPrice: Double = 0.0,
+    var slMovedToBe: Boolean = false,
+    var activeSlPrice: Double = 0.0,
+    var trailingSlActive: Boolean = false,
+    var nextFundingTime: Long = 0L,
+    var accruedFundingPct: Double = 0.0,
+    var aiRiskMult: Double = 1.0,
+    var aiRiskReason: String = "",
     var exitWarnSent: Boolean = false,
     var tradeAdvisory: String = "",
     var belowMinNotional: Boolean = false,
@@ -159,6 +301,114 @@ data class SignalRecord(
         return riskGrade == "A+ SNIPER" && aiProb >= 0.70 && session == "NY_PM"
     }
 
+    fun effectiveSlPrice(): Double = if (activeSlPrice > 0.0) activeSlPrice else slPrice
+
+    fun passesMinGrade(minGrade: String): Boolean = when (minGrade.trim().uppercase(Locale.US)) {
+        "A_ONLY" -> riskGrade.startsWith("A")
+        "B_PLUS" -> riskGrade.startsWith("A") || riskGrade.startsWith("B")
+        else -> true
+    }
+
+    fun remainingWeightFrac(): Double {
+        var rem = 1.0
+        if (tp1HitRecorded && tp1Price > 0.0) {
+            val p1 = (if (tp1ClosePct > 0) tp1ClosePct else 45).coerceIn(10, 80) / 100.0
+            rem -= p1
+        }
+        if (tp2HitRecorded && tp2Price > 0.0) {
+            val p2 = (if (tp2ClosePct > 0) tp2ClosePct else 35).coerceIn(10, 80) / 100.0
+            rem -= p2
+        }
+        return rem.coerceIn(0.10, 1.0)
+    }
+
+    /**
+     * Computes exact partial-weighted (pnlPct, pnlR, pnlUsdt) when closing remaining position at finalExitPrice.
+     */
+    fun estimateFundingAccrualPct(exitTsMs: Long = System.currentTimeMillis()): Double {
+        val startTs = when {
+            userEnteredAt > 0L -> userEnteredAt
+            makerFilledAt > 0L -> makerFilledAt
+            else -> createdAt
+        }
+        if (startTs <= 0L || exitTsMs <= startTs || !fundingBps.isFinite() || fundingBps == 0.0) return 0.0
+        val eightH = 8L * 3600L * 1000L
+        val payments = ((exitTsMs / eightH) - (startTs / eightH)).coerceIn(0L, 20L).toInt()
+        if (payments <= 0) return 0.0
+        val dirSign = if (direction == "LONG") -1.0 else 1.0
+        val avgWeight = (1.0 + remainingWeightFrac()) * 0.5
+        val perPaymentPct = fundingBps / 100.0
+        return (dirSign * perPaymentPct * payments.toDouble() * avgWeight).coerceIn(-3.0, 3.0)
+    }
+
+    fun computeWeightedOutcome(
+        finalExitPrice: Double,
+        finalIsTakerExit: Boolean = false,
+        includeFunding: Boolean = true,
+        exitTsMs: Long = System.currentTimeMillis()
+    ): Triple<Double, Double, Double> {
+        val baseEntry = when {
+            userEntryPrice > 0.0 -> userEntryPrice
+            makerEntryPrice > 0.0 -> makerEntryPrice
+            else -> entryPrice
+        }
+        if (!baseEntry.isFinite() || baseEntry <= 0.0) return Triple(0.0, 0.0, 0.0)
+        val origRiskDist = kotlin.math.abs(baseEntry - slPrice).coerceAtLeast(baseEntry * 0.005)
+        val slFrac = (origRiskDist / baseEntry).coerceAtLeast(0.005)
+        val isLong = direction == "LONG"
+
+        val mkFee = ExchangeConfig.makerFeeFrac(exchange)
+        val tkFee = ExchangeConfig.takerFeeFrac(exchange)
+        val makerExitFeeFrac = 2.0 * mkFee
+        val takerExitFeeFrac = mkFee + tkFee
+
+        fun legNetPct(px: Double, isTaker: Boolean): Double {
+            val gross = if (isLong) ((px - baseEntry) / baseEntry) * 100.0 else ((baseEntry - px) / baseEntry) * 100.0
+            val feePct = (if (isTaker) takerExitFeeFrac else makerExitFeeFrac) * 100.0
+            return gross - feePct
+        }
+        fun legNetR(px: Double, isTaker: Boolean): Double {
+            val grossR = if (isLong) (px - baseEntry) / origRiskDist else (baseEntry - px) / origRiskDist
+            val feeR = (if (isTaker) takerExitFeeFrac else makerExitFeeFrac) / slFrac
+            return grossR - feeR
+        }
+
+        var remW = 1.0
+        var wPct = 0.0
+        var wR = 0.0
+
+        if (tp1HitRecorded && tp1Price > 0.0) {
+            val p1 = (if (tp1ClosePct > 0) tp1ClosePct else 45).coerceIn(10, 80) / 100.0
+            val px1 = if (tp1FillPrice > 0.0) tp1FillPrice else tp1Price
+            wPct += p1 * legNetPct(px1, false)
+            wR += p1 * legNetR(px1, false)
+            remW -= p1
+        }
+        if (tp2HitRecorded && tp2Price > 0.0) {
+            val p2 = (if (tp2ClosePct > 0) tp2ClosePct else 35).coerceIn(10, 80) / 100.0
+            val px2 = if (tp2FillPrice > 0.0) tp2FillPrice else tp2Price
+            val effP2 = minOf(p2, remW)
+            wPct += effP2 * legNetPct(px2, false)
+            wR += effP2 * legNetR(px2, false)
+            remW -= effP2
+        }
+        if (remW > 0.0) {
+            wPct += remW * legNetPct(finalExitPrice, finalIsTakerExit)
+            wR += remW * legNetR(finalExitPrice, finalIsTakerExit)
+        }
+        if (includeFunding) {
+            val fundPct = estimateFundingAccrualPct(exitTsMs)
+            wPct += fundPct
+            wR += (fundPct / 100.0) / slFrac
+        }
+        val wUsdt = if (positionSizeUsdt > 0.0) {
+            positionSizeUsdt * (wPct / 100.0)
+        } else if (riskUsdt > 0.0) {
+            riskUsdt * wR
+        } else 0.0
+        return Triple(wPct, wR, wUsdt)
+    }
+
     fun withRiskPlan(plan: RiskPlan): SignalRecord = copy(
         aiLeverage = plan.leverage,
         positionSizeUsdt = plan.positionSizeUsdt,
@@ -169,13 +419,16 @@ data class SignalRecord(
         positionQty = plan.positionQty,
         estLiqPrice = plan.estLiqPrice,
         riskGrade = plan.riskGrade,
-        belowMinNotional = plan.belowMinNotional
+        belowMinNotional = plan.belowMinNotional,
+        aiRiskMult = plan.aiRiskMult,
+        aiRiskReason = plan.aiRiskReason
     )
 
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
         put("symbol", symbol)
         put("mexcSymbol", mexcSymbol)
+        put("exchange", ExchangeConfig.normalize(exchange))
         put("direction", direction)
         put("strategy", strategy)
         put("session", session)
@@ -225,7 +478,25 @@ data class SignalRecord(
         put("oiDeltaPct", oiDeltaPct)
         put("spreadPct", spreadPct)
         put("tp1Price", tp1Price)
+        put("tp1Reason", tp1Reason)
+        put("tp1ClosePct", tp1ClosePct)
         put("tp1AlertSent", tp1AlertSent)
+        put("tp2Price", tp2Price)
+        put("tp2Reason", tp2Reason)
+        put("tp2ClosePct", tp2ClosePct)
+        put("tp2AlertSent", tp2AlertSent)
+        put("breakevenPrice", breakevenPrice)
+        put("tp1HitRecorded", tp1HitRecorded)
+        put("tp1FillPrice", tp1FillPrice)
+        put("tp2HitRecorded", tp2HitRecorded)
+        put("tp2FillPrice", tp2FillPrice)
+        put("slMovedToBe", slMovedToBe)
+        put("activeSlPrice", activeSlPrice)
+        put("trailingSlActive", trailingSlActive)
+        put("nextFundingTime", nextFundingTime)
+        put("accruedFundingPct", accruedFundingPct)
+        put("aiRiskMult", aiRiskMult)
+        put("aiRiskReason", aiRiskReason)
         put("exitWarnSent", exitWarnSent)
         put("tradeAdvisory", tradeAdvisory)
         put("belowMinNotional", belowMinNotional)
@@ -269,6 +540,7 @@ data class SignalRecord(
                 id = o.optString("id", ""),
                 symbol = o.optString("symbol", "ZECUSDT"),
                 mexcSymbol = o.optString("mexcSymbol", "ZEC_USDT"),
+                exchange = ExchangeConfig.normalize(o.optString("exchange", ExchangeConfig.MEXC)),
                 direction = o.optString("direction", "LONG"),
                 strategy = o.optString("strategy", "S1_NY_PM_FUNDING_DRIFT"),
                 session = o.optString("session", "NY_PM"),
@@ -318,7 +590,25 @@ data class SignalRecord(
                 oiDeltaPct = o.optDouble("oiDeltaPct", 0.0),
                 spreadPct = o.optDouble("spreadPct", 0.0),
                 tp1Price = o.optDouble("tp1Price", 0.0),
+                tp1Reason = o.optString("tp1Reason", ""),
+                tp1ClosePct = o.optInt("tp1ClosePct", if (o.optDouble("tp1Price", 0.0) > 0.0) 45 else 0),
                 tp1AlertSent = o.optBoolean("tp1AlertSent", false),
+                tp2Price = o.optDouble("tp2Price", 0.0),
+                tp2Reason = o.optString("tp2Reason", ""),
+                tp2ClosePct = o.optInt("tp2ClosePct", 0),
+                tp2AlertSent = o.optBoolean("tp2AlertSent", false),
+                breakevenPrice = o.optDouble("breakevenPrice", 0.0),
+                tp1HitRecorded = o.optBoolean("tp1HitRecorded", false),
+                tp1FillPrice = o.optDouble("tp1FillPrice", 0.0),
+                tp2HitRecorded = o.optBoolean("tp2HitRecorded", false),
+                tp2FillPrice = o.optDouble("tp2FillPrice", 0.0),
+                slMovedToBe = o.optBoolean("slMovedToBe", false),
+                activeSlPrice = o.optDouble("activeSlPrice", 0.0),
+                trailingSlActive = o.optBoolean("trailingSlActive", false),
+                nextFundingTime = o.optLong("nextFundingTime", 0L),
+                accruedFundingPct = o.optDouble("accruedFundingPct", 0.0),
+                aiRiskMult = o.optDouble("aiRiskMult", 1.0),
+                aiRiskReason = o.optString("aiRiskReason", ""),
                 exitWarnSent = o.optBoolean("exitWarnSent", false),
                 tradeAdvisory = o.optString("tradeAdvisory", ""),
                 belowMinNotional = o.optBoolean("belowMinNotional", false),
@@ -345,6 +635,7 @@ data class SignalRecord(
 }
 
 data class AppSettings(
+    val exchange: String = ExchangeConfig.MEXC,
     val githubOwner: String = "vysochak1-collab",
     val githubRepo: String = "mexc-ai-trader",
     val githubToken: String = "",
@@ -382,9 +673,29 @@ data class AppSettings(
     val pcPort: Int = 8765,
     val pcBroadcastEnabled: Boolean = true,
     val makerDiscountPct: Double = 0.0012,
-    val watchlistCsv: String = DEFAULT_WATCHLIST
+    val watchlistCsv: String = DEFAULT_WATCHLIST,
+    // v25.9 Pro AI Risk, Daily Loss Cap, Grade Filter, Recovery 2x & Weekly Auto-Compound
+    val minSignalGrade: String = "B_PLUS",
+    val dailyLossCapEnabled: Boolean = true,
+    val dailyLossCapR: Double = 3.0,
+    val dailyLossCapPct: Double = 4.0,
+    val recovery2xEnabled: Boolean = false,
+    val aiAutoRiskScaleEnabled: Boolean = true,
+    val aiAutoRiskMaxPct: Double = 3.0,
+    val aiAutoRiskMinTrades: Int = 30,
+    val weeklyAutoCompoundEnabled: Boolean = true,
+    val weeklyCompoundSharePct: Double = 100.0,
+    val lastWeeklyCompoundKey: String = "",
+    val lastWeeklyAddedUsdt: Double = 0.0,
+    val lastWeeklyCompoundAt: Long = 0L,
+    val trailingStopEnabled: Boolean = true,
+    val macroNewsGuardEnabled: Boolean = true,
+    val autoRestartOnBoot: Boolean = true,
+    val fundingInPnlEnabled: Boolean = true
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
+        put("exchange", ExchangeConfig.normalize(exchange))
+        put("exchangeLabel", ExchangeConfig.displayName(exchange))
         put("githubOwner", githubOwner)
         put("githubRepo", githubRepo)
         put("githubToken", githubToken)
@@ -421,6 +732,23 @@ data class AppSettings(
         put("pcBroadcastEnabled", pcBroadcastEnabled)
         put("makerDiscountPct", makerDiscountPct)
         put("watchlistCsv", watchlistCsv)
+        put("minSignalGrade", minSignalGrade)
+        put("dailyLossCapEnabled", dailyLossCapEnabled)
+        put("dailyLossCapR", dailyLossCapR)
+        put("dailyLossCapPct", dailyLossCapPct)
+        put("recovery2xEnabled", recovery2xEnabled)
+        put("aiAutoRiskScaleEnabled", aiAutoRiskScaleEnabled)
+        put("aiAutoRiskMaxPct", aiAutoRiskMaxPct)
+        put("aiAutoRiskMinTrades", aiAutoRiskMinTrades)
+        put("weeklyAutoCompoundEnabled", weeklyAutoCompoundEnabled)
+        put("weeklyCompoundSharePct", weeklyCompoundSharePct)
+        put("lastWeeklyCompoundKey", lastWeeklyCompoundKey)
+        put("lastWeeklyAddedUsdt", lastWeeklyAddedUsdt)
+        put("lastWeeklyCompoundAt", lastWeeklyCompoundAt)
+        put("trailingStopEnabled", trailingStopEnabled)
+        put("macroNewsGuardEnabled", macroNewsGuardEnabled)
+        put("autoRestartOnBoot", autoRestartOnBoot)
+        put("fundingInPnlEnabled", fundingInPnlEnabled)
     }
 
     companion object {
@@ -428,13 +756,21 @@ data class AppSettings(
             "BTCUSDT,ETHUSDT,SOLUSDT,XRPUSDT,ZECUSDT,SUIUSDT,DOGEUSDT,AVAXUSDT,LINKUSDT,ADAUSDT,TONUSDT,APTUSDT,ARBUSDT,OPUSDT,NEARUSDT,INJUSDT,LTCUSDT,TRXUSDT,UNIUSDT,AAVEUSDT,DOTUSDT,TIAUSDT,SEIUSDT,FETUSDT,ENAUSDT"
 
         const val LEGACY_35_WATCHLIST =
-            "ZECUSDT,INJUSDT,TIAUSDT,SEIUSDT,FETUSDT,ENAUSDT,WIFUSDT,JUPUSDT,PYTHUSDT,PENDLEUSDT,ONDOUSDT,RENDERUSDT,WLDUSDT,STRKUSDT,STXUSDT,IMXUSDT,RUNEUSDT,GRTUSDT,DYDXUSDT,GALAUSDT,SANDUSDT,CRVUSDT,LDOUSDT,MKRUSDT,ORDIUSDT,JTOUSDT,EIGENUSDT,ARUSDT,JASMYUSDT,NOTUSDT,BOMEUSDT,POPCATUSDT,PNUTUSDT,VIRTUALUSDT,TAOUSDT"
+            "ZECUSDT,INJUSDT,TIAUSDT,SEIUSDT,FETUSDT,ENAUSDT,WIFUSDT,JUPUSDT,PYTHUSDT,PENDLEUSDT,ONDOUSDT,RENDERUSDT,WLDUSDT,STRKUSDT,STXUSDT,IMXUSDT,RUNEUSDT,GRTUSDT,DYDXUSDT,GALAUSDT,SANDUSDT,CRVUSDT,LDOUSDT,SKYUSDT,ORDIUSDT,JTOUSDT,EIGENUSDT,ARUSDT,JASMYUSDT,NOTUSDT,BOMEUSDT,POPCATUSDT,PNUTUSDT,VIRTUALUSDT,TAOUSDT"
 
         const val LEGACY_45_WATCHLIST =
-            "ZECUSDT,ONDOUSDT,MKRUSDT,CRVUSDT,JASMYUSDT,AXSUSDT,KASUSDT,CFXUSDT,CHZUSDT,SUSHIUSDT,APEUSDT,FETUSDT,RENDERUSDT,TAOUSDT,WLDUSDT,PENDLEUSDT,ENAUSDT,ETHFIUSDT,JUPUSDT,PYTHUSDT,JTOUSDT,EIGENUSDT,STRKUSDT,ZKUSDT,ZROUSDT,TIAUSDT,DYMUSDT,MANTAUSDT,AEVOUSDT,WUSDT,IOUSDT,GALAUSDT,SANDUSDT,WIFUSDT,POPCATUSDT,PNUTUSDT,BOMEUSDT,BRETTUSDT,NEIROUSDT,MEWUSDT,TURBOUSDT,NOTUSDT,VIRTUALUSDT,FLOKIUSDT,BONKUSDT"
+            "ZECUSDT,ONDOUSDT,SKYUSDT,CRVUSDT,JASMYUSDT,AXSUSDT,KASUSDT,CFXUSDT,CHZUSDT,SUSHIUSDT,APEUSDT,FETUSDT,RENDERUSDT,TAOUSDT,WLDUSDT,PENDLEUSDT,ENAUSDT,ETHFIUSDT,JUPUSDT,PYTHUSDT,JTOUSDT,EIGENUSDT,STRKUSDT,ZKUSDT,ZROUSDT,TIAUSDT,DYMUSDT,MANTAUSDT,AEVOUSDT,WUSDT,IOUSDT,GALAUSDT,SANDUSDT,WIFUSDT,POPCATUSDT,PNUTUSDT,BOMEUSDT,BRETTUSDT,NEIROUSDT,MEWUSDT,TURBOUSDT,NOTUSDT,VIRTUALUSDT,FLOKIUSDT,BONKUSDT"
 
         // Curated 75 Optimal Mid-Cap MEXC Futures Altcoins (+ up to 25 Hot Coins = 100-coin liquid Mid-Cap pool!)
         const val DEFAULT_WATCHLIST =
-            "ZECUSDT,ONDOUSDT,MKRUSDT,CRVUSDT,JASMYUSDT,AXSUSDT,KASUSDT,CFXUSDT,CHZUSDT,SUSHIUSDT,APEUSDT,COMPUSDT,SNXUSDT,LDOUSDT,CAKEUSDT,FETUSDT,RENDERUSDT,TAOUSDT,WLDUSDT,PENDLEUSDT,ENAUSDT,ETHFIUSDT,JUPUSDT,PYTHUSDT,JTOUSDT,EIGENUSDT,STRKUSDT,ZKUSDT,ZROUSDT,AKTUSDT,ARKMUSDT,AIXBTUSDT,GRASSUSDT,IOSTUSDT,LPTUSDT,TIAUSDT,DYMUSDT,MANTAUSDT,AEVOUSDT,WUSDT,IOUSDT,GALAUSDT,SANDUSDT,MANAUSDT,ENJUSDT,FLOWUSDT,ROSEUSDT,MINAUSDT,KAVAUSDT,THETAUSDT,EGLDUSDT,ENSUSDT,BLURUSDT,GMTUSDT,MAGICUSDT,WIFUSDT,POPCATUSDT,PNUTUSDT,BOMEUSDT,BRETTUSDT,NEIROUSDT,MEWUSDT,TURBOUSDT,NOTUSDT,VIRTUALUSDT,FLOKIUSDT,BONKUSDT,MOODENGUSDT,GOATUSDT,CHILLGUYUSDT,ACTUSDT,PENGUUSDT,DOGSUSDT,FARTCOINUSDT,TRUMPUSDT"
+            "ZECUSDT,ONDOUSDT,SKYUSDT,CRVUSDT,JASMYUSDT,AXSUSDT,KASUSDT,CFXUSDT,CHZUSDT,SUSHIUSDT,APEUSDT,COMPUSDT,SNXUSDT,LDOUSDT,CAKEUSDT,FETUSDT,RENDERUSDT,TAOUSDT,WLDUSDT,PENDLEUSDT,ENAUSDT,ETHFIUSDT,JUPUSDT,PYTHUSDT,JTOUSDT,EIGENUSDT,STRKUSDT,ZKUSDT,ZROUSDT,AKTUSDT,ARKMUSDT,AIXBTUSDT,GRASSUSDT,IOSTUSDT,LPTUSDT,TIAUSDT,DYMUSDT,MANTAUSDT,AEVOUSDT,WUSDT,IOUSDT,GALAUSDT,SANDUSDT,MANAUSDT,ENJUSDT,FLOWUSDT,ROSEUSDT,MINAUSDT,KAVAUSDT,THETAUSDT,EGLDUSDT,ENSUSDT,BLURUSDT,GMTUSDT,MAGICUSDT,WIFUSDT,POPCATUSDT,PNUTUSDT,BOMEUSDT,BRETTUSDT,NEIROUSDT,MEWUSDT,TURBOUSDT,NOTUSDT,VIRTUALUSDT,FLOKIUSDT,BONKUSDT,MOODENGUSDT,GOATUSDT,CHILLGUYUSDT,ACTUSDT,PENGUUSDT,DOGSUSDT,FARTCOINUSDT,TRUMPUSDT"
+
+        // Curated 75 Liquid Mid-Cap Bybit V5 Linear USDT Perpetuals
+        const val DEFAULT_WATCHLIST_BYBIT =
+            "ZECUSDT,ONDOUSDT,SKYUSDT,CRVUSDT,JASMYUSDT,AXSUSDT,KASUSDT,CFXUSDT,CHZUSDT,SUSHIUSDT,APEUSDT,COMPUSDT,SNXUSDT,LDOUSDT,CAKEUSDT,FETUSDT,RENDERUSDT,TAOUSDT,WLDUSDT,PENDLEUSDT,ENAUSDT,ETHFIUSDT,JUPUSDT,PYTHUSDT,JTOUSDT,EIGENUSDT,STRKUSDT,ZKUSDT,ZROUSDT,AKTUSDT,ARKMUSDT,AIXBTUSDT,GRASSUSDT,IOSTUSDT,LPTUSDT,TIAUSDT,DYMUSDT,MANTAUSDT,AEVOUSDT,WUSDT,IOUSDT,GALAUSDT,SANDUSDT,MANAUSDT,ENJUSDT,FLOWUSDT,ROSEUSDT,MINAUSDT,KAVAUSDT,THETAUSDT,EGLDUSDT,ENSUSDT,BLURUSDT,GMTUSDT,MAGICUSDT,WIFUSDT,POPCATUSDT,PNUTUSDT,BOMEUSDT,BRETTUSDT,MEWUSDT,NOTUSDT,VIRTUALUSDT,1000FLOKIUSDT,1000BONKUSDT,MOODENGUSDT,GOATUSDT,CHILLGUYUSDT,ACTUSDT,PENGUUSDT,DOGSUSDT,FARTCOINUSDT,TRUMPUSDT,INJUSDT,SEIUSDT"
+
+        // Curated 75 Liquid Mid-Cap Binance USDT-M Futures Perpetuals
+        const val DEFAULT_WATCHLIST_BINANCE =
+            "ZECUSDT,ONDOUSDT,SKYUSDT,CRVUSDT,JASMYUSDT,AXSUSDT,KASUSDT,CFXUSDT,CHZUSDT,SUSHIUSDT,APEUSDT,COMPUSDT,SNXUSDT,LDOUSDT,CAKEUSDT,FETUSDT,RENDERUSDT,TAOUSDT,WLDUSDT,PENDLEUSDT,ENAUSDT,ETHFIUSDT,JUPUSDT,PYTHUSDT,JTOUSDT,EIGENUSDT,STRKUSDT,ZKUSDT,ZROUSDT,AKTUSDT,ARKMUSDT,AIXBTUSDT,GRASSUSDT,IOSTUSDT,LPTUSDT,TIAUSDT,DYMUSDT,MANTAUSDT,AEVOUSDT,WUSDT,IOUSDT,GALAUSDT,SANDUSDT,MANAUSDT,ENJUSDT,FLOWUSDT,ROSEUSDT,MINAUSDT,KAVAUSDT,THETAUSDT,EGLDUSDT,ENSUSDT,BLURUSDT,GMTUSDT,MAGICUSDT,WIFUSDT,POPCATUSDT,PNUTUSDT,BOMEUSDT,BRETTUSDT,NEIROUSDT,MEWUSDT,TURBOUSDT,NOTUSDT,VIRTUALUSDT,1000FLOKIUSDT,1000BONKUSDT,MOODENGUSDT,GOATUSDT,ACTUSDT,PENGUUSDT,DOGSUSDT,TRUMPUSDT,INJUSDT,SEIUSDT"
     }
 }

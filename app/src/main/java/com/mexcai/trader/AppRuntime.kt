@@ -51,6 +51,9 @@ object AppRuntime {
     val wsTicksCount = AtomicLong(0L)
     private val lastUiNotifyMs = AtomicLong(0L)
 
+    fun activeExchange(): String =
+        if (initialized) ExchangeConfig.normalize(prefs.load().exchange) else ExchangeConfig.MEXC
+
     fun ensureInit(context: Context) {
         if (initialized) return
         synchronized(this) {
@@ -61,6 +64,20 @@ object AppRuntime {
             journal = SignalJournal(appCtx)
             initialized = true
         }
+    }
+
+    fun updateExchange(exchangeCode: String): AppSettings {
+        val prevEx = activeExchange()
+        val updated = prefs.updateExchange(exchangeCode)
+        if (updated.exchange != prevEx) {
+            api.clearAllCaches()
+            latestTickers.clear()
+            wsTicksCount.set(0L)
+            wsLastMsgMs = 0L
+            lastScanStatus = "Біржа перемкнута на ${ExchangeConfig.displayName(updated.exchange)} • Готово до скану"
+        }
+        notifyListeners()
+        return updated
     }
 
     fun replaceTickersAtomic(freshMap: Map<String, TickerSnapshot>) {
@@ -120,7 +137,7 @@ object AppRuntime {
         }
     }
 
-    fun getTicker(symbol: String): TickerSnapshot? = latestTickers[symbol]
+    fun getTicker(symbol: String): TickerSnapshot? = latestTickers[symbol] ?: latestTickers[ExchangeConfig.toLinearContractSymbol(symbol)]
 
     fun getRamTelemetry(): JSONObject {
         val rt = Runtime.getRuntime()
@@ -175,6 +192,43 @@ object AppRuntime {
         }
     }
 
+    fun getOverlaySignalList(): List<SignalRecord> {
+        val list = ArrayList<SignalRecord>()
+        val seen = HashSet<String>()
+        for (s in journal.getActiveUserTrades()) {
+            if (seen.add(s.id)) list.add(s)
+        }
+        for (s in journal.getRecentSignals(20)) {
+            if (s.status == "TRACKING" && seen.add(s.id)) list.add(s)
+        }
+        pinnedOverlayPreview?.let { prev ->
+            if (seen.add(prev.id)) list.add(0, prev)
+        }
+        if (list.isEmpty()) {
+            journal.getRecentSignals(1).firstOrNull()?.let { list.add(it) }
+        }
+        return list
+    }
+
+    fun getOverlayPositionInfo(): Pair<Int, Int> {
+        val list = getOverlaySignalList()
+        if (list.isEmpty()) return Pair(0, 0)
+        val cur = getTopSignalForOverlay() ?: return Pair(1, list.size)
+        val idx = list.indexOfFirst { it.id == cur.id }
+        return Pair(if (idx >= 0) idx + 1 else 1, list.size)
+    }
+
+    fun cycleOverlaySignal(delta: Int): SignalRecord? {
+        val list = getOverlaySignalList()
+        if (list.isEmpty()) return null
+        val cur = getTopSignalForOverlay()
+        val curIdx = if (cur != null) list.indexOfFirst { it.id == cur.id }.coerceAtLeast(0) else 0
+        val nextIdx = ((curIdx + delta) % list.size + list.size) % list.size
+        val picked = list[nextIdx]
+        selectedOverlaySignalId = picked.id
+        return picked
+    }
+
     fun getTopSignalForOverlay(): SignalRecord? {
         if (selectedOverlaySignalId.isNotBlank()) {
             journal.findById(selectedOverlaySignalId)?.let { return it }
@@ -196,20 +250,109 @@ object AppRuntime {
         return removed
     }
 
+    fun buildAiRiskProfile(
+        strategy: String = "S1_NY_PM_FUNDING_DRIFT",
+        session: String = "NY_PM",
+        exchange: String = activeExchange(),
+        settings: AppSettings = prefs.load()
+    ): AiRiskProfile {
+        if (!initialized) return AiRiskProfile()
+        return journal.buildAiRiskProfile(strategy, session, exchange, settings, brain.toBrainJson())
+    }
+
     fun resetDrawdownShield() {
         journal.resetDrawdownShield()
         val settings = prefs.load()
-        journal.recalculateOpenRiskPlans(settings)
-        lastScanStatus = "🛡 Drawdown Shield скинуто — звичайний режим активний"
+        journal.recalculateOpenRiskPlans(settings, brain.toBrainJson())
+        lastScanStatus = "🛡 Drawdown Shield та Денний ліміт скинуто"
         notifyListeners()
+    }
+
+    fun resetDailyLossCap() {
+        journal.resetDailyLossCap()
+        lastScanStatus = "🛑 Денний стоп-ліміт скинуто — торгівлю відновлено"
+        notifyListeners()
+    }
+
+    fun confirmPartialTp(signalId: String, step: Int, fillPrice: Double): SignalRecord? {
+        val updated = journal.markPartialTpHit(signalId, step, fillPrice) ?: return null
+        val settings = prefs.load()
+        ioExecutor.execute {
+            val stepLbl = if (step >= 2) "TP2" else "TP1"
+            val slHint = if (step >= 2) "SL підтягнуто під TP1" else "SL переведено у БУ"
+            telegram.sendTradeAdvisory(
+                settings, updated,
+                "✅ ЗАФІКСОВАНО $stepLbl: ${updated.symbol} (${updated.direction})",
+                "Записано часткову фіксацію ($stepLbl) у журнал. $slHint — фінальний PnL та навчання ШІ будуть зваженими!"
+            )
+        }
+        notifyListeners()
+        return updated
+    }
+
+    /**
+     * Automatic weekly profit compounding: runs on startup, resume & housekeeping.
+     * When a new ISO week begins and previous week's user trades finished in profit,
+     * automatically adds (profit * weeklyCompoundSharePct / 100) to depositUsdt ONCE per week.
+     */
+    fun checkAndApplyWeeklyAutoCompound(): Pair<Boolean, String> {
+        if (!initialized) return Pair(false, "")
+        val settings = prefs.load()
+        if (!settings.weeklyAutoCompoundEnabled) return Pair(false, "")
+        val summary = journal.getWeeklyProfitSummary()
+        if (summary.prevWeekKey == settings.lastWeeklyCompoundKey) return Pair(false, "")
+        if (summary.prevWeekUserTrades <= 0 || summary.prevWeekUserUsdt <= 0.01) return Pair(false, "")
+
+        val share = settings.weeklyCompoundSharePct.coerceIn(10.0, 100.0) / 100.0
+        val addUsdt = summary.prevWeekUserUsdt * share
+        val newDep = (settings.depositUsdt + addUsdt).coerceIn(10.0, 10_000_000.0)
+        val updated = prefs.recordWeeklyCompound(summary.prevWeekKey, addUsdt, newDep)
+        journal.recalculateOpenRiskPlans(updated, brain.toBrainJson())
+        val msg = "📅 Тижневий авто-профіт (${summary.prevWeekKey}): +$${String.format(java.util.Locale.US, "%.2f", addUsdt)} → Депозит $${String.format(java.util.Locale.US, "%.2f", updated.depositUsdt)}"
+        lastScanStatus = msg
+        ioExecutor.execute {
+            telegram.sendHtml(updated, "<b>$msg</b>
+Оновлено розміри позицій на новий тиждень (частка реінвесту: ${String.format(java.util.Locale.US, "%.0f", updated.weeklyCompoundSharePct)}%).")
+        }
+        notifyListeners()
+        return Pair(true, msg)
+    }
+
+    /**
+     * Allows the user to manually add/edit the weekly profit added to deposit:
+     * - mode = "EDIT_LAST": adjusts deposit by (editedUsdt - lastWeeklyAddedUsdt) without double-adding!
+     * - mode = "ADD_CURRENT": adds user-edited current-week profit to deposit and marks current week settled.
+     */
+    fun applyEditableWeeklyProfit(amountUsdt: Double, mode: String): Pair<AppSettings, String> {
+        val cur = prefs.load()
+        val safeAmt = if (amountUsdt.isFinite()) amountUsdt.coerceIn(-1_000_000.0, 1_000_000.0) else 0.0
+        val summary = journal.getWeeklyProfitSummary()
+
+        val (targetKey, delta, newAddedVal) = if (mode.uppercase(java.util.Locale.US) == "EDIT_LAST" && cur.lastWeeklyCompoundKey.isNotBlank()) {
+            val diff = safeAmt - cur.lastWeeklyAddedUsdt
+            Triple(cur.lastWeeklyCompoundKey, diff, safeAmt)
+        } else {
+            val prevAlready = if (cur.lastWeeklyCompoundKey == summary.currentWeekKey) cur.lastWeeklyAddedUsdt else 0.0
+            val diff = safeAmt - prevAlready
+            Triple(summary.currentWeekKey, diff, safeAmt)
+        }
+
+        val newDep = (cur.depositUsdt + delta).coerceIn(10.0, 10_000_000.0)
+        val updated = prefs.recordWeeklyCompound(targetKey, newAddedVal, newDep)
+        journal.recalculateOpenRiskPlans(updated, brain.toBrainJson())
+        val sign = if (delta >= 0.0) "+" else ""
+        val msg = "📅 Тиждень $targetKey: профіт $${String.format(java.util.Locale.US, "%.2f", newAddedVal)} ($sign$${String.format(java.util.Locale.US, "%.2f", delta)}) → Депозит $${String.format(java.util.Locale.US, "%.2f", updated.depositUsdt)}"
+        notifyListeners()
+        return Pair(updated, msg)
     }
 
     fun updateDeposit(amountUsdt: Double): AppSettings {
         val updated = prefs.updateDeposit(amountUsdt)
-        journal.recalculateOpenRiskPlans(updated)
+        journal.recalculateOpenRiskPlans(updated, brain.toBrainJson())
         pinnedOverlayPreview?.let { prev ->
             val (ddActive, _, _) = journal.getDrawdownShieldState()
-            val plan = RiskManager.calculateForSignal(prev, updated, ddActive, journal.countOpenSlots())
+            val prof = buildAiRiskProfile(prev.strategy, prev.session, prev.exchange, updated)
+            val plan = RiskManager.calculateForSignal(prev, updated, ddActive, journal.countOpenSlots(), prof)
             pinnedOverlayPreview = prev.withRiskPlan(plan)
         }
         notifyListeners()
@@ -219,7 +362,8 @@ object AppRuntime {
     fun pinPreviewForOverlay(signal: SignalRecord) {
         val settings = prefs.load()
         val (ddActive, _, _) = journal.getDrawdownShieldState()
-        val plan = RiskManager.calculateForSignal(signal, settings, ddActive, journal.countOpenSlots())
+        val prof = buildAiRiskProfile(signal.strategy, signal.session, signal.exchange, settings)
+        val plan = RiskManager.calculateForSignal(signal, settings, ddActive, journal.countOpenSlots(), prof)
         pinnedOverlayPreview = signal.withRiskPlan(plan)
         selectedOverlaySignalId = signal.id
         notifyListeners()
@@ -231,7 +375,8 @@ object AppRuntime {
         val entryPx = if (actualEntryPrice > 0.0) actualEntryPrice else livePrice
         val (ddActive, _, _) = journal.getDrawdownShieldState()
         val sizedSig = if (signal.positionSizeUsdt <= 0.0) {
-            signal.withRiskPlan(RiskManager.calculateForSignal(signal, settingsNow, ddActive, journal.countOpenSlots()))
+            val prof = buildAiRiskProfile(signal.strategy, signal.session, signal.exchange, settingsNow)
+            signal.withRiskPlan(RiskManager.calculateForSignal(signal, settingsNow, ddActive, journal.countOpenSlots(), prof))
         } else signal
         val updated = journal.markUserEntry(sizedSig, entryPx)
         selectedOverlaySignalId = updated.id
@@ -252,26 +397,31 @@ object AppRuntime {
         val exitPx = if (actualExitPrice > 0.0) actualExitPrice else livePrice
         val baseEntry = if (sig.userEntryPrice > 0.0) sig.userEntryPrice else if (sig.makerEntryPrice > 0.0) sig.makerEntryPrice else sig.entryPrice
         if (!baseEntry.isFinite() || baseEntry <= 0.0) return null
-        val rawPct = if (sig.direction == "LONG") {
-            ((exitPx - baseEntry) / baseEntry) * 100.0
-        } else {
-            ((baseEntry - exitPx) / baseEntry) * 100.0
+        val exitSettings = prefs.load()
+        val nowExitMs = System.currentTimeMillis()
+        val accFund = if (exitSettings.fundingInPnlEnabled) sig.estimateFundingAccrualPct(nowExitMs) else 0.0
+        val (wPct, wR, wUsdt) = sig.computeWeightedOutcome(
+            finalExitPrice = exitPx,
+            finalIsTakerExit = true,
+            includeFunding = exitSettings.fundingInPnlEnabled,
+            exitTsMs = nowExitMs
+        )
+        val newStatus = if (wPct > 0.0) "WIN" else "LOSS"
+        val partTag = when {
+            sig.tp2HitRecorded -> " [з TP1+TP2]"
+            sig.tp1HitRecorded -> " [з TP1+БУ]"
+            else -> ""
         }
-        val riskDist = kotlin.math.abs(baseEntry - sig.slPrice).coerceAtLeast(baseEntry * 0.005)
-        val pnlR = if (sig.direction == "LONG") {
-            (exitPx - baseEntry) / riskDist
-        } else {
-            (baseEntry - exitPx) / riskDist
-        }
-        val newStatus = if (rawPct > 0.0) "WIN" else "LOSS"
         val updated = journal.markOutcome(
             id = sig.id,
             newStatus = newStatus,
             exitPrice = exitPx,
-            pnlPct = rawPct,
-            pnlR = pnlR,
+            pnlPct = wPct,
+            pnlR = wR,
             markLearned = true,
-            note = "Manual Exit (${sig.strategy} | ${sig.session})"
+            note = "Manual Exit$partTag (${sig.strategy} | ${sig.session})",
+            pnlUsdt = wUsdt,
+            accruedFundingPct = accFund
         ) ?: return null
 
         brain.learnFromOutcome(updated.copy(learned = false), journal)
@@ -297,11 +447,14 @@ object AppRuntime {
         val openCntState = journal.countOpenSlots()
         for (s in signals) {
             val sized = if ((s.status == "TRACKING" || s.status == "ACTIVE_USER") && s.positionSizeUsdt <= 0.0) {
-                s.withRiskPlan(RiskManager.calculateForSignal(s, settings, ddActiveState, openCntState))
+                s.withRiskPlan(RiskManager.calculateForSignal(s, settings, ddActiveState, openCntState, buildAiRiskProfile(s.strategy, s.session, s.exchange, settings)))
             } else s
             val o = sized.toJson()
-            val live = latestTickers[s.symbol]?.lastPrice ?: s.entryPrice
+            val liveTk = getTicker(s.symbol)
+            val live = liveTk?.lastPrice ?: s.entryPrice
             o.put("livePrice", live)
+            val nft = liveTk?.nextFundingTime?.takeIf { it > 0L } ?: s.nextFundingTime
+            o.put("nextFundingTime", nft)
             val base = if (s.userEntryPrice > 0.0) s.userEntryPrice else if (s.makerFilled) s.makerEntryPrice else s.entryPrice
             val unrealPct = if (base > 0.0) {
                 if (s.direction == "LONG") ((live - base) / base) * 100.0 else ((base - live) / base) * 100.0
@@ -318,6 +471,8 @@ object AppRuntime {
 
         return JSONObject().apply {
             put("appVersion", BuildConfig.VERSION_NAME)
+            put("exchange", ExchangeConfig.normalize(settings.exchange))
+            put("exchangeLabel", ExchangeConfig.displayName(settings.exchange))
             put("scannerRunning", scannerRunning.get())
             put("currentSession", sess)
             put("effectiveThreshold", effThr)
@@ -341,8 +496,16 @@ object AppRuntime {
                 put("maxRiskPct", settings.maxRiskPct)
                 put("maxLeverage", settings.maxLeverage)
             })
+            val brainJson = brain.toBrainJson()
+            val aiRiskProf = journal.buildAiRiskProfile("S1_NY_PM_FUNDING_DRIFT", sess, settings.exchange, settings, brainJson)
+            val dailyLoss = journal.getDailyLossState(settings.depositUsdt, settings.dailyLossCapR, settings.dailyLossCapPct)
+            val weeklySum = journal.getWeeklyProfitSummary()
+            put("aiRiskAuto", aiRiskProf.toJson(settings))
+            put("dailyLoss", dailyLoss.toJson(settings))
+            put("weeklyCompound", weeklySum.toJson(settings))
+            put("macroNews", MacroNewsGuard.evaluate().toJson(settings.macroNewsGuardEnabled))
             put("journalStats", stats)
-            put("brain", brain.toBrainJson())
+            put("brain", brainJson)
             put("settings", settings.toJson())
         }
     }

@@ -220,6 +220,31 @@ class PcBridgeServer(private val context: Context) {
                         JSONObject().put("ok", false).put("error", "Сигнал не знайдено ($signalId)").toString()
                     }
                 }
+                "partial_tp" -> {
+                    val step = req.optInt("step", queryParams["step"]?.toIntOrNull() ?: 1)
+                    val upd = AppRuntime.confirmPartialTp(signalId, step, price)
+                    if (upd != null) {
+                        JSONObject()
+                            .put("ok", true)
+                            .put("action", "partial_tp")
+                            .put("message", if (step >= 2) "💎 TP2 зафіксовано (${upd.symbol})" else "💰 TP1 зафіксовано (${upd.symbol}) • SL→БУ")
+                            .put("signal", upd.toJson())
+                            .toString()
+                    } else {
+                        JSONObject().put("ok", false).put("error", "Сигнал не знайдено").toString()
+                    }
+                }
+                "apply_weekly_profit" -> {
+                    val amt = if (req.has("amount")) req.optDouble("amount", 0.0) else (queryParams["amount"]?.toDoubleOrNull() ?: 0.0)
+                    val mode = req.optString("mode", queryParams["mode"] ?: "ADD_CURRENT")
+                    val (updSet, msg) = AppRuntime.applyEditableWeeklyProfit(amt, mode)
+                    JSONObject()
+                        .put("ok", true)
+                        .put("action", "apply_weekly_profit")
+                        .put("depositUsdt", updSet.depositUsdt)
+                        .put("message", msg)
+                        .toString()
+                }
                 "exit" -> {
                     val upd = AppRuntime.confirmUserExit(signalId, price)
                     if (upd != null) {
@@ -246,6 +271,24 @@ class PcBridgeServer(private val context: Context) {
                     } else {
                         JSONObject().put("ok", false).put("error", "Мінімальний депозит — $10").toString()
                     }
+                }
+                "set_exchange" -> {
+                    val rawEx = req.optString("exchange", queryParams["exchange"] ?: "").trim()
+                    val updSet = AppRuntime.updateExchange(rawEx)
+                    if (AppRuntime.scannerRunning.get()) {
+                        try {
+                            context.startService(android.content.Intent(context, MonitorService::class.java).apply {
+                                action = MonitorService.ACTION_SWITCH_EXCHANGE
+                            })
+                        } catch (_: Exception) {}
+                    }
+                    JSONObject()
+                        .put("ok", true)
+                        .put("action", "set_exchange")
+                        .put("exchange", updSet.exchange)
+                        .put("exchangeLabel", ExchangeConfig.displayName(updSet.exchange))
+                        .put("message", "Біржу перемкнуто на ${ExchangeConfig.displayName(updSet.exchange)}")
+                        .toString()
                 }
                 else -> JSONObject().put("ok", false).put("error", "Невідома дія: $action").toString()
             }

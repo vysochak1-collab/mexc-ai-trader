@@ -647,6 +647,7 @@ class AiBrainEngine(private val context: Context) {
             pdh = pdh,
             pdl = pdl,
             fundingBps = fundingBps,
+            nextFundingTime = ticker?.nextFundingTime ?: 0L,
             fundingZ30 = fundingZ30,
             volZ20 = volZ20
         )
@@ -899,7 +900,8 @@ class AiBrainEngine(private val context: Context) {
             levels = structLevels,
             ob = liveOb,
             sweepSignal = sweepSignal,
-            liqSlShieldEnabled = settings.liqSlShieldEnabled
+            liqSlShieldEnabled = settings.liqSlShieldEnabled,
+            exchange = settings.exchange
         )
         // Store realized structural confluence score in feature[35] for online learning & GBDT!
         features[35] = targetPlan.confluenceScore.coerceIn(-0.5, 1.5)
@@ -915,18 +917,28 @@ class AiBrainEngine(private val context: Context) {
             setupValid = false
             rejectReason = "S5 пауза в режимі ⛈️ ШТОРМ (захист від каскаду)"
         }
+        // Exchange-Aware Fee Drag Adjustment (protects Bybit 0.02%/0.055% & Binance 0.02%/0.05% from micro-SL fee erosion)
+        val slDistFrac = (abs(makerEntry - slPrice) / makerEntry.coerceAtLeast(1e-9)).coerceAtLeast(0.005)
+        val exFeeDragR = ExchangeConfig.estimatedFeeDragR(settings.exchange, slDistFrac)
+        val netExpectedEvR = expectedEvR - exFeeDragR
+        if (setupValid && exFeeDragR >= 0.015 && netExpectedEvR < -0.05) {
+            setupValid = false
+            rejectReason = "Комісія ${ExchangeConfig.displayName(settings.exchange)} з'їдає EV (Net ${String.format(Locale.US, "%+.2f", netExpectedEvR)}R)"
+        }
+
         val structAdj = (targetPlan.confluenceScore * 0.025).coerceIn(-0.025, 0.035)
         val calibratedProb = (finalProb + structAdj).coerceIn(0.05, 0.95)
 
         val sigId = "${symbol}_${direction}_${nowMs}"
 
+        val aiRiskProf = AppRuntime.buildAiRiskProfile(strategy, session, settings.exchange, settings)
         val riskPlan = RiskManager.calculate(
             direction = direction,
             entryPrice = makerEntry,
             tpPrice = tpPrice,
             slPrice = slPrice,
             aiProb = calibratedProb,
-            expectedEvR = expectedEvR,
+            expectedEvR = netExpectedEvR,
             btcCorr24 = btcMetrics.corrGuard,
             btcImpulse1h = btcMetrics.btcImpulse1h,
             btcBeta24 = btcMetrics.beta24,
@@ -937,13 +949,16 @@ class AiBrainEngine(private val context: Context) {
             ddShieldActive = ddShieldActive,
             openSlots = openSlots,
             regimeRiskMult = if (isAutoMode) coinRegime.riskMult else 1.0,
-            regimeMaxLevCap = if (isAutoMode) coinRegime.maxLevCap else 50
+            regimeMaxLevCap = if (isAutoMode) coinRegime.maxLevCap else 50,
+            structuralConfluence = targetPlan.confluenceScore,
+            aiProfile = aiRiskProf
         )
 
         return SignalRecord(
             id = sigId,
             symbol = symbol,
             mexcSymbol = mexcSymbol,
+            exchange = ExchangeConfig.normalize(settings.exchange),
             direction = direction,
             strategy = strategy,
             session = session,
@@ -952,7 +967,7 @@ class AiBrainEngine(private val context: Context) {
             tpPrice = tpPrice,
             slPrice = slPrice,
             aiProb = calibratedProb,
-            expectedEvR = expectedEvR,
+            expectedEvR = netExpectedEvR,
             core1Prob = core1Prob,
             core2Prob = core2Prob,
             core3Prob = core3Prob,
@@ -979,6 +994,8 @@ class AiBrainEngine(private val context: Context) {
             positionQty = riskPlan.positionQty,
             estLiqPrice = riskPlan.estLiqPrice,
             riskGrade = riskPlan.riskGrade,
+            aiRiskMult = riskPlan.aiRiskMult,
+            aiRiskReason = riskPlan.aiRiskReason,
             rrProfile = rrProfile,
             marketRegime = coinRegime.regime,
             tpReason = targetPlan.tpReason,
@@ -993,6 +1010,12 @@ class AiBrainEngine(private val context: Context) {
             oiDeltaPct = oiDeltaPct,
             spreadPct = liveOb.spreadPct,
             tp1Price = targetPlan.tp1Price,
+            tp1Reason = targetPlan.tp1Reason,
+            tp1ClosePct = targetPlan.tp1ClosePct,
+            tp2Price = targetPlan.tp2Price,
+            tp2Reason = targetPlan.tp2Reason,
+            tp2ClosePct = targetPlan.tp2ClosePct,
+            breakevenPrice = targetPlan.breakevenPrice,
             belowMinNotional = riskPlan.belowMinNotional,
             targetRr = targetRr,
             maxHoldHours = maxHoldHours,

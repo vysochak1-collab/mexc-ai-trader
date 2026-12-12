@@ -7,6 +7,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -23,6 +24,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -120,6 +122,7 @@ class MainActivity : AppCompatActivity() {
         requestInitialPermissions()
 
         val wv = WebView(this).apply {
+            setBackgroundColor(Color.parseColor("#0B0E14"))
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.cacheMode = WebSettings.LOAD_NO_CACHE
@@ -185,9 +188,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        AppRuntime.ioExecutor.execute { AppRuntime.checkAndApplyWeeklyAutoCompound() }
         val sym = AppRuntime.activeChartSymbol
         if (chartTabVisible && sym.isNotBlank()) {
-            chartLiveStream?.subscribe(sym)
+            chartLiveStream?.subscribe(sym, AppRuntime.activeExchange())
         }
     }
 
@@ -249,6 +253,39 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun setExchange(exchangeCode: String) {
+            val prevEx = AppRuntime.activeExchange()
+            val updated = AppRuntime.updateExchange(exchangeCode)
+            val changed = updated.exchange != prevEx
+            val exName = ExchangeConfig.displayName(updated.exchange)
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "🏛 Біржа: $exName • Монети, WS-потік і віджет перемкнуто",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    pushStateToJs()
+                }
+            }
+            if (changed) {
+                AppRuntime.ioExecutor.execute {
+                    if (AppRuntime.scannerRunning.get()) {
+                        try {
+                            startService(Intent(this@MainActivity, MonitorService::class.java).apply {
+                                action = MonitorService.ACTION_SWITCH_EXCHANGE
+                            })
+                        } catch (_: Exception) {}
+                    }
+                    if (chartTabVisible) {
+                        val curSym = AppRuntime.activeChartSymbol.ifBlank { "ZECUSDT" }
+                        chartLiveStream?.subscribe(curSym, updated.exchange)
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun setDeposit(amountUsdt: Double) {
             AppRuntime.ioExecutor.execute {
                 val updated = AppRuntime.updateDeposit(amountUsdt)
@@ -267,10 +304,11 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun resetMidCapWatchlist() {
-            AppRuntime.prefs.resetToMidCapWatchlist()
+            val updated = AppRuntime.prefs.resetToMidCapWatchlist()
+            val exName = ExchangeConfig.displayName(updated.exchange)
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
-                    Toast.makeText(this@MainActivity, "✅ Завантажено 75 оптимальних Mid-Cap монет (+ до 25 Hot = 100)", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, "✅ Завантажено 75 Mid-Cap монет для $exName (+ до 25 Hot = 100)", Toast.LENGTH_LONG).show()
                     pushStateToJs()
                 }
             }
@@ -287,6 +325,67 @@ class MainActivity : AppCompatActivity() {
                             "🧹 Очищено $cnt записів журналу (Telegram, депозит і ваги ШІ збережено)",
                             Toast.LENGTH_LONG
                         ).show()
+                        pushStateToJs()
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun confirmPartialTp(signalId: String, step: Int, fillPrice: Double) {
+            AppRuntime.ioExecutor.execute {
+                val res = AppRuntime.confirmPartialTp(signalId, step, fillPrice)
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        val msg = if (res != null) {
+                            if (step >= 2) "💎 TP2 зафіксовано (${res.symbol}) • SL під TP1"
+                            else "💰 TP1 зафіксовано (${res.symbol}) • SL переведено в БУ"
+                        } else "Не вдалося зафіксувати частковий тейк"
+                        Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+                        pushStateToJs()
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun resetDailyLossCap() {
+            AppRuntime.ioExecutor.execute {
+                AppRuntime.resetDailyLossCap()
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        Toast.makeText(this@MainActivity, "🛑 Денний стоп-ліміт скинуто!", Toast.LENGTH_SHORT).show()
+                        pushStateToJs()
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun setMinSignalGrade(grade: String) {
+            AppRuntime.ioExecutor.execute {
+                val updated = AppRuntime.prefs.updateMinSignalGrade(grade)
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        val lbl = when (updated.minSignalGrade) {
+                            "A_ONLY" -> "Лише A / A+"
+                            "B_PLUS" -> "B+ (без C)"
+                            else -> "Усі грейди"
+                        }
+                        Toast.makeText(this@MainActivity, "⭐ Фільтр грейду: $lbl", Toast.LENGTH_SHORT).show()
+                        pushStateToJs()
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun applyWeeklyProfit(amountUsdt: Double, mode: String) {
+            AppRuntime.ioExecutor.execute {
+                val (_, msg) = AppRuntime.applyEditableWeeklyProfit(amountUsdt, mode)
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
                         pushStateToJs()
                     }
                 }
@@ -330,7 +429,7 @@ class MainActivity : AppCompatActivity() {
                     val norm = symbol.uppercase(Locale.US).replace("_", "")
                     AppRuntime.activeChartSymbol = norm
                     chartTabVisible = true
-                    chartLiveStream?.subscribe(norm)
+                    chartLiveStream?.subscribe(norm, AppRuntime.activeExchange())
                     if (AppRuntime.scannerRunning.get()) {
                         try {
                             startService(Intent(this@MainActivity, MonitorService::class.java).apply {
@@ -338,23 +437,24 @@ class MainActivity : AppCompatActivity() {
                             })
                         } catch (_: Exception) {}
                     }
-                    val candles = AppRuntime.api.fetchKlines(norm, interval, 160, bypassCache = true)
-                    val c1h = if (interval == "1h") candles else AppRuntime.api.fetchKlines(norm, "1h", 120)
-                    val c4h = if (interval == "4h") candles else AppRuntime.api.fetchKlines(norm, "4h", 60)
-                    val btc1h = if (norm == "BTCUSDT") c1h else AppRuntime.api.fetchKlines("BTCUSDT", "1h", 200)
-                    val fHist = AppRuntime.api.fetchFundingHistoryBps(norm)
+                    val chartEx = AppRuntime.activeExchange()
+                    val candles = AppRuntime.api.fetchKlines(norm, interval, 160, bypassCache = true, exchange = chartEx)
+                    val c1h = if (interval == "1h") candles else AppRuntime.api.fetchKlines(norm, "1h", 120, exchange = chartEx)
+                    val c4h = if (interval == "4h") candles else AppRuntime.api.fetchKlines(norm, "4h", 60, exchange = chartEx)
+                    val btc1h = if (norm == "BTCUSDT") c1h else AppRuntime.api.fetchKlines("BTCUSDT", "1h", 200, exchange = chartEx)
+                    val fHist = AppRuntime.api.fetchFundingHistoryBps(norm, chartEx)
                     if (AppRuntime.latestTickers.isEmpty()) {
-                        AppRuntime.replaceTickersAtomic(AppRuntime.api.fetchAllTickers())
+                        AppRuntime.replaceTickersAtomic(AppRuntime.api.fetchAllTickers(chartEx))
                     }
-                    val freshTick = AppRuntime.api.fetchLiveTicker(norm)
+                    val freshTick = AppRuntime.api.fetchLiveTicker(norm, chartEx)
                     if (freshTick != null) {
                         AppRuntime.updateSingleTicker(norm, freshTick)
                     }
                     val tickersSnap = AppRuntime.latestTickers
                     val tick = freshTick ?: tickersSnap[norm]
-                    val obSnap = AppRuntime.api.fetchOrderBookSnapshot(norm)
+                    val obSnap = AppRuntime.api.fetchOrderBookSnapshot(norm, chartEx)
                     val obImb = obSnap.imbalance
-                    val oiDelta = AppRuntime.api.fetchOiDelta1hPct(norm)
+                    val oiDelta = AppRuntime.api.fetchOiDelta1hPct(norm, chartEx)
                     val green = tickersSnap.values.count { it.change24hPct > 0.0 }
                     val breadth = if (tickersSnap.isNotEmpty()) green.toDouble() / tickersSnap.size else 0.5
 
@@ -367,7 +467,7 @@ class MainActivity : AppCompatActivity() {
 
                     val evalSig = AppRuntime.brain.evaluateSymbol(
                         symbol = norm,
-                        mexcSymbol = tick?.mexcSymbol ?: AppRuntime.api.toMexcSymbol(norm),
+                        mexcSymbol = tick?.mexcSymbol ?: AppRuntime.api.toExchangePair(norm, settings.exchange),
                         candles1h = c1h,
                         candles4h = c4h,
                         btc1h = btc1h,
@@ -396,6 +496,7 @@ class MainActivity : AppCompatActivity() {
                         put("livePrice", tick?.lastPrice ?: candles.lastOrNull()?.close ?: 0.0)
                         put("change24hPct", tick?.change24hPct ?: 0.0)
                         put("fundingBps", (tick?.fundingRate ?: 0.0) * 10000.0)
+                        put("nextFundingTime", tick?.nextFundingTime ?: 0L)
                         put("openInterest", tick?.openInterest ?: 0.0)
                         put("obImbalance", obImb)
                         put("assetExclusionTag", AssetFilter.exclusionTag(norm))
@@ -438,7 +539,7 @@ class MainActivity : AppCompatActivity() {
             if (active && symbol.isNotBlank()) {
                 val norm = symbol.uppercase(Locale.US).replace("_", "")
                 AppRuntime.activeChartSymbol = norm
-                chartLiveStream?.subscribe(norm)
+                chartLiveStream?.subscribe(norm, AppRuntime.activeExchange())
             } else if (!active) {
                 chartLiveStream?.stop()
             }
@@ -510,15 +611,21 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun openExchangeWithOverlay(signalId: String) = openMexcWithOverlay(signalId)
+
+        @JavascriptInterface
         fun openMexcWithOverlay(signalId: String) {
             runOnUiThread {
                 if (signalId.isNotBlank()) {
                     AppRuntime.selectedOverlaySignalId = signalId
                 }
+                val targetSig = AppRuntime.getTopSignalForOverlay()
+                val ex = ExchangeConfig.normalize(if (signalId.isNotBlank() && targetSig != null) targetSig.exchange else AppRuntime.activeExchange())
+                val exName = ExchangeConfig.displayName(ex)
                 if (!Settings.canDrawOverlays(this@MainActivity)) {
                     Toast.makeText(
                         this@MainActivity,
-                        "Увімкніть «Поверх інших додатків» для MEXC AI Trader",
+                        "Увімкніть «Поверх інших додатків» для $exName AI Trader",
                         Toast.LENGTH_LONG
                     ).show()
                     val permIntent = Intent(
@@ -534,53 +641,47 @@ class MainActivity : AppCompatActivity() {
                 }
                 startService(ovIntent)
 
-                val sym = AppRuntime.getTopSignalForOverlay()?.mexcSymbol ?: "ZEC_USDT"
+                val topSym = AppRuntime.getTopSignalForOverlay()?.symbol ?: "ZECUSDT"
+                val pairDisplay = ExchangeConfig.formatPairSymbol(ex, topSym)
                 var launched = false
 
-                val knownPackages = listOf(
-                    "com.mexcpro.client",
-                    "com.mexc.global",
-                    "com.mexc.exchange",
-                    "com.mexc.pro",
-                    "com.mxc.global",
-                    "com.mxc.exchange",
-                    "com.mexc.client",
-                    "com.mexc.app",
-                    "com.mexcglobal.client"
-                )
-                for (pkg in knownPackages) {
+                for (pkg in ExchangeConfig.androidPackages(ex)) {
                     val launchIntent = packageManager.getLaunchIntentForPackage(pkg)
                     if (launchIntent != null) {
                         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
                         startActivity(launchIntent)
-                        Toast.makeText(this@MainActivity, "🚀 Відкрито MEXC App ($sym)", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this@MainActivity, "🚀 Відкрито $exName App ($pairDisplay)", Toast.LENGTH_SHORT).show()
                         launched = true
                         break
                     }
                 }
 
                 if (!launched) {
-                    try {
-                        val deepIntent = Intent(Intent.ACTION_VIEW, Uri.parse("mexc://")).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    for (uriStr in ExchangeConfig.deepLinkUris(ex)) {
+                        try {
+                            val deepIntent = Intent(Intent.ACTION_VIEW, Uri.parse(uriStr)).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            if (deepIntent.resolveActivity(packageManager) != null) {
+                                startActivity(deepIntent)
+                                Toast.makeText(this@MainActivity, "🚀 Відкрито $exName ($pairDisplay)", Toast.LENGTH_SHORT).show()
+                                launched = true
+                                break
+                            }
+                        } catch (_: Exception) {
                         }
-                        if (deepIntent.resolveActivity(packageManager) != null) {
-                            startActivity(deepIntent)
-                            launched = true
-                        }
-                    } catch (_: Exception) {
                     }
                 }
 
                 if (!launched) {
                     Toast.makeText(
                         this@MainActivity,
-                        "Додаток MEXC не знайдено на телефоні — відкриваю веб-версію",
+                        "Додаток $exName не знайдено на телефоні — відкриваю веб-версію",
                         Toast.LENGTH_LONG
                     ).show()
                     val webIntent = Intent(
                         Intent.ACTION_VIEW,
-                        Uri.parse("https://futures.mexc.com/exchange/$sym")
+                        Uri.parse(ExchangeConfig.webFuturesUrl(ex, topSym))
                     )
                     startActivity(webIntent)
                 }
@@ -614,6 +715,37 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun exportJournalCsv() {
+            AppRuntime.ioExecutor.execute {
+                try {
+                    val csv = AppRuntime.journal.exportToCsv()
+                    val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+                    val expDir = File(cacheDir, "exports").apply { mkdirs() }
+                    val outFile = File(expDir, "ai_trader_journal_$stamp.csv")
+                    outFile.writeText(csv, Charsets.UTF_8)
+                    shareFile(outFile, "Експорт журналу угод CSV (Excel / Sheets)", "text/csv")
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        Toast.makeText(this@MainActivity, "Помилка CSV експорту: ${e.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun compareExchanges(symbol: String) {
+            AppRuntime.ioExecutor.execute {
+                try {
+                    val cmp = AppRuntime.api.fetchCrossExchangeComparison(symbol)
+                    sendJsEvent("onCrossExchangeCompare", cmp.toString())
+                } catch (e: Exception) {
+                    val err = JSONObject().put("ok", false).put("error", e.message ?: "Error")
+                    sendJsEvent("onCrossExchangeCompare", err.toString())
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun exportBrainForGithub() {
             AppRuntime.ioExecutor.execute {
                 try {
@@ -640,9 +772,16 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun saveSettings(jsonStr: String) {
+            val prevEx = AppRuntime.activeExchange()
             val savedSettings = AppRuntime.prefs.saveFromJson(jsonStr)
+            val exChanged = savedSettings.exchange != prevEx
+            if (exChanged) {
+                AppRuntime.api.clearAllCaches()
+                AppRuntime.latestTickers.clear()
+                AppRuntime.wsTicksCount.set(0L)
+            }
             AppRuntime.ioExecutor.execute {
-                AppRuntime.journal.recalculateOpenRiskPlans(savedSettings)
+                AppRuntime.journal.recalculateOpenRiskPlans(savedSettings, AppRuntime.brain.toBrainJson())
                 AppRuntime.notifyListeners()
             }
             runOnUiThread {
@@ -650,7 +789,15 @@ class MainActivity : AppCompatActivity() {
                 pushStateToJs()
             }
             if (AppRuntime.scannerRunning.get()) {
-                startScanner()
+                if (exChanged) {
+                    try {
+                        startService(Intent(this@MainActivity, MonitorService::class.java).apply {
+                            action = MonitorService.ACTION_SWITCH_EXCHANGE
+                        })
+                    } catch (_: Exception) {}
+                } else {
+                    startScanner()
+                }
             }
         }
 
@@ -662,7 +809,7 @@ class MainActivity : AppCompatActivity() {
                 val ramStr = String.format(Locale.US, "%.0f/%.0f MB", ram.optDouble("usedMb", 0.0), ram.optDouble("maxMb", 0.0))
                 val ok = AppRuntime.telegram.sendHtml(
                     settings,
-                    "<b>✅ MEXC AI Trader v${BuildConfig.VERSION_NAME} ULTRA підключено!</b>\n🕒 Сесія: ${AppRuntime.brain.detectCurrentSession()}\n🧠 4-Core AI | RAM: $ramStr\n💻 PC Bridge: ${AppRuntime.pcServerUrl.ifBlank { "Запустіть сканер" }}",
+                    "<b>✅ ${ExchangeConfig.displayName(settings.exchange)} AI Trader v${BuildConfig.VERSION_NAME} ULTRA підключено!</b>\n🕒 Сесія: ${AppRuntime.brain.detectCurrentSession()}\n🧠 4-Core AI | RAM: $ramStr\n💻 PC Bridge: ${AppRuntime.pcServerUrl.ifBlank { "Запустіть сканер" }}",
                     force = true
                 )
                 runOnUiThread {
@@ -700,6 +847,23 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+
+        @JavascriptInterface
+        fun setSystemTheme(isLight: Boolean) {
+            runOnUiThread {
+                try {
+                    val bgColor = Color.parseColor(if (isLight) "#F1F5F9" else "#0B0E14")
+                    window.statusBarColor = bgColor
+                    window.navigationBarColor = bgColor
+                    window.decorView.setBackgroundColor(bgColor)
+                    webView?.setBackgroundColor(bgColor)
+                    val controller = WindowCompat.getInsetsController(window, window.decorView)
+                    controller.isAppearanceLightStatusBars = isLight
+                    controller.isAppearanceLightNavigationBars = isLight
+                } catch (_: Exception) {}
+            }
+        }
+
         @JavascriptInterface
         fun copyToClipboard(text: String) {
             runOnUiThread {
@@ -721,10 +885,10 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        private fun shareFile(file: File, title: String) {
+        private fun shareFile(file: File, title: String, mimeType: String = "application/json") {
             val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", file)
             val intent = Intent(Intent.ACTION_SEND).apply {
-                type = "application/json"
+                type = mimeType
                 putExtra(Intent.EXTRA_STREAM, uri)
                 putExtra(Intent.EXTRA_SUBJECT, title)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

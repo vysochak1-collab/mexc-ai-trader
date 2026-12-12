@@ -42,22 +42,35 @@ class TelegramNotifier {
         val msg = buildString {
             val bypassTag = if (s.sniperBypass) " [🎯 SNIPER BYPASS]" else ""
             val rrLbl = if (s.targetRr >= 2.0) "🔥 SWING 1:${fmt(s.targetRr, 1).replace(".0", "")} (${s.maxHoldHours}h)" else "P_S86 (48h)"
-            append("<b>⚡ MEXC AI v25.7 ULTRA-100: ${s.symbol} $dirEmoji (${s.aiLeverage}x)$bypassTag</b>\n")
+            val exName = ExchangeConfig.displayName(settings.exchange)
+            append("<b>⚡ ${exName.uppercase(Locale.US)} AI v26.0 ULTRA-100: ${s.symbol} $dirEmoji (${s.aiLeverage}x)$bypassTag</b>\n")
             append("🧠 4-Core AI: <b>${fmt(s.aiProb * 100, 1)}%</b> | EV: <b>$evSign${fmt(s.expectedEvR, 2)}R</b> | ⭐ <b>${s.riskGrade}</b>\n")
             val regLbl = MarketRegimeSnapshot.shortBadge(s.marketRegime)
             append("🎯 Стратегія: <code>${s.strategy}</code> | 📐 <b>$rrLbl</b>\n")
             append("🌊 Режим ринку ШІ: <b>$regLbl</b> | 🕒 <b>${s.session}</b>\n")
             append("⚖️ <b>AI Ризик-Менеджмент</b> (Деп $${fmt(settings.depositUsdt, 0)}):\n")
             append("   • Плече: <b>${s.aiLeverage}x</b> | Маржа: <code>$${fmt(s.marginUsdt, 2)}</code> | Позиція: <code>$${fmt(s.positionSizeUsdt, 2)}</code>\n")
-            append("   • Ризик (SL): <b>-$${fmt(s.riskUsdt, 2)}</b> (${fmt(s.riskPct, 2)}%) | Профіт (TP): <b>+$${fmt(s.estProfitUsdt, 2)}</b>\n")
+            val aiRkPart = if (s.aiRiskReason.isNotBlank()) " [${s.aiRiskReason}]" else ""
+            append("   • Ризик (SL): <b>-$${fmt(s.riskUsdt, 2)}</b> (${fmt(s.riskPct, 2)}%$aiRkPart) | Профіт (TP): <b>+$${fmt(s.estProfitUsdt, 2)}</b>\n")
             append("💰 Maker Вхід: <code>${fmtPrice(s.makerEntryPrice)}</code> (Ринк: ${fmtPrice(s.entryPrice)})\n")
-            append("✅ TP: <code>${fmtPrice(s.tpPrice)}</code> → <b>${s.tpReason}</b> (1:${fmt(s.targetRr, 2)})\n")
-            append("🛑 SL: <code>${fmtPrice(s.slPrice)}</code> (${s.slReason}) | ☠️ Лікв: ~${fmtPrice(s.estLiqPrice)}\n")
             if (s.tp1Price > 0.0) {
-                append("💰 TP1 (+1.3R, 45%): <code>${fmtPrice(s.tp1Price)}</code>\n")
+                val p1 = if (s.tp1ClosePct > 0) s.tp1ClosePct else 45
+                val p2 = if (s.tp2Price > 0.0) (if (s.tp2ClosePct > 0) s.tp2ClosePct else 35) else 0
+                val rem = (100 - p1 - p2).coerceAtLeast(15)
+                val bePart = if (s.breakevenPrice > 0.0) " | SL→БУ <code>${fmtPrice(s.breakevenPrice)}</code>" else ""
+                append("💰 TP1 ($p1%): <code>${fmtPrice(s.tp1Price)}</code> → <b>${s.tp1Reason.ifBlank { "структура" }}</b>$bePart\n")
+                if (s.tp2Price > 0.0) {
+                    append("💎 TP2 ($p2%): <code>${fmtPrice(s.tp2Price)}</code> → <b>${s.tp2Reason.ifBlank { "магніт" }}</b>\n")
+                    append("✅ TP3 ($rem%): <code>${fmtPrice(s.tpPrice)}</code> → <b>${s.tpReason}</b> (1:${fmt(s.targetRr, 2)})\n")
+                } else {
+                    append("✅ TP2 ($rem%): <code>${fmtPrice(s.tpPrice)}</code> → <b>${s.tpReason}</b> (1:${fmt(s.targetRr, 2)})\n")
+                }
+            } else {
+                append("✅ TP (100%): <code>${fmtPrice(s.tpPrice)}</code> → <b>${s.tpReason}</b> (1:${fmt(s.targetRr, 2)})\n")
             }
+            append("🛑 SL: <code>${fmtPrice(s.slPrice)}</code> (${s.slReason}) | ☠️ Лікв: ~${fmtPrice(s.estLiqPrice)}\n")
             if (s.belowMinNotional) {
-                append("⚠️ <i>Позиція &lt;$5 (мін. ліміт MEXC) — перевірте обсяг ордера</i>\n")
+                append("⚠️ <i>Позиція &lt;$5 (мін. ліміт $exName) — перевірте обсяг ордера</i>\n")
             }
             append("💸 Fund: ${fmt(s.fundingBps, 2)}bp | OI Δ: <b>${fmt(s.oiDeltaPct, 1)}%</b> | Спред: ${fmt(s.spreadPct, 2)}%\n")
             append("🔗 BTC r_max=<b>${fmt(s.effectiveBtcCorr(), 2)}</b> (72h:${fmt(s.btcCorr72, 2)}) | β-=<b>${fmt(s.btcBetaDown, 2)}</b> | RS24: ${fmt(s.rs24Pct, 1)}%\n")
