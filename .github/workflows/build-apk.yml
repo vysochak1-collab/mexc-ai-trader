@@ -49,7 +49,11 @@ jobs:
             echo "source=Permanent Release Keystore (app/mexc_release.jks)" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Build Signed Release APK (v25.7.${{ github.run_number }})
+      - name: Compile Kotlin & Validate Resources (v26.0.${{ github.run_number }})
+        run: |
+          gradle :app:compileReleaseKotlin --no-daemon --stacktrace
+
+      - name: Build Signed Release APK (v26.0.${{ github.run_number }})
         env:
           KEYSTORE_FILE: ${{ steps.keystore.outputs.ks_path }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -57,26 +61,30 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           gradle assembleRelease --no-daemon --stacktrace
-          APK_OUT="mexc-ai-trader-v25.7.${{ github.run_number }}.apk"
+          APK_OUT="mexc-ai-trader-v26.0.${{ github.run_number }}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$APK_OUT"
           ls -lh "$APK_OUT"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: mexc-ai-trader-apk-v25.7.${{ github.run_number }}
-          path: mexc-ai-trader-v25.7.${{ github.run_number }}.apk
+          name: mexc-ai-trader-apk-v26.0.${{ github.run_number }}
+          path: mexc-ai-trader-v26.0.${{ github.run_number }}.apk
           retention-days: 30
 
       - name: Publish GitHub Release (Phone OTA Auto-Update)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v25.7.${{ github.run_number }}
-          name: MEXC AI Trader v25.7.${{ github.run_number }} ULTRA-100 REALTIME
+          tag_name: v26.0.${{ github.run_number }}
+          name: MEXC AI Trader v26.0.${{ github.run_number }} PRO COMPLETE
           body: |
-            MEXC AI Trader v25.7.${{ github.run_number }} ULTRA-100 REALTIME (Signed Release)
-            - Виправлено 4с затримку графіка: ChartLiveStream (MEXC sub.deal + Binance @aggTrade) оновлює ціну та свічку кожні ~200мс навіть при вимкненому сканері + авто-перехід на нову свічку
-            - Розширений пул до 100 монет: 75 відібраних Mid-Cap + до 25 гарячих монет дня (Hot-25 MEXC), Semaphore(6) та Zero-API пре-фільтр обсягу
-            - Виправлено race condition у MexcWebSocketClient + точне скидання кешу на закритті свічки
+            MEXC AI Trader v26.0.${{ github.run_number }} PRO COMPLETE (Signed Release)
+            - Облік 8h фандингу в чистому PnL (для довгих угод S2 до 120h) + живий таймер виплати фандингу на картках та графіку
+            - Структурний Trailing Stop по закриттю 1H свічки (EMA20 / Swing ± 0.35 ATR) після TP1/TP2 з миттєвими WS/Telegram алертами та лінією ТРЕЙЛ на графіку
+            - Захист від макро-новин (CPI / FOMC / NFP 2026-2027): авто-пауза входів (−30/+15 хв) + попередження за 60 хв для відкритих угод
+            - Перемикач ◀ / ▶ між усіма активними угодами прямо у плаваючому віджеті Android + лічильник 1/N
+            - Модальне редагування фактичної ціни входу й виходу на телефоні та ПК (Maker / Live / TP / SL в 1 клік)
+            - Пріоритетні канали сповіщень Android (гучний A+ SNIPER/TP1/Трейлінг vs тихий B/C) + звукові Web Audio алерти та темна/світла тема на ПК
+            - Авто-відновлення сканера після перезавантаження телефону (BOOT_COMPLETED), крос-біржове порівняння спреду/фандингу (MEXC/Bybit/Binance) та експорт журналу в CSV (Excel/Sheets)
             - Підпис: ${{ steps.keystore.outputs.source }}
-          files: mexc-ai-trader-v25.7.${{ github.run_number }}.apk
+          files: mexc-ai-trader-v26.0.${{ github.run_number }}.apk
