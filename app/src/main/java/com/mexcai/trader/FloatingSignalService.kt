@@ -132,7 +132,7 @@ class FloatingSignalService : Service() {
         }
 
         titleText = TextView(this).apply {
-            text = "⚡ ${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI v26.4"
+            text = "⚡ ${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI v26.6"
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
@@ -482,7 +482,9 @@ class FloatingSignalService : Service() {
         metaText?.text = "🏛 $exTag • 🎯 ${sized.strategy} [$rrBadge • $regBadge] | EV $evTxt\n🕒 ${sized.session} • BTC r=$rTxt • OI ${String.format(Locale.US, "%+.1f", sized.oiDeltaPct)}% • $statusBadge$advPart$timingLine"
 
         val sign = if (pnlPct >= 0) "+" else ""
-        livePriceText?.text = "Live: ${fmtPrice(live)}  (${sign}${String.format(Locale.US, "%.2f", pnlPct)}%)"
+        val pnlUsdt = sized.positionSizeUsdt * (pnlPct / 100.0)
+        val uSign = if (pnlUsdt >= 0) "+" else "-"
+        livePriceText?.text = "Live: ${fmtPrice(live)}  (${sign}${String.format(Locale.US, "%.2f", pnlPct)}% • ${uSign}$${String.format(Locale.US, "%.2f", kotlin.math.abs(pnlUsdt))})"
         livePriceText?.setTextColor(Color.parseColor(if (pnlPct >= 0) "#00E676" else "#F87171"))
 
         val mStr = String.format(Locale.US, "%.1f", sized.marginUsdt)

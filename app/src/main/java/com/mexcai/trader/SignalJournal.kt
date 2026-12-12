@@ -753,7 +753,7 @@ class SignalJournal(context: Context) {
             exitAt = System.currentTimeMillis(),
             pnlPct = pnlPct,
             pnlR = pnlR,
-            pnlUsdt = if (pnlUsdt.isFinite()) pnlUsdt else (if (cur.riskUsdt > 0.0) cur.riskUsdt * pnlR else 0.0),
+            pnlUsdt = if (pnlUsdt.isFinite()) pnlUsdt else (if (cur.positionSizeUsdt > 0.0 && pnlPct.isFinite()) cur.positionSizeUsdt * (pnlPct / 100.0) else if (cur.riskUsdt > 0.0) cur.riskUsdt * pnlR else 0.0),
             accruedFundingPct = accruedFundingPct,
             learned = markLearned || cur.learned,
             note = if (note.isNotBlank()) note else cur.note

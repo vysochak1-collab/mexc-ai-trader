@@ -455,10 +455,26 @@ object AppRuntime {
             val nft = liveTk?.nextFundingTime?.takeIf { it > 0L } ?: s.nextFundingTime
             o.put("nextFundingTime", nft)
             val base = if (s.userEntryPrice > 0.0) s.userEntryPrice else if (s.makerFilled) s.makerEntryPrice else s.entryPrice
-            val unrealPct = if (base > 0.0) {
+            val isClosedStatus = s.status == "WIN" || s.status == "LOSS" || s.status == "EXPIRED" || s.status == "CLOSED_MANUAL"
+            val unrealPct = if (isClosedStatus) {
+                s.pnlPct
+            } else if (base > 0.0) {
                 if (s.direction == "LONG") ((live - base) / base) * 100.0 else ((base - live) / base) * 100.0
             } else 0.0
+            val posUsd = sized.positionSizeUsdt.coerceAtLeast(0.0)
+            val unrealUsdt = if (isClosedStatus) {
+                if (s.pnlUsdt != 0.0 || posUsd <= 0.0) s.pnlUsdt else posUsd * (s.pnlPct / 100.0)
+            } else if (posUsd > 0.0 && base > 0.0) {
+                posUsd * (unrealPct / 100.0)
+            } else 0.0
+            val unrealR = if (isClosedStatus) {
+                s.pnlR
+            } else if (sized.riskUsdt > 0.0 && posUsd > 0.0) {
+                unrealUsdt / sized.riskUsdt
+            } else 0.0
             o.put("livePnlPct", unrealPct)
+            o.put("livePnlUsdt", unrealUsdt)
+            o.put("livePnlR", unrealR)
             sigArr.put(o)
         }
 

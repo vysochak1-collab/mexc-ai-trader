@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>MEXC AI Trader v26.4 MULTI-EXCHANGE PRO</title>
+<title>MEXC AI Trader v26.6 MULTI-EXCHANGE PRO</title>
 <style>
   :root {
     /* Theme 1 Dark: Carbon TradingView */
@@ -489,7 +489,7 @@
   <div class="brand">
     <div class="brand-logo">⚡</div>
     <span id="brandTitleTxt">MEXC AI</span>
-    <span class="ver-chip" id="verLbl">v26.4</span>
+    <span class="ver-chip" id="verLbl">v26.6</span>
   </div>
   <div class="row" style="gap:5px">
     <button class="theme-toggle-btn" id="themeQuickBtn" onclick="toggleBothThemes()" title="Темна / Світла тема">🌙</button>
@@ -805,7 +805,7 @@
 
   <div class="card">
     <div class="card-title">🔄 Оновлення з телефону (GitHub Releases OTA)</div>
-    <div class="muted" id="otaStatusTxt">Поточна версія: v26.4</div>
+    <div class="muted" id="otaStatusTxt">Поточна версія: v26.6</div>
     <div class="row" style="margin-top:8px">
       <button class="btn-blue" style="flex:1" onclick="checkOta()">🔄 Перевірити оновлення</button>
       <button class="btn-green" id="otaInstallBtn" style="display:none;flex:1" onclick="installOta()">⬇ Завантажити APK</button>
@@ -1054,7 +1054,7 @@
   </div>
 </div>
 
-<!-- EDITABLE ENTRY / EXIT PRICE MODAL (v26.4) -->
+<!-- EDITABLE ENTRY / EXIT PRICE MODAL (v26.6) -->
 <div class="price-modal-backdrop" id="priceModalBackdrop" onclick="if(event.target===this)closePriceModal()">
   <div class="price-modal">
     <div style="font-weight:900;font-size:14px;margin-bottom:4px" id="pmTitle">Підтвердження ціни</div>
@@ -1822,7 +1822,9 @@ function renderState() {
   } else {
     list.innerHTML = sigs.map(s => {
       const pnl = Number(s.livePnlPct || 0);
+      const pnlUsd = Number(s.livePnlUsdt ?? ((Number(s.positionSizeUsdt || 0) * pnl) / 100.0));
       const pnlCol = pnl >= 0 ? "var(--green)" : "var(--red)";
+      const usdTag = `${pnlUsd >= 0 ? "+" : "-"}$${Math.abs(pnlUsd).toFixed(2)}`;
       const aiPct = Number(s.aiProb || 0) * 100;
       const evR = Number(s.expectedEvR || 0);
       const barCol = s.direction === "LONG" ? "var(--green)" : "var(--red)";
@@ -1844,7 +1846,7 @@ function renderState() {
           </div>
           <div style="text-align:right">
             <b style="color:var(--blue);font-size:13px">AI ${aiPct.toFixed(1)}%</b>
-            <div style="font-size:11.5px;font-weight:800;color:${pnlCol}">${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}%</div>
+            <div style="font-size:11.5px;font-weight:800;color:${pnlCol}">${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}% (${usdTag})</div>
           </div>
         </div>
         <div class="conf-bar-wrap"><div class="conf-bar-fill" style="width:${Math.min(100, Math.max(10, aiPct))}%;background:${barCol}"></div></div>
@@ -2030,10 +2032,20 @@ function renderJournal() {
 
   jList.innerHTML = allSigs.slice(0, 35).map(s => {
     const dt = new Date(s.createdAt).toLocaleString("uk-UA", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+    const isClosed = s.status === "WIN" || s.status === "LOSS" || s.status === "EXPIRED" || s.status === "CLOSED_MANUAL";
+    const dispPct = isClosed ? Number(s.pnlPct || 0) : Number(s.livePnlPct || s.pnlPct || 0);
+    const dispR = isClosed ? Number(s.pnlR || 0) : Number(s.livePnlR || s.pnlR || 0);
+    const rawUsd = isClosed
+      ? (Number(s.pnlUsdt || 0) !== 0 ? Number(s.pnlUsdt || 0) : (Number(s.positionSizeUsdt || 0) * dispPct / 100.0))
+      : Number(s.livePnlUsdt ?? (Number(s.positionSizeUsdt || 0) * dispPct / 100.0));
+    const pctStr = `${dispPct >= 0 ? "+" : ""}${dispPct.toFixed(2)}%`;
+    const usdStr = `${rawUsd >= 0 ? "+" : "-"}$${Math.abs(rawUsd).toFixed(2)}`;
+    const rStr = `${dispR >= 0 ? "+" : ""}${dispR.toFixed(2)}R`;
+    const col = dispPct >= 0 ? 'var(--green)' : 'var(--red)';
     return `<div class="lvl-row" style="flex-direction:column;align-items:stretch;gap:4px;padding:8px">
       <div class="between">
         <span><b>${s.symbol}</b> <span class="badge ${s.direction}">${s.direction}</span> <span class="badge ${s.status}">${s.status}</span></span>
-        <span style="color:${s.pnlPct >= 0 ? 'var(--green)' : 'var(--red)'}"><b>${Number(s.pnlPct || 0).toFixed(2)}%</b> (${Number(s.pnlR || 0).toFixed(2)}R)</span>
+        <span style="color:${col};font-family:ui-monospace,monospace"><b>${pctStr}</b> • <b>${usdStr}</b> (${rStr})</span>
       </div>
       <div class="between muted">
         <span>🎯 ${s.strategy} | 🕒 ${s.session}</span>

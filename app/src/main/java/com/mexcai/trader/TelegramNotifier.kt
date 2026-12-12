@@ -43,7 +43,7 @@ class TelegramNotifier {
             val bypassTag = if (s.sniperBypass) " [🎯 SNIPER BYPASS]" else ""
             val rrLbl = if (s.targetRr >= 2.0) "🔥 SWING 1:${fmt(s.targetRr, 1).replace(".0", "")} (${s.maxHoldHours}h)" else "P_S86 (48h)"
             val exName = ExchangeConfig.displayName(settings.exchange)
-            append("<b>⚡ ${exName.uppercase(Locale.US)} AI v26.4 ULTRA-100: ${s.symbol} $dirEmoji (${s.aiLeverage}x)$bypassTag</b>\n")
+            append("<b>⚡ ${exName.uppercase(Locale.US)} AI v26.6 ULTRA-100: ${s.symbol} $dirEmoji (${s.aiLeverage}x)$bypassTag</b>\n")
             append("🧠 4-Core AI: <b>${fmt(s.aiProb * 100, 1)}%</b> | EV: <b>$evSign${fmt(s.expectedEvR, 2)}R</b> | ⭐ <b>${s.riskGrade}</b>\n")
             val regLbl = MarketRegimeSnapshot.shortBadge(s.marketRegime)
             append("🎯 Стратегія: <code>${s.strategy}</code> | 📐 <b>$rrLbl</b>\n")
@@ -100,7 +100,7 @@ class TelegramNotifier {
         val msg = buildString {
             append("<b>$resEmoji$userTag: ${s.symbol} (${s.direction})</b>\n")
             append("🎯 ${s.strategy} | 🕒 ${s.session}\n")
-            append("📊 Результат: <b>${fmt(s.pnlPct, 2)}%</b> (${fmt(s.pnlR, 2)}R)\n")
+            val uSign = if (s.pnlUsdt >= 0.0) "+" else "-"; append("📊 Результат: <b>${fmt(s.pnlPct, 2)}%</b> (<b>${uSign}$${fmt(kotlin.math.abs(s.pnlUsdt), 2)}</b> | ${fmt(s.pnlR, 2)}R)\n")
             append("🧠 4-Core ШІ оновлено! Live WR: <b>${fmt(wrPct, 1)}%</b> | Навчено: $learnedCount")
         }
         sendHtml(settings, msg)
