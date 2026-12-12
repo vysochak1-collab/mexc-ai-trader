@@ -70,7 +70,8 @@ class MarketApiClient {
         oiDeltaCache[normSym]?.let { entry ->
             if (entry.expiresAt > now) return entry.data
         }
-        val binRaw = httpGet("https://fapi.binance.com/futures/data/openInterestHist?symbol=$normSym&period=1h&limit=4", 5_000, 0)
+        val binSymOi = toBinanceSymbol(normSym)
+        val binRaw = httpGet("https://fapi.binance.com/futures/data/openInterestHist?symbol=$binSymOi&period=1h&limit=4", 5_000, 0)
         if (!binRaw.isNullOrBlank()) {
             try {
                 val arr = JSONArray(binRaw)
@@ -94,6 +95,22 @@ class MarketApiClient {
         return if (clean.endsWith("USDT")) {
             clean.removeSuffix("USDT") + "_USDT"
         } else clean
+    }
+
+    /**
+     * Maps MEXC base futures symbols to Binance Futures 1000-prefixed contract names where required.
+     */
+    fun toBinanceSymbol(symbol: String): String {
+        val clean = symbol.uppercase(Locale.US).replace("_", "")
+        return when (clean) {
+            "FLOKIUSDT" -> "1000FLOKIUSDT"
+            "BONKUSDT" -> "1000BONKUSDT"
+            "SHIBUSDT" -> "1000SHIBUSDT"
+            "PEPEUSDT" -> "1000PEPEUSDT"
+            "XECUSDT" -> "1000XECUSDT"
+            "LUNCUSDT" -> "1000LUNCUSDT"
+            else -> clean
+        }
     }
 
     private fun httpGet(urlStr: String, timeoutMs: Int = 9_000, retries: Int = 1): String? {
@@ -249,7 +266,7 @@ class MarketApiClient {
                         val lows = data.optJSONArray("low")
                         val closes = data.optJSONArray("close")
                         val vols = data.optJSONArray("vol")
-                        if (times != null && opens != null && closes != null && times.length() >= 30) {
+                        if (times != null && opens != null && closes != null && times.length() >= minOf(limit, 12)) {
                             val list = ArrayList<Candle>(times.length())
                             for (i in 0 until times.length()) {
                                 val tSec = times.optLong(i, 0L)
@@ -277,7 +294,8 @@ class MarketApiClient {
         }
 
         if (fetched.isEmpty()) {
-            val binUrl = "https://fapi.binance.com/fapi/v1/klines?symbol=$normSym&interval=$interval&limit=$limit"
+            val binSymKl = toBinanceSymbol(normSym)
+            val binUrl = "https://fapi.binance.com/fapi/v1/klines?symbol=$binSymKl&interval=$interval&limit=$limit"
             val binRaw = httpGet(binUrl, 9_000, 1)
             if (!binRaw.isNullOrBlank()) {
                 try {
@@ -342,7 +360,8 @@ class MarketApiClient {
 
         if (list.size < 5) {
             list.clear()
-            val binRaw = httpGet("https://fapi.binance.com/fapi/v1/fundingRate?symbol=$normSym&limit=30", 6_000, 0)
+            val binSymFr = toBinanceSymbol(normSym)
+            val binRaw = httpGet("https://fapi.binance.com/fapi/v1/fundingRate?symbol=$binSymFr&limit=30", 6_000, 0)
             if (!binRaw.isNullOrBlank()) {
                 try {
                     val arr = JSONArray(binRaw)
@@ -438,7 +457,8 @@ class MarketApiClient {
             }
         }
 
-        val binRaw = httpGet("https://fapi.binance.com/fapi/v1/depth?symbol=$normSym&limit=20", 5_000, 0)
+        val binSymOb = toBinanceSymbol(normSym)
+        val binRaw = httpGet("https://fapi.binance.com/fapi/v1/depth?symbol=$binSymOb&limit=20", 5_000, 0)
         if (!binRaw.isNullOrBlank()) {
             try {
                 val root = JSONObject(binRaw)
@@ -479,7 +499,8 @@ class MarketApiClient {
             } catch (_: Exception) {
             }
         }
-        val binRaw = httpGet("https://fapi.binance.com/fapi/v1/ticker/24hr?symbol=$normSym", 5_000, 0)
+        val binSymTk = toBinanceSymbol(normSym)
+        val binRaw = httpGet("https://fapi.binance.com/fapi/v1/ticker/24hr?symbol=$binSymTk", 5_000, 0)
         if (!binRaw.isNullOrBlank()) {
             try {
                 val obj = JSONObject(binRaw)

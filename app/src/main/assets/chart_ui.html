@@ -1257,6 +1257,8 @@ function openSignalChart(sym) {
 
 function requestChartLoad() {
   const sym = document.getElementById("chartSymbol").value || "ZECUSDT";
+  lastWsChartTickMs = 0;
+  lastLiveSource = "";
   document.getElementById("chartLiveInfo").textContent = `Завантаження ${sym} (${currentTf})...`;
   callBridge("loadChartData", sym, currentTf);
 }

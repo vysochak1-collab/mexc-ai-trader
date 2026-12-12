@@ -43,6 +43,7 @@ class MonitorService : Service() {
     // Throttle L2 OrderBook early-exit checks to once per 30s per open user trade (zero REST spam)
     private val lastObExitCheckMs = ConcurrentHashMap<String, Long>()
     @Volatile private var lastTickEvalMs: Long = 0L
+    @Volatile private var lastRestFundingSyncMs: Long = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -483,11 +484,14 @@ class MonitorService : Service() {
             AppRuntime.lastScanStatus = "Паралельний скан MEXC/Binance..."
             AppRuntime.notifyListeners()
 
-            // If WS is already streaming > 100 tickers, reuse live WS ticker map to save a heavy REST call!
-            if (AppRuntime.latestTickers.size < 80 || wsClient?.isConnected() != true) {
+            // Always refresh REST fundingRate/nextFundingTime/volume24h at least every 3 min (even when WS is online!)
+            val wsOnlineNow = wsClient?.isConnected() == true
+            val needRestMeta = !wsOnlineNow || AppRuntime.latestTickers.size < 80 || (startMs - lastRestFundingSyncMs) >= 180_000L
+            if (needRestMeta) {
                 val tickers = AppRuntime.api.fetchAllTickers()
                 if (tickers.isNotEmpty()) {
-                    AppRuntime.replaceTickersAtomic(tickers)
+                    AppRuntime.mergeRestMetadata(tickers, preserveWsPrice = wsOnlineNow)
+                    lastRestFundingSyncMs = System.currentTimeMillis()
                 }
             }
             val tickersSnap = HashMap(AppRuntime.latestTickers)
@@ -780,9 +784,11 @@ class MonitorService : Service() {
     }
 
     override fun onDestroy() {
-        super.onDestroy()
         stopEverything()
+        wsClient?.shutdown()
+        wsClient = null
         scope.cancel()
+        super.onDestroy()
     }
 
     companion object {

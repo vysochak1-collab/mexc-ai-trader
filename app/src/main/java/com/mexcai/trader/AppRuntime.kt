@@ -68,6 +68,25 @@ object AppRuntime {
         latestTickers.putAll(freshMap)
     }
 
+    /**
+     * Merges REST fundingRate, nextFundingTime, volume24h & openInterest without overwriting fresher WS lastPrice.
+     */
+    fun mergeRestMetadata(restMap: Map<String, TickerSnapshot>, preserveWsPrice: Boolean) {
+        if (restMap.isEmpty()) return
+        for ((sym, rest) in restMap) {
+            val cur = latestTickers[sym]
+            if (preserveWsPrice && cur != null && cur.lastPrice > 0.0) {
+                latestTickers[sym] = rest.copy(
+                    lastPrice = cur.lastPrice,
+                    openInterest = if (rest.openInterest > 0.0) rest.openInterest else cur.openInterest,
+                    volume24h = if (rest.volume24h > 0.0) rest.volume24h else cur.volume24h
+                )
+            } else {
+                latestTickers[sym] = rest
+            }
+        }
+    }
+
     fun updateSingleTicker(symbol: String, snap: TickerSnapshot) {
         latestTickers[symbol] = snap
         if (snap.openInterest > 0.0) {

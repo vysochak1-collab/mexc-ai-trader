@@ -97,6 +97,13 @@ class MexcWebSocketClient(
         onStateChanged("OFF", false, 0L)
     }
 
+    fun shutdown() {
+        stop()
+        try { scheduler.shutdownNow() } catch (_: Exception) {}
+        try { client.dispatcher.executorService.shutdown() } catch (_: Exception) {}
+        try { client.connectionPool.evictAll() } catch (_: Exception) {}
+    }
+
     fun isConnected(): Boolean = connected.get() && (System.currentTimeMillis() - lastMessageAtMs) < 55_000L
 
     /**

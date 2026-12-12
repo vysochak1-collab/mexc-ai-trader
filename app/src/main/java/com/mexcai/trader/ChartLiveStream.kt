@@ -84,10 +84,9 @@ class ChartLiveStream(
 
     fun shutdown() {
         stop()
-        try {
-            scheduler.shutdownNow()
-        } catch (_: Exception) {
-        }
+        try { scheduler.shutdownNow() } catch (_: Exception) {}
+        try { client.dispatcher.executorService.shutdown() } catch (_: Exception) {}
+        try { client.connectionPool.evictAll() } catch (_: Exception) {}
     }
 
     fun isStreaming(symbol: String): Boolean {
@@ -121,7 +120,7 @@ class ChartLiveStream(
         useBinance = binFallback
         val mexcSym = normSym.removeSuffix("USDT") + "_USDT"
         val url = if (binFallback) {
-            "wss://fstream.binance.com/ws/${normSym.lowercase(Locale.US)}@aggTrade"
+            "wss://fstream.binance.com/ws/${AppRuntime.api.toBinanceSymbol(normSym).lowercase(Locale.US)}@aggTrade"
         } else {
             "wss://contract.mexc.com/edge"
         }
