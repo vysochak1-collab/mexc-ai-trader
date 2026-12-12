@@ -6,11 +6,15 @@ import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.Inet4Address
+import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URLDecoder
 import java.util.Locale
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 class PcBridgeServer(private val context: Context) {
@@ -18,11 +22,12 @@ class PcBridgeServer(private val context: Context) {
     private val running = AtomicBoolean(false)
     private var serverSocket: ServerSocket? = null
     private var acceptThread: Thread? = null
+    private var httpPool: ExecutorService? = null
     private var currentPort = 8765
 
     private val pcHtmlCache: String by lazy {
         try {
-            context.assets.open("pc_dashboard.html").bufferedReader().use { it.readText() }
+            context.assets.open("pc_dashboard.html").bufferedReader(Charsets.UTF_8).use { it.readText() }
         } catch (_: Exception) {
             "<html><body style='background:#070b14;color:#fff;font-family:sans-serif;padding:20px'><h2>MEXC AI Trader PC Bridge</h2><p>API available at /api/state</p></body></html>"
         }
@@ -35,15 +40,20 @@ class PcBridgeServer(private val context: Context) {
         stop()
         currentPort = port
         return try {
-            val ss = ServerSocket(port)
+            val ss = ServerSocket().apply {
+                reuseAddress = true
+                bind(InetSocketAddress(port), 32)
+            }
+            val pool = Executors.newFixedThreadPool(12)
             serverSocket = ss
+            httpPool = pool
             running.set(true)
             acceptThread = Thread {
                 while (running.get()) {
                     try {
                         val client = ss.accept()
-                        if (isLocalLanAddress(client.inetAddress?.hostAddress ?: "")) {
-                            AppRuntime.ioExecutor.execute { handleClient(client) }
+                        if (isLocalLanAddress(client.inetAddress)) {
+                            pool.execute { handleClient(client) }
                         } else {
                             try { client.close() } catch (_: Exception) {}
                         }
@@ -71,15 +81,32 @@ class PcBridgeServer(private val context: Context) {
         } catch (_: Exception) {
         }
         serverSocket = null
+        try {
+            httpPool?.shutdownNow()
+        } catch (_: Exception) {
+        }
+        httpPool = null
         AppRuntime.pcServerUrl = ""
     }
 
-    private fun isLocalLanAddress(ip: String): Boolean {
-        return ip == "127.0.0.1" ||
-            ip == "::1" ||
-            ip.startsWith("192.168.") ||
-            ip.startsWith("10.") ||
-            ip.startsWith("172.")
+    /**
+     * Handles IPv4, IPv6, and Android dual-stack IPv4-mapped IPv6 (e.g. ::ffff:192.168.1.x)
+     * so LAN browsers on the same Wi-Fi are never dropped with ERR_CONNECTION_CLOSED.
+     */
+    private fun isLocalLanAddress(addr: InetAddress?): Boolean {
+        if (addr == null) return false
+        if (addr.isLoopbackAddress || addr.isSiteLocalAddress || addr.isLinkLocalAddress) return true
+        val raw = (addr.hostAddress ?: "").lowercase(Locale.US).substringBefore("%")
+        val clean = raw.removePrefix("::ffff:")
+        return clean == "127.0.0.1" ||
+            clean == "::1" ||
+            clean.startsWith("192.168.") ||
+            clean.startsWith("10.") ||
+            clean.startsWith("172.") ||
+            clean.startsWith("169.254.") ||
+            clean.startsWith("fe80:") ||
+            clean.startsWith("fc") ||
+            clean.startsWith("fd")
     }
 
     private fun readHttpRequest(input: InputStream): Triple<String, String, String>? {
@@ -89,6 +116,8 @@ class PcBridgeServer(private val context: Context) {
         while (headerBuf.size() < 32768) {
             b = input.read()
             if (b == -1) break
+            // Fast-reject TLS ClientHello (0x16) if browser attempted https:// on plain HTTP port
+            if (headerBuf.size() == 0 && b == 0x16) return null
             headerBuf.write(b)
             state = when (state) {
                 0 -> if (b == '\r'.code) 1 else 0
@@ -152,7 +181,8 @@ class PcBridgeServer(private val context: Context) {
 
     private fun handleClient(socket: Socket) {
         try {
-            socket.soTimeout = 5000
+            socket.soTimeout = 4000
+            socket.tcpNoDelay = true
             val input = socket.getInputStream()
             val out = socket.getOutputStream()
 
@@ -161,7 +191,7 @@ class PcBridgeServer(private val context: Context) {
             val path = rawTarget.substringBefore("?")
             val queryParams = parseQueryParams(rawTarget)
 
-            if (method == "OPTIONS") {
+            if (method == "OPTIONS" || path == "/favicon.ico") {
                 sendResponse(out, 204, "text/plain", "")
                 return
             }
@@ -178,7 +208,11 @@ class PcBridgeServer(private val context: Context) {
 
             when (path) {
                 "/api/state" -> {
-                    val stateJson = AppRuntime.buildFullStateJson().toString()
+                    val stateJson = try {
+                        AppRuntime.buildFullStateJson().toString()
+                    } catch (e: Exception) {
+                        JSONObject().put("ok", false).put("error", e.message ?: "state_error").toString()
+                    }
                     sendResponse(out, 200, "application/json; charset=utf-8", stateJson)
                 }
                 else -> {
@@ -187,6 +221,10 @@ class PcBridgeServer(private val context: Context) {
             }
         } catch (_: Exception) {
         } finally {
+            try {
+                socket.shutdownOutput()
+            } catch (_: Exception) {
+            }
             try {
                 socket.close()
             } catch (_: Exception) {
