@@ -744,66 +744,115 @@ class AiBrainEngine(private val context: Context) {
         val blendLong = (w1 * pLong1 + w2 * pLong2 + w3 * pLong3 + sessBoost * 0.22).coerceIn(0.05, 0.95)
         val blendShort = (w1 * pShort1 + w2 * pShort2 + w3 * pShort3 + sessBoost * 0.22).coerceIn(0.05, 0.95)
 
-        val direction = if (blendLong >= blendShort) "LONG" else "SHORT"
-        val rawAiProb = max(blendLong, blendShort)
+        // ===== v26.8 AUDITED STRATEGY RULES (5 DATA-DRIVEN FIXES FROM LIVE EXPERIENCE AUDIT) =====
+        val distPdlAtr = features[0]
+        val distPdhAtr = features[1]
+        val s4SessionOk = session == "ASIA" || (session == "NY_PM" && parkinsonVolRatio <= 1.15)
+        val s1WindowOk = session == "NY_PM" || hoursToFunding <= 2.5 || abs(fundingZ30) >= 1.40
+
+        // Helper: evaluates setup validity for a given direction ("LONG" or "SHORT")
+        fun evaluateDirectionSetup(dir: String): Triple<String, Boolean, String> {
+            val isL = dir == "LONG"
+            val s4CrowdSafe = if (isL) !(fundingBps >= 1.50 && oiDeltaPct >= 3.0) else !(fundingBps <= -1.50 && oiDeltaPct >= 3.0)
+            val s4Ok = s4SessionOk && s4CrowdSafe && parkinsonVolRatio <= 1.55 && (
+                (isL && (midRangePos <= 0.28 || rsi14 <= 38.0 || distDayOpenAtr <= -0.85 || btcMetrics.residualAlpha3h <= -1.25)) ||
+                    (!isL && (midRangePos >= 0.72 || rsi14 >= 62.0 || distDayOpenAtr >= 0.85 || btcMetrics.residualAlpha3h >= 1.25))
+                )
+
+            // v26.9: S1 funding window [1.50 .. 6.00 bps] — blocks extreme funding panic knives (<-6 bps BTWUSDT trap!)
+            val notPanicFunding = abs(fundingBps) <= 6.0
+            val s1EdgeOk = notPanicFunding && if (isL) {
+                (fundingBps <= -1.50 || fundingZ30 <= -1.40 || (ofiNorm <= -0.55 && fundingBps <= -0.50)) &&
+                    btcMetrics.residualAlpha3h <= 1.60
+            } else {
+                (fundingBps >= 1.50 || fundingZ30 >= 1.40 || (ofiNorm >= 0.55 && fundingBps >= 0.50)) &&
+                    btcMetrics.residualAlpha3h >= -1.60
+            }
+            val s1Ok = s1WindowOk && s1EdgeOk && parkinsonVolRatio <= 2.25
+
+            val s2BtcOk = if (btcMetrics.corrGuard >= 0.55) {
+                if (isL) btcMetrics.btcImpulse1h >= -0.75 else btcMetrics.btcImpulse1h <= 0.75
+            } else true
+            val s2Rs24Ok = if (isL) btcMetrics.rs24 >= -0.012 else btcMetrics.rs24 <= 0.012
+            val s2Ok = s2BtcOk && s2Rs24Ok && parkinsonVolRatio <= 2.10 && (
+                (isL && midTrendUp && ema20DistAtr in -2.0..0.65 && dayTrendDir >= -0.35 && btcMidTrend >= -1.4) ||
+                    (!isL && !midTrendUp && ema20DistAtr in -0.65..2.0 && dayTrendDir <= 0.35 && btcMidTrend <= 1.4)
+                )
+
+            val s5Ok = settings.liqSweepEnabled &&
+                sweepSignal.detected &&
+                sweepSignal.direction == dir &&
+                parkinsonVolRatio <= 2.45
+
+            // Fix 2B: Prioritize S2_MTF_4H_SWING_CONT above S1_NY_PM_FUNDING_DRIFT
+            val matchedStrat: String? = when {
+                s5Ok -> "S5_LIQ_SWEEP_REVERT"
+                s4Ok && session == "ASIA" -> "S4_ASIA_RANGE_REVERT"
+                s2Ok -> "S2_MTF_4H_SWING_CONT"
+                s1Ok -> "S1_NY_PM_FUNDING_DRIFT"
+                s4Ok -> "S4_ASIA_RANGE_REVERT"
+                else -> null
+            }
+
+            if (matchedStrat == null) {
+                val fallback = if (session == "ASIA") "S4_ASIA_RANGE_REVERT"
+                else if (midTrendUp == isL) "S2_MTF_4H_SWING_CONT"
+                else "S1_NY_PM_FUNDING_DRIFT"
+                return Triple(fallback, false, "Немає підтвердженого сетапу (S2/S1/S4/S5)")
+            }
+
+            // Fix 1: Range-middle anti-chase guard (block SHORT near PDL and LONG near PDH, except S5 sweep)
+            if (matchedStrat != "S5_LIQ_SWEEP_REVERT") {
+                if (!isL && !(distPdhAtr <= 1.50 || ema20DistAtr >= 0.50)) {
+                    return Triple(matchedStrat, false, "Захист v26.8: SHORT у низу діапазону (PDH=${String.format(Locale.US, "%.1f", distPdhAtr)} ATR)")
+                }
+                if (isL && !(distPdlAtr <= 1.50 || ema20DistAtr <= -0.50)) {
+                    return Triple(matchedStrat, false, "Захист v26.8: LONG на верху діапазону (PDL=${String.format(Locale.US, "%.1f", distPdlAtr)} ATR)")
+                }
+            }
+
+            // Fix 3A: Block counter-trend SHORT when BTC is bullish above EMA200 & EMA50
+            if (!isL && btcRegime200 > 0.5 && btcMidTrend > 0.25) {
+                return Triple(matchedStrat, false, "Захист v26.8: SHORT проти бичачого BTC (EMA200+EMA50)")
+            }
+
+            return Triple(matchedStrat, true, "")
+        }
+
+        // Fix 4: Evaluate BOTH LONG and SHORT before discarding opposite direction
+        val primaryDir = if (blendLong >= blendShort) "LONG" else "SHORT"
+        val altDir = if (primaryDir == "LONG") "SHORT" else "LONG"
+        val primaryEval = evaluateDirectionSetup(primaryDir)
+        val altEval = evaluateDirectionSetup(altDir)
+        val altProb = if (altDir == "LONG") blendLong else blendShort
+
+        val direction: String
+        val strategy: String
+        var setupValid: Boolean
+        var rejectReason: String
+
+        if (primaryEval.second) {
+            direction = primaryDir
+            strategy = primaryEval.first
+            setupValid = true
+            rejectReason = ""
+        } else if (altEval.second && altProb >= 0.48) {
+            direction = altDir
+            strategy = altEval.first
+            setupValid = true
+            rejectReason = ""
+        } else {
+            direction = primaryDir
+            strategy = primaryEval.first
+            setupValid = false
+            rejectReason = primaryEval.third
+        }
+
+        val rawAiProb = if (direction == "LONG") blendLong else blendShort
         val core1Prob = if (direction == "LONG") pLong1 else pShort1
         val core2Prob = if (direction == "LONG") pLong2 else pShort2
         val core3Prob = if (direction == "LONG") pLong3 else pShort3
         val expectedEvR = if (direction == "LONG") evLong else evShort
-
-        // ===== AUDITED & HARDENED ELITE 3-CORE STRATEGY RULES (S1 / S2 / S4; S3 permanently muted) =====
-
-        // S4_ASIA_RANGE_REVERT: Strictly ASIA (or ultra-calm late NY_PM <=1.15); NEVER fires on LONDON/NY_OPEN breakouts!
-        val s4SessionOk = session == "ASIA" || (session == "NY_PM" && parkinsonVolRatio <= 1.15)
-        val s4AsiaValid = s4SessionOk && parkinsonVolRatio <= 1.55 && (
-            (direction == "LONG" && (midRangePos <= 0.32 || rsi14 <= 38.0 || distDayOpenAtr <= -0.85 || btcMetrics.residualAlpha3h <= -1.25)) ||
-                (direction == "SHORT" && (midRangePos >= 0.68 || rsi14 >= 62.0 || distDayOpenAtr >= 0.85 || btcMetrics.residualAlpha3h >= 1.25))
-            )
-
-        // S1_NY_PM_FUNDING_DRIFT: Requires GENUINE funding skew or OFI crowding (fixed loose NY_PM bug!) + residual anti-chase
-        val s1WindowOk = session == "NY_PM" || hoursToFunding <= 2.5 || abs(fundingZ30) >= 1.25
-        val s1EdgeOk = if (direction == "LONG") {
-            (fundingBps <= -0.40 || fundingZ30 <= -0.80 || (ofiNorm <= -0.30 && fundingBps <= 1.0)) &&
-                btcMetrics.residualAlpha3h <= 1.60
-        } else {
-            (fundingBps >= 0.40 || fundingZ30 >= 0.80 || (ofiNorm >= 0.30 && fundingBps >= -1.0)) &&
-                btcMetrics.residualAlpha3h >= -1.60
-        }
-        val s1FundingValid = s1WindowOk && s1EdgeOk && parkinsonVolRatio <= 2.25
-
-        // S2_MTF_4H_SWING_CONT: Pullback zone + Dual-Window BTC Corr + 24H Relative Strength (RS24 Leaders/Laggards)
-        val s2BtcOk = if (btcMetrics.corrGuard >= 0.55) {
-            if (direction == "LONG") btcMetrics.btcImpulse1h >= -0.75 else btcMetrics.btcImpulse1h <= 0.75
-        } else true
-        val s2Rs24Ok = if (direction == "LONG") btcMetrics.rs24 >= -0.012 else btcMetrics.rs24 <= 0.012
-        val s2SwingValid = s2BtcOk && s2Rs24Ok && parkinsonVolRatio <= 2.10 && (
-            (direction == "LONG" && midTrendUp && ema20DistAtr in -2.0..0.65 && dayTrendDir >= -0.35 && btcMidTrend >= -1.4) ||
-                (direction == "SHORT" && !midTrendUp && ema20DistAtr in -0.65..2.0 && dayTrendDir <= 0.35 && btcMidTrend <= 1.4)
-            )
-
-        val s5LiqSweepValid = settings.liqSweepEnabled &&
-            sweepSignal.detected &&
-            sweepSignal.direction == direction &&
-            parkinsonVolRatio <= 2.45
-
-        val strategy: String
-        var setupValid = true
-        var rejectReason = ""
-
-        when {
-            s5LiqSweepValid -> strategy = "S5_LIQ_SWEEP_REVERT"
-            s4AsiaValid && session == "ASIA" -> strategy = "S4_ASIA_RANGE_REVERT"
-            s1FundingValid -> strategy = "S1_NY_PM_FUNDING_DRIFT"
-            s2SwingValid -> strategy = "S2_MTF_4H_SWING_CONT"
-            s4AsiaValid -> strategy = "S4_ASIA_RANGE_REVERT"
-            else -> {
-                strategy = if (session == "ASIA") "S4_ASIA_RANGE_REVERT"
-                else if (midTrendUp == (direction == "LONG")) "S2_MTF_4H_SWING_CONT"
-                else "S1_NY_PM_FUNDING_DRIFT"
-                setupValid = false
-                rejectReason = "Немає підтвердженого сетапу (S1/S2/S4)"
-            }
-        }
 
         val stratBoost = synchronized(lock) { empiricalBayesBoostLocked(strategyStats, strategy) }
         val finalProb = (rawAiProb + stratBoost * 0.20).coerceIn(0.05, 0.95)
@@ -883,8 +932,15 @@ class AiBrainEngine(private val context: Context) {
             else -> "P_S86"
         }
 
-        val disc = settings.makerDiscountPct
-        val makerEntry = if (direction == "LONG") livePrice * (1.0 - disc) else livePrice * (1.0 + disc)
+        // v26.7 Structure-Aware Entry Refinement: align limit entry with pullback toward EMA20 / VWAP / POC
+        val baseDisc = settings.makerDiscountPct.coerceIn(0.0005, 0.0040)
+        val structPullAdj = if (direction == "LONG") {
+            if (close > ema20 && ema20 < livePrice) ((livePrice - ema20) / livePrice.coerceAtLeast(1e-9) * 0.35).coerceIn(0.0, 0.0035) else 0.0
+        } else {
+            if (close < ema20 && ema20 > livePrice) ((ema20 - livePrice) / livePrice.coerceAtLeast(1e-9) * 0.35).coerceIn(0.0, 0.0035) else 0.0
+        }
+        val effDisc = (baseDisc + structPullAdj).coerceIn(0.0006, 0.0045)
+        val makerEntry = if (direction == "LONG") livePrice * (1.0 - effDisc) else livePrice * (1.0 + effDisc)
 
         // Institutional Structural Price-Magnet TP & Invalidation SL Resolver (FVG + POC/VAH/VAL + VWAP + PDH/PDL + Swings + L2 OB Wall)
         val targetPlan = StructuralTargetEngine.resolveTargets(
@@ -917,12 +973,47 @@ class AiBrainEngine(private val context: Context) {
             rejectReason = "S5 пауза в режимі ⛈️ ШТОРМ (захист від каскаду)"
         }
         // Exchange-Aware Fee Drag Adjustment (protects Bybit 0.02%/0.055% & Binance 0.02%/0.05% from micro-SL fee erosion)
-        val slDistFrac = (abs(makerEntry - slPrice) / makerEntry.coerceAtLeast(1e-9)).coerceAtLeast(0.005)
+        val slDistAbs = abs(makerEntry - slPrice).coerceAtLeast(makerEntry * 0.005)
+        val slDistFrac = (slDistAbs / makerEntry.coerceAtLeast(1e-9)).coerceAtLeast(0.005)
+        val atrPctNow = atr1h / makerEntry.coerceAtLeast(1e-9)
+        // v26.9 Choked-SL Guard: reject hyper-volatile coins where SL gets compressed < 0.80x ATR (fixes RIVERUSDT 0.4x ATR bug!)
+        if (setupValid && (atrPctNow > 0.030 || slDistAbs < atr1h * 0.80)) {
+            setupValid = false
+            rejectReason = "Зависока волатильність / вузький SL (${String.format(Locale.US, "%.2f", slDistAbs / atr1h)}x ATR)"
+        }
+        // v26.9 Obstruction Guard (E): block entries when major structural shelf sits < 0.85R ahead (except S4 targeting POC)
+        if (setupValid && strategy != "S4_ASIA_RANGE_REVERT") {
+            val isLNow = direction == "LONG"
+            val obsShelves = if (isLNow) {
+                listOf(structLevels.pdh, structLevels.poc, structLevels.vwap48, ema50)
+            } else {
+                listOf(structLevels.pdl, structLevels.poc, structLevels.vwap48, ema50)
+            }
+            val closeObs = obsShelves.any { lvl ->
+                if (!lvl.isFinite() || lvl <= 0.0) false
+                else {
+                    val dAhead = if (isLNow) (lvl - makerEntry) else (makerEntry - lvl)
+                    dAhead > atr1h * 0.15 && dAhead < slDistAbs * 0.85
+                }
+            }
+            if (closeObs && targetPlan.confluenceScore < 0.70) {
+                setupValid = false
+                rejectReason = "Перешкода < 0.85R перед ціллю (PDH/PDL/POC/EMA50)"
+            }
+        }
         val exFeeDragR = ExchangeConfig.estimatedFeeDragR(settings.exchange, slDistFrac)
         val netExpectedEvR = expectedEvR - exFeeDragR
-        if (setupValid && targetRr < 1.00 && coinRegime.regime != "STORM_PANIC") {
+        if (setupValid && session == "NY_OPEN" && expectedEvR < 0.15) {
             setupValid = false
-            rejectReason = "Низький R:R (${String.format(Locale.US, "%.2f", targetRr)} < 1.00 — TP коротший за SL)"
+            rejectReason = "Захист NY_OPEN v26.8: EV (${String.format(Locale.US, "%+.2f", expectedEvR)}R) < +0.15R"
+        }
+        if (setupValid && expectedEvR < 0.05) {
+            setupValid = false
+            rejectReason = "Фільтр EV v26.8: EV (${String.format(Locale.US, "%+.2f", expectedEvR)}R) < +0.05R"
+        }
+        if (setupValid && targetRr < 1.15 && coinRegime.regime != "STORM_PANIC") {
+            setupValid = false
+            rejectReason = "Низький R:R (${String.format(Locale.US, "%.2f", targetRr)} < 1.15)"
         }
         if (setupValid && exFeeDragR >= 0.015 && netExpectedEvR < -0.05) {
             setupValid = false
@@ -1051,7 +1142,7 @@ class AiBrainEngine(private val context: Context) {
         regimeBoost: Double = 0.0
     ): Double {
         var req = settings.pDirThreshold
-        if (session == "NY_OPEN") req += settings.nyOpenBoost
+        if (session == "NY_OPEN") req += max(settings.nyOpenBoost, 0.075)
         if (ddShieldActive && settings.ddShieldEnabled) req += 0.035
         if (settings.rrMode == "AUTO") req += regimeBoost.coerceIn(0.0, 0.10)
         return req.coerceAtMost(0.88)
@@ -1097,7 +1188,10 @@ class AiBrainEngine(private val context: Context) {
     }
 
     fun learnFromOutcome(record: SignalRecord, journal: SignalJournal? = null) = synchronized(lock) {
-        if (record.learned) return
+        if (record.learned || !record.setupValid || record.status == "EXPIRED") return
+        val badManualSlip = record.userEntered && record.makerEntryPrice > 0.0 && record.userEntryPrice > 0.0 &&
+            (abs(record.userEntryPrice - record.makerEntryPrice) / record.makerEntryPrice) > 0.0065
+        if (badManualSlip) return
         val isWin = record.status == "WIN" || (record.status == "CLOSED_MANUAL" && record.pnlPct > 0.0)
         val y = if (isWin) 1.0 else 0.0
         // Payoff-Balanced Cost Weight: protects S2 1:3/1:4 (~30% WR) from negative probability collapse!

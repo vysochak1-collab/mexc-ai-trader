@@ -132,7 +132,7 @@ class FloatingSignalService : Service() {
         }
 
         titleText = TextView(this).apply {
-            text = "⚡ ${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI v26.6"
+            text = "⚡ ${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI v26.9"
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
@@ -300,6 +300,13 @@ class FloatingSignalService : Service() {
                 val sig = currentSignal ?: return@setOnClickListener
                 val live = if (ExchangeConfig.normalize(sig.exchange) == AppRuntime.activeExchange()) (AppRuntime.getTicker(sig.symbol)?.lastPrice ?: sig.entryPrice) else sig.entryPrice
                 AppRuntime.ioExecutor.execute {
+                    val entryErr = AppRuntime.validateUserEntry(sig, live)
+                    if (entryErr != null) {
+                        mainHandler.post {
+                            Toast.makeText(this@FloatingSignalService, entryErr, Toast.LENGTH_LONG).show()
+                        }
+                        return@execute
+                    }
                     AppRuntime.confirmUserEntry(sig, live)
                     mainHandler.post {
                         Toast.makeText(

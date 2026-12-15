@@ -59,7 +59,22 @@ class PrefsManager(context: Context) {
             telegramChatId = prefs.getString("telegramChatId", "") ?: "",
             telegramEnabled = prefs.getBoolean("telegramEnabled", false),
             depositUsdt = prefs.getFloat("depositUsdt", 500.0f).toDouble().coerceIn(10.0, 10_000_000.0),
-            maxRiskPct = prefs.getFloat("maxRiskPct", 2.0f).toDouble().coerceIn(0.25, 5.0),
+            maxRiskPct = run {
+                val raw = prefs.getFloat("maxRiskPct", 2.0f).toDouble()
+                if (!prefs.getBoolean("migratedOptimalRiskV269", false)) {
+                    val optMax = if (raw > 2.5 || raw < 0.75) 2.0 else raw
+                    prefs.edit()
+                        .putFloat("maxRiskPct", optMax.toFloat())
+                        .putFloat("aiAutoRiskMaxPct", 2.75f)
+                        .putFloat("dailyLossCapPct", 5.0f)
+                        .putFloat("weeklyCompoundSharePct", 25.0f)
+                        .putBoolean("recovery2xEnabled", false)
+                        .putBoolean("ddShieldEnabled", true)
+                        .putBoolean("migratedOptimalRiskV269", true)
+                        .apply()
+                    optMax
+                } else raw.coerceIn(0.25, 5.0)
+            },
             maxLeverage = prefs.getInt("maxLeverage", 20).coerceIn(1, 50),
             maxMarginPctPerTrade = prefs.getFloat("maxMarginPctPerTrade", 25.0f).toDouble().coerceIn(5.0, 50.0),
             rrMode = run {
@@ -99,20 +114,21 @@ class PrefsManager(context: Context) {
             },
             dailyLossCapEnabled = prefs.getBoolean("dailyLossCapEnabled", true),
             dailyLossCapR = prefs.getFloat("dailyLossCapR", 3.0f).toDouble().coerceIn(1.0, 10.0),
-            dailyLossCapPct = prefs.getFloat("dailyLossCapPct", 4.0f).toDouble().coerceIn(1.0, 15.0),
+            dailyLossCapPct = prefs.getFloat("dailyLossCapPct", 5.0f).toDouble().coerceIn(1.0, 15.0),
             recovery2xEnabled = prefs.getBoolean("recovery2xEnabled", false),
             aiAutoRiskScaleEnabled = prefs.getBoolean("aiAutoRiskScaleEnabled", true),
-            aiAutoRiskMaxPct = prefs.getFloat("aiAutoRiskMaxPct", 3.0f).toDouble().coerceIn(1.0, 3.0),
+            aiAutoRiskMaxPct = prefs.getFloat("aiAutoRiskMaxPct", 2.75f).toDouble().coerceIn(1.0, 3.0),
             aiAutoRiskMinTrades = prefs.getInt("aiAutoRiskMinTrades", 30).coerceIn(10, 150),
             weeklyAutoCompoundEnabled = prefs.getBoolean("weeklyAutoCompoundEnabled", true),
-            weeklyCompoundSharePct = prefs.getFloat("weeklyCompoundSharePct", 100.0f).toDouble().coerceIn(10.0, 100.0),
+            weeklyCompoundSharePct = prefs.getFloat("weeklyCompoundSharePct", 25.0f).toDouble().coerceIn(10.0, 100.0),
             lastWeeklyCompoundKey = prefs.getString("lastWeeklyCompoundKey", "") ?: "",
             lastWeeklyAddedUsdt = prefs.getFloat("lastWeeklyAddedUsdt", 0.0f).toDouble(),
             lastWeeklyCompoundAt = prefs.getLong("lastWeeklyCompoundAt", 0L),
             trailingStopEnabled = prefs.getBoolean("trailingStopEnabled", true),
             macroNewsGuardEnabled = prefs.getBoolean("macroNewsGuardEnabled", true),
             autoRestartOnBoot = prefs.getBoolean("autoRestartOnBoot", true),
-            fundingInPnlEnabled = prefs.getBoolean("fundingInPnlEnabled", true)
+            fundingInPnlEnabled = prefs.getBoolean("fundingInPnlEnabled", true),
+            sleepGuardEnabled = prefs.getBoolean("sleepGuardEnabled", true)
         )
     }
 
@@ -178,8 +194,8 @@ class PrefsManager(context: Context) {
             githubOwner = o.optString("githubOwner", cur.githubOwner).trim(),
             githubRepo = o.optString("githubRepo", cur.githubRepo).trim(),
             githubToken = o.optString("githubToken", cur.githubToken).trim(),
-            telegramBotToken = o.optString("telegramBotToken", cur.telegramBotToken).trim(),
-            telegramChatId = o.optString("telegramChatId", cur.telegramChatId).trim(),
+            telegramBotToken = o.optString("telegramBotToken", cur.telegramBotToken).filterNot { it.isWhitespace() }.let { t -> if (t.startsWith("bot", true) && t.length > 10 && t[3].isDigit()) t.substring(3) else t },
+            telegramChatId = o.optString("telegramChatId", cur.telegramChatId).filterNot { it.isWhitespace() },
             telegramEnabled = o.optBoolean("telegramEnabled", cur.telegramEnabled),
             depositUsdt = o.optDouble("depositUsdt", cur.depositUsdt).coerceIn(10.0, 10_000_000.0),
             maxRiskPct = o.optDouble("maxRiskPct", cur.maxRiskPct).coerceIn(0.25, 5.0),
@@ -229,7 +245,8 @@ class PrefsManager(context: Context) {
             trailingStopEnabled = o.optBoolean("trailingStopEnabled", cur.trailingStopEnabled),
             macroNewsGuardEnabled = o.optBoolean("macroNewsGuardEnabled", cur.macroNewsGuardEnabled),
             autoRestartOnBoot = o.optBoolean("autoRestartOnBoot", cur.autoRestartOnBoot),
-            fundingInPnlEnabled = o.optBoolean("fundingInPnlEnabled", cur.fundingInPnlEnabled)
+            fundingInPnlEnabled = o.optBoolean("fundingInPnlEnabled", cur.fundingInPnlEnabled),
+            sleepGuardEnabled = o.optBoolean("sleepGuardEnabled", cur.sleepGuardEnabled)
         )
         prefs.edit()
             .putString("exchange", updated.exchange)
@@ -286,6 +303,7 @@ class PrefsManager(context: Context) {
             .putBoolean("macroNewsGuardEnabled", updated.macroNewsGuardEnabled)
             .putBoolean("autoRestartOnBoot", updated.autoRestartOnBoot)
             .putBoolean("fundingInPnlEnabled", updated.fundingInPnlEnabled)
+            .putBoolean("sleepGuardEnabled", updated.sleepGuardEnabled)
             .putBoolean("migratedMidCapWl", true)
             .apply()
         return updated

@@ -135,20 +135,34 @@ object RiskManager {
             else -> "C DEFENSIVE"
         }
 
-        val minRiskPct = baseMaxRiskPct * 0.35
-        var targetRiskPct = minRiskPct + (baseMaxRiskPct - minRiskPct) * quality
+        // v26.9 Flat Disciplined Risk during calibration (< 100 live trades):
+        // Avoids inflating A+/A PRIME to 2.5%-3.0% before live grade edge is statistically proven
+        val gradeCalibrated = aiProfile.closedTrades >= 100 && aiProfile.livePf >= 1.20
+        val minRiskPct = if (gradeCalibrated) baseMaxRiskPct * 0.50 else baseMaxRiskPct * 0.78
+        var targetRiskPct = if (gradeCalibrated) {
+            minRiskPct + (baseMaxRiskPct - minRiskPct) * quality
+        } else {
+            baseMaxRiskPct * 0.90
+        }
 
-        val gradeMult = when (grade) {
-            "A+ SNIPER" -> 1.15
-            "A PRIME" -> 1.05
-            "B STANDARD" -> 0.92
-            else -> 0.45
+        val gradeMult = if (gradeCalibrated) {
+            when (grade) {
+                "A+ SNIPER" -> 1.10
+                "A PRIME" -> 1.03
+                "B STANDARD" -> 0.95
+                else -> 0.50
+            }
+        } else {
+            when (grade) {
+                "C DEFENSIVE" -> 0.55
+                else -> 1.00
+            }
         }
         targetRiskPct *= gradeMult
 
         var aiRiskMult = gradeMult
         val reasonParts = ArrayList<String>(3)
-        if (grade == "C DEFENSIVE") reasonParts.add("C-грейд 0.45x")
+        if (grade == "C DEFENSIVE") reasonParts.add("C-грейд 0.55x")
 
         val isStorm = regimeRiskMult <= 0.60
         val ddActiveNow = ddShieldActive && settings.ddShieldEnabled
@@ -164,8 +178,8 @@ object RiskManager {
                 ).coerceIn(0.65, 1.65)
 
             val gradeCeiling = when (grade) {
-                "A+ SNIPER" -> autoCeilingPct
-                "A PRIME" -> min(autoCeilingPct, 2.55)
+                "A+ SNIPER" -> min(autoCeilingPct, 2.75)
+                "A PRIME" -> min(autoCeilingPct, 2.35)
                 else -> min(autoCeilingPct, 2.00)
             }
             effCapPct = max(baseMaxRiskPct, gradeCeiling)
@@ -178,7 +192,7 @@ object RiskManager {
             reasonParts.add("🤖 ШІ $pctTag (PF ${String.format(Locale.US, "%.2f", aiProfile.livePf)})")
         }
 
-        if (settings.recovery2xEnabled && aiProfile.recoveryActive && grade.startsWith("A") && !ddActiveNow && !isStorm) {
+        if (settings.recovery2xEnabled && gradeCalibrated && aiProfile.recoveryActive && grade.startsWith("A") && !ddActiveNow && !isStorm) {
             targetRiskPct *= 2.0
             aiRiskMult *= 2.0
             effCapPct = max(effCapPct, min(3.0, max(baseMaxRiskPct * 2.0, autoCeilingPct)))
@@ -187,7 +201,7 @@ object RiskManager {
 
         if (ddActiveNow) {
             targetRiskPct *= 0.50
-            effCapPct = min(effCapPct, max(0.75, baseMaxRiskPct * 0.55))
+            effCapPct = min(effCapPct, max(0.75, baseMaxRiskPct * 0.50))
             reasonParts.add("🛡 DD 0.5x")
         }
         if (rrRatio >= 2.0) {
@@ -208,9 +222,10 @@ object RiskManager {
         val hardFinalCap = when {
             isStorm -> min(effCapPct, 1.0)
             grade == "C DEFENSIVE" -> min(effCapPct, 0.85)
-            else -> min(effCapPct, max(baseMaxRiskPct, 3.0))
+            else -> min(effCapPct, if (gradeCalibrated) max(baseMaxRiskPct, min(autoCeilingPct, 2.75)) else baseMaxRiskPct)
         }
-        targetRiskPct = targetRiskPct.coerceIn(0.15, hardFinalCap)
+        val floorPct = if (ddActiveNow || isStorm || grade == "C DEFENSIVE") 0.50 else min(1.0, hardFinalCap)
+        targetRiskPct = targetRiskPct.coerceIn(floorPct.coerceAtMost(hardFinalCap), hardFinalCap)
 
         val mkFee = ExchangeConfig.makerFeeFrac(settings.exchange)
         val tkFee = ExchangeConfig.takerFeeFrac(settings.exchange)

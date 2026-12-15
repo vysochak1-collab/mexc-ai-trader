@@ -113,7 +113,7 @@ class MonitorService : Service() {
             AppRuntime.notifyListeners()
         }
 
-        val notif = buildForegroundNotification("⚡ ${ExchangeConfig.displayName(settings.exchange)} WS v26.6 • ${AppRuntime.brain.detectCurrentSession()}")
+        val notif = buildForegroundNotification("⚡ ${ExchangeConfig.displayName(settings.exchange)} WS v26.9 • ${AppRuntime.brain.detectCurrentSession()}")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(FG_NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
@@ -358,22 +358,41 @@ class MonitorService : Service() {
                     }
                     val atr = (trSum / (closed.size - atrStart).coerceAtLeast(1)).coerceAtLeast(curPx * 0.004)
                     val recent6 = closed.takeLast(6)
+                    // v26.9 V5 3-Phase Adaptive Price-Based Trailing + Profit Lock (fixes lagging EMA20 trail on RIVERUSDT!)
                     val isL = sig.direction == "LONG"
-                    val candidateSl: Double
-                    val reasonLbl: String
+                    val baseIn = if (sig.userEntryPrice > 0.0) sig.userEntryPrice else sig.makerEntryPrice
+                    val origSlDist = abs(baseIn - sig.slPrice).coerceAtLeast(baseIn * 0.005)
+                    val curProgR = if (isL) (curPx - baseIn) / origSlDist else (baseIn - curPx) / origSlDist
+                    val tpDist = abs(sig.tpPrice - baseIn).coerceAtLeast(origSlDist)
+                    val tpProg = if (isL) (curPx - baseIn) / tpDist else (baseIn - curPx) / tpDist
+                    val fvgTouched = sig.fvgMagnetPrice > 0.0 && (if (isL) curPx >= sig.fvgMagnetPrice else curPx <= sig.fvgMagnetPrice)
+                    val atrMult = when {
+                        fvgTouched -> 0.50
+                        sig.tp2HitRecorded -> 1.15
+                        else -> 1.00
+                    }
+                    val phaseLbl = when {
+                        fvgTouched -> "FVG 0.5 ATR"
+                        sig.tp2HitRecorded -> "Runner 1.15 ATR"
+                        else -> "V5 1.0 ATR"
+                    }
+                    var candidateSl = if (isL) curPx - atr * atrMult else curPx + atr * atrMult
+                    var reasonLbl = phaseLbl
+                    // Profit Lock: once price reaches >= 75% of FinalTP or >= +2.5R, lock SL at least at TP1!
+                    if ((tpProg >= 0.75 || curProgR >= 2.50) && sig.tp1Price > 0.0) {
+                        if (isL && sig.tp1Price > candidateSl && sig.tp1Price < curPx) {
+                            candidateSl = sig.tp1Price
+                            reasonLbl = "Profit Lock (TP1)"
+                        } else if (!isL && sig.tp1Price < candidateSl && sig.tp1Price > curPx) {
+                            candidateSl = sig.tp1Price
+                            reasonLbl = "Profit Lock (TP1)"
+                        }
+                    }
                     if (isL) {
-                        val swLow = recent6.minOf { it.low } - atr * 0.35
-                        val emaStop = ema20 - atr * 0.35
-                        candidateSl = maxOf(swLow, emaStop)
-                        reasonLbl = if (emaStop >= swLow) "EMA20 1H" else "Swing Low"
-                        if (curPx - candidateSl < atr * 0.45) continue
+                        if (curPx - candidateSl < atr * 0.35) continue
                         if (sig.tpPrice > 0.0 && candidateSl >= sig.tpPrice) continue
                     } else {
-                        val swHigh = recent6.maxOf { it.high } + atr * 0.35
-                        val emaStop = ema20 + atr * 0.35
-                        candidateSl = minOf(swHigh, emaStop)
-                        reasonLbl = if (emaStop <= swHigh) "EMA20 1H" else "Swing High"
-                        if (candidateSl - curPx < atr * 0.45) continue
+                        if (candidateSl - curPx < atr * 0.35) continue
                         if (sig.tpPrice > 0.0 && candidateSl <= sig.tpPrice) continue
                     }
                     val trailed = AppRuntime.journal.updateTrailingSl(sig.id, candidateSl, reasonLbl)
@@ -588,7 +607,7 @@ class MonitorService : Service() {
                 val c15 = AppRuntime.api.fetchKlines(workSig.symbol, "15m", 32, bypassCache = true, exchange = workSig.exchange)
                 val isL = workSig.direction == "LONG"
                 for (bar in c15) {
-                    if (bar.time + 900_000L < holdRefTs) continue
+                    if (bar.time < holdRefTs) continue // skip the bar that began before entry
                     val bSl = if (isL) bar.low <= effSl else bar.high >= effSl
                     if (bSl) {
                         hitSl = true; evalPrice = effSl; reconciledNote = if (workSig.trailingSlActive) "15m Reconcile 📈 Трейл" else if (workSig.slMovedToBe) "15m Reconcile BE" else "15m Reconcile SL"; break
@@ -678,8 +697,35 @@ class MonitorService : Service() {
                 }
             }
 
+            // v26.9 (D) Intermediate Half-Risk Cut for S2: at +0.80R before TP1, trim SL from -1.0R to -0.40R
+            if (!hitTp && !hitSl && !workSig.tp1HitRecorded && !workSig.slMovedToBe && workSig.strategy == "S2_MTF_4H_SWING_CONT") {
+                val origSlD = abs(baseEntry - workSig.slPrice).coerceAtLeast(baseEntry * 0.005)
+                val liveR = if (workSig.direction == "LONG") (price - baseEntry) / origSlD else (baseEntry - price) / origSlD
+                if (liveR >= 0.80) {
+                    val halfSl = if (workSig.direction == "LONG") baseEntry - origSlD * 0.40 else baseEntry + origSlD * 0.40
+                    AppRuntime.journal.updateTrailingSl(workSig.id, halfSl, "S2 -0.4R Захист")?.let {
+                        workSig = it; effSl = workSig.effectiveSlPrice(); stateChanged = true
+                    }
+                }
+            }
+
+            // v26.9 (B) 10h Time-Stop for sluggish S1/S4 trades that never hit TP1 and sit <= +0.10R
+            val ageMs = now - holdRefTs
+            val origSlForTs = abs(baseEntry - workSig.slPrice).coerceAtLeast(baseEntry * 0.005)
+            val curRForTs = if (workSig.direction == "LONG") (price - baseEntry) / origSlForTs else (baseEntry - price) / origSlForTs
+            val sluggishTimeStop = !hitTp && !hitSl &&
+                (workSig.strategy == "S1_NY_PM_FUNDING_DRIFT" || workSig.strategy == "S4_ASIA_RANGE_REVERT") &&
+                !workSig.tp1HitRecorded &&
+                ageMs >= 10L * 3600L * 1000L &&
+                curRForTs <= 0.10
+
+            if (sluggishTimeStop && workSig.userEntered && !workSig.exitWarnSent) {
+                triggerEarlyExitWarning(workSig, settings, "⏳ Тайм-стоп 10h: млявий рух (${String.format(Locale.US, "%+.2f", curRForTs)}R)", curRForTs * (origSlForTs / baseEntry) * 100.0)
+                stateChanged = true
+            }
+
             val sigMaxHoldMs = freshSig.maxHoldHours.coerceIn(24, 168).toLong() * 3600L * 1000L
-            val expiredHold = (now - holdRefTs) >= sigMaxHoldMs
+            val expiredHold = (ageMs >= sigMaxHoldMs) || (sluggishTimeStop && !workSig.userEntered)
 
             if (hitTp || hitSl || expiredHold) {
                 val finalPx = evalPrice
@@ -723,7 +769,7 @@ class MonitorService : Service() {
                     lastObExitCheckMs.remove(freshSig.id)
                     lastTrailingCheckMs.remove(freshSig.id)
                     AppRuntime.ioExecutor.execute {
-                        AppRuntime.brain.learnFromOutcome(updated.copy(learned = false), AppRuntime.journal)
+                        if (updated.learned) AppRuntime.brain.learnFromOutcome(updated.copy(learned = false), AppRuntime.journal)
                         val stats = AppRuntime.journal.getSummaryStats()
                         AppRuntime.telegram.sendOutcome(
                             settings = settings,
@@ -925,9 +971,12 @@ class MonitorService : Service() {
             val macroBlocked = settings.macroNewsGuardEnabled && macroStatus.inBlackout
 
             val openSymbolsSet = AppRuntime.journal.getOpenForTracking().map { it.symbol }.toHashSet()
+            val localHour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+            val sleepBlocked = settings.sleepGuardEnabled && (localHour in 0..7)
 
             for (cand in candidates) {
-                if (dailyCapBlocked || macroBlocked) break
+                if (dailyCapBlocked || macroBlocked || sleepBlocked) break
+                if (AppRuntime.journal.checkV269EntryBlockReason(cand) != null) continue
                 if (!cand.passesMinGrade(settings.minSignalGrade)) continue
                 if (openSymbolsSet.contains(cand.symbol)) continue
                 if (openSlots >= effMaxSlots) break
@@ -1051,7 +1100,7 @@ class MonitorService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CH_FOREGROUND)
-            .setContentTitle("${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI Trader v26.6 ULTRA-100")
+            .setContentTitle("${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI Trader v26.9 ULTRA-100")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setOngoing(true)

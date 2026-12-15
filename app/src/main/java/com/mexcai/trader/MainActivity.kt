@@ -585,6 +585,11 @@ class MainActivity : AppCompatActivity() {
                     val existing = AppRuntime.journal.findById(obj.optString("id", ""))
                     val sig = existing ?: SignalRecord.fromJson(obj)
                     val price = obj.optDouble("actualEntryPrice", sig.entryPrice)
+                    val entryErr = AppRuntime.validateUserEntry(sig, price)
+                    if (entryErr != null) {
+                        sendJsEvent("onTradeActionResult", JSONObject().put("ok", false).put("action", "enter").put("error", entryErr).toString())
+                        return@execute
+                    }
                     val saved = AppRuntime.confirmUserEntry(sig, price)
                     sendJsEvent("onTradeActionResult", JSONObject().apply {
                         put("ok", true)
@@ -799,18 +804,39 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun testTelegram() {
+            val cur = AppRuntime.prefs.load()
+            testTelegramWithCreds(cur.telegramBotToken, cur.telegramChatId)
+        }
+
+        @JavascriptInterface
+        fun testTelegramWithCreds(rawToken: String, rawChatId: String) {
             AppRuntime.ioExecutor.execute {
-                val settings = AppRuntime.prefs.load()
+                val saved = AppRuntime.prefs.load()
+                val effToken = if (rawToken.isNotBlank()) rawToken.trim() else saved.telegramBotToken
+                val effChat = if (rawChatId.isNotBlank()) rawChatId.trim() else saved.telegramChatId
+                val testSettings = saved.copy(telegramBotToken = effToken, telegramChatId = effChat)
                 val ram = AppRuntime.getRamTelemetry()
                 val ramStr = String.format(Locale.US, "%.0f/%.0f MB", ram.optDouble("usedMb", 0.0), ram.optDouble("maxMb", 0.0))
-                val ok = AppRuntime.telegram.sendHtml(
-                    settings,
-                    "<b>✅ ${ExchangeConfig.displayName(settings.exchange)} AI Trader v${BuildConfig.VERSION_NAME} ULTRA підключено!</b>\n🕒 Сесія: ${AppRuntime.brain.detectCurrentSession()}\n🧠 4-Core AI | RAM: $ramStr\n💻 PC Bridge: ${AppRuntime.pcServerUrl.ifBlank { "Запустіть сканер" }}",
+                val (ok, detail) = AppRuntime.telegram.sendHtmlDetailed(
+                    testSettings,
+                    "<b>✅ ${ExchangeConfig.displayName(testSettings.exchange)} AI Trader v${BuildConfig.VERSION_NAME} підключено!</b>\n🕒 Сесія: ${AppRuntime.brain.detectCurrentSession()}\n🧠 4-Core AI | RAM: $ramStr\n💻 PC Bridge: ${AppRuntime.pcServerUrl.ifBlank { "Запустіть сканер" }}",
                     force = true
                 )
+                if (ok && (effToken != saved.telegramBotToken || effChat != saved.telegramChatId)) {
+                    // Auto-save verified Telegram credentials so user does not lose them
+                    val updJson = JSONObject().apply {
+                        put("telegramBotToken", effToken)
+                        put("telegramChatId", effChat)
+                        put("telegramEnabled", true)
+                    }
+                    AppRuntime.prefs.updateFromJson(updJson.toString())
+                }
+                sendJsEvent("onTelegramTestResult", JSONObject().apply {
+                    put("ok", ok)
+                    put("message", detail)
+                }.toString())
                 runOnUiThread {
-                    val msg = if (ok) "✅ Повідомлення надіслано в Telegram!" else "❌ Помилка Telegram (перевірте Bot Token і Chat ID)"
-                    Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, detail, Toast.LENGTH_LONG).show()
                 }
             }
         }

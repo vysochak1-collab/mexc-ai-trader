@@ -256,13 +256,18 @@ class PcBridgeServer(private val context: Context) {
                 "enter" -> {
                     val sig = AppRuntime.journal.findById(signalId)
                     if (sig != null) {
-                        val upd = AppRuntime.confirmUserEntry(sig, price)
-                        JSONObject()
-                            .put("ok", true)
-                            .put("action", "enter")
-                            .put("message", "Вхід підтверджено: ${upd.symbol} (${upd.strategy} | ${upd.session})")
-                            .put("signal", upd.toJson())
-                            .toString()
+                        val entryErr = AppRuntime.validateUserEntry(sig, price)
+                        if (entryErr != null) {
+                            JSONObject().put("ok", false).put("action", "enter").put("error", entryErr).toString()
+                        } else {
+                            val upd = AppRuntime.confirmUserEntry(sig, price)
+                            JSONObject()
+                                .put("ok", true)
+                                .put("action", "enter")
+                                .put("message", "Вхід підтверджено: ${upd.symbol} (${upd.strategy} | ${upd.session})")
+                                .put("signal", upd.toJson())
+                                .toString()
+                        }
                     } else {
                         JSONObject().put("ok", false).put("error", "Сигнал не знайдено ($signalId)").toString()
                     }

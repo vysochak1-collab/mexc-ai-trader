@@ -368,6 +368,25 @@ object AppRuntime {
         notifyListeners()
     }
 
+    fun validateUserEntry(signal: SignalRecord, actualEntryPrice: Double): String? {
+        if (!signal.setupValid) {
+            return "🛑 Вхід заблоковано: невалідний сетап (${signal.rejectReason.ifBlank { "setupValid=false" }})"
+        }
+        val livePrice = getTicker(signal.symbol)?.lastPrice ?: signal.entryPrice
+        val entryPx = if (actualEntryPrice.isFinite() && actualEntryPrice > 0.0) actualEntryPrice else livePrice
+        if (!entryPx.isFinite() || entryPx <= 0.0) {
+            return "🛑 Некоректна ціна входу"
+        }
+        val isL = signal.direction == "LONG"
+        if (signal.slPrice > 0.0 && ((isL && entryPx <= signal.slPrice) || (!isL && entryPx >= signal.slPrice))) {
+            return "🛑 Вхід заблоковано: ціна ($entryPx) вже за рівнем SL (${signal.slPrice})"
+        }
+        if (signal.tpPrice > 0.0 && ((isL && entryPx >= signal.tpPrice) || (!isL && entryPx <= signal.tpPrice))) {
+            return "🛑 Вхід заблоковано: ціна ($entryPx) вже за рівнем TP (${signal.tpPrice})"
+        }
+        return null
+    }
+
     fun confirmUserEntry(signal: SignalRecord, actualEntryPrice: Double): SignalRecord {
         val settingsNow = prefs.load()
         val livePrice = getTicker(signal.symbol)?.lastPrice ?: signal.entryPrice
@@ -423,7 +442,7 @@ object AppRuntime {
             accruedFundingPct = accFund
         ) ?: return null
 
-        brain.learnFromOutcome(updated.copy(learned = false), journal)
+        if (updated.learned) brain.learnFromOutcome(updated.copy(learned = false), journal)
         val stats = journal.getSummaryStats()
         val settings = prefs.load()
         ioExecutor.execute {

@@ -107,7 +107,7 @@ object ExchangeConfig {
     fun takerFeeFrac(exchange: String?): Double = when (normalize(exchange)) {
         BYBIT -> 0.00055
         BINANCE -> 0.00050
-        else -> 0.00010
+        else -> 0.00020
     }
 
     // Minimum TP distance floor (% of entry): stretched on paid-fee exchanges so fees never eat scalps
@@ -140,7 +140,13 @@ object AssetFilter {
     val EXCLUDED_TRADFI = setOf(
         "PAXGUSDT", "XAUTUSDT", "USDCUSDT", "FDUSDUSDT", "TUSDUSDT", "USDPUSDT",
         "DAIUSDT", "EURUSDT", "GBPUSDT", "AUDUSDT", "JPYUSDT", "XAGUSDT",
-        "SPXUSDT", "NDXUSDT", "USOILUSDT", "BTCSTUSDT", "BTCDOMUSDT", "DEFIUSDT"
+        "SPXUSDT", "NDXUSDT", "USOILUSDT", "BTCSTUSDT", "BTCDOMUSDT", "DEFIUSDT",
+        // Tokenized Equities / Leveraged ETFs / Pre-IPO Stock Perps (excluded from crypto alpha universe in v26.9)
+        "NVIDIAUSDT", "NVDAUSDT", "TSLAUSDT", "AAPLUSDT", "MSFTUSDT", "AMZNUSDT",
+        "METAUSDT", "GOOGLUSDT", "GOOGUSDT", "COINUSDT", "MSTRUSDT", "NFLXUSDT",
+        "AMDUSDT", "PLTRUSDT", "QQQUSDT", "SPYUSDT", "INTCUSDT", "HOODUSDT",
+        "KORUUSDT", "SOXLUSDT", "SOXSUSDT", "TQQQUSDT", "SQQQUSDT", "UVXYUSDT",
+        "ANTHROPICUSDT", "OPENAIUSDT", "SPACEXUSDT", "STRIPEUSDT", "CRCLUSDT", "FIGMAUSDT"
     )
 
     fun isMajor(symbol: String): Boolean {
@@ -151,6 +157,7 @@ object AssetFilter {
     fun isTradFi(symbol: String): Boolean {
         val norm = symbol.trim().uppercase(Locale.US).replace("_", "")
         return EXCLUDED_TRADFI.contains(norm) ||
+            norm.endsWith("STOCKUSDT") || norm.endsWith("ETFUSDT") ||
             norm.startsWith("XAU") || norm.startsWith("XAG") || norm.startsWith("USD") ||
             norm.startsWith("EUR") || norm.startsWith("GBP") || norm.startsWith("JPY")
     }
@@ -699,20 +706,21 @@ data class AppSettings(
     val minSignalGrade: String = "B_PLUS",
     val dailyLossCapEnabled: Boolean = true,
     val dailyLossCapR: Double = 3.0,
-    val dailyLossCapPct: Double = 4.0,
+    val dailyLossCapPct: Double = 5.0,
     val recovery2xEnabled: Boolean = false,
     val aiAutoRiskScaleEnabled: Boolean = true,
-    val aiAutoRiskMaxPct: Double = 3.0,
+    val aiAutoRiskMaxPct: Double = 2.75,
     val aiAutoRiskMinTrades: Int = 30,
     val weeklyAutoCompoundEnabled: Boolean = true,
-    val weeklyCompoundSharePct: Double = 100.0,
+    val weeklyCompoundSharePct: Double = 25.0,
     val lastWeeklyCompoundKey: String = "",
     val lastWeeklyAddedUsdt: Double = 0.0,
     val lastWeeklyCompoundAt: Long = 0L,
     val trailingStopEnabled: Boolean = true,
     val macroNewsGuardEnabled: Boolean = true,
     val autoRestartOnBoot: Boolean = true,
-    val fundingInPnlEnabled: Boolean = true
+    val fundingInPnlEnabled: Boolean = true,
+    val sleepGuardEnabled: Boolean = true
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("exchange", ExchangeConfig.normalize(exchange))
@@ -770,6 +778,7 @@ data class AppSettings(
         put("macroNewsGuardEnabled", macroNewsGuardEnabled)
         put("autoRestartOnBoot", autoRestartOnBoot)
         put("fundingInPnlEnabled", fundingInPnlEnabled)
+        put("sleepGuardEnabled", sleepGuardEnabled)
     }
 
     companion object {

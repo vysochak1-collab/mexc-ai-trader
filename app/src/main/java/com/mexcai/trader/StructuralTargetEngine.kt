@@ -317,6 +317,30 @@ object StructuralTargetEngine {
             )
         }
 
+        // v26.9 Flush-Absorption Detector (inspired by signal_bot.py: >=2.4 ATR drop + OI flush <= -2% + absorption)
+        val barMoveAtr = (c - o) / max(atr1h, 1e-9)
+        val deltaProxy = (c - o) / rng
+        if (barMoveAtr <= -2.40 && oiDeltaPct <= -2.0 && volZ20 >= 2.20 && deltaProxy >= -0.65 && lowerWickRatio >= 0.22) {
+            val strength = ((volZ20 / 3.0) * 0.50 + min(0.55, abs(oiDeltaPct) * 0.08) + lowerWickRatio * 0.45).coerceIn(0.55, 1.50)
+            return LiqSweepSignal(
+                detected = true,
+                direction = "LONG",
+                score = strength,
+                extremePrice = l,
+                reason = "Вимивання лонгів (OI ${String.format(Locale.US, "%.1f", oiDeltaPct)}% • VolZ ${String.format(Locale.US, "%.1f", volZ20)})"
+            )
+        }
+        if (barMoveAtr >= 2.40 && oiDeltaPct <= -2.0 && volZ20 >= 2.20 && deltaProxy <= 0.65 && upperWickRatio >= 0.22) {
+            val strength = ((volZ20 / 3.0) * 0.50 + min(0.55, abs(oiDeltaPct) * 0.08) + upperWickRatio * 0.45).coerceIn(0.55, 1.50)
+            return LiqSweepSignal(
+                detected = true,
+                direction = "SHORT",
+                score = -strength,
+                extremePrice = h,
+                reason = "Вимивання шортів (OI ${String.format(Locale.US, "%.1f", oiDeltaPct)}% • VolZ ${String.format(Locale.US, "%.1f", volZ20)})"
+            )
+        }
+
         return LiqSweepSignal()
     }
 
@@ -341,6 +365,7 @@ object StructuralTargetEngine {
         val isSwingFull = strategy == "S2_MTF_4H_SWING_CONT" && effectiveS2Mode == "SWING_FULL"
         val isSwingCalm = strategy == "S2_MTF_4H_SWING_CONT" && effectiveS2Mode == "SWING_CALM"
         val isLiqSweep = strategy == "S5_LIQ_SWEEP_REVERT"
+        val isRangeRev = strategy == "S4_ASIA_RANGE_REVERT"
         val isStormDef = isAutoMode && regime == "STORM_PANIC"
         val isMeanRev = !isSwingFull && !isSwingCalm
 
@@ -352,26 +377,27 @@ object StructuralTargetEngine {
         val fallbackSlDist: Double
         val wickBuffer = safeAtr * 0.25
 
+        // v26.9 Safe Structural SL Calibration: prevents 0.4x ATR choked stops by keeping minSlDist <= maxSlDist
         when {
             isSwingFull -> {
-                minSlDist = max(safeAtr * 1.05, makerEntry * 0.0085)
-                maxSlDist = min(max(safeAtr * 1.85, makerEntry * 0.0240), makerEntry * 0.0320)
-                fallbackSlDist = max(safeAtr * 1.35, makerEntry * 0.0105).coerceAtMost(maxSlDist)
-            }
-            isSwingCalm -> {
-                minSlDist = max(safeAtr * 1.00, makerEntry * 0.0080)
-                maxSlDist = min(max(safeAtr * 1.75, makerEntry * 0.0210), makerEntry * 0.0280)
+                maxSlDist = min(max(safeAtr * 1.70, makerEntry * 0.0210), makerEntry * 0.0260)
+                minSlDist = min(max(safeAtr * 0.95, makerEntry * 0.0080), maxSlDist * 0.85)
                 fallbackSlDist = max(safeAtr * 1.25, makerEntry * 0.0095).coerceAtMost(maxSlDist)
             }
+            isSwingCalm -> {
+                maxSlDist = min(max(safeAtr * 1.55, makerEntry * 0.0185), makerEntry * 0.0230)
+                minSlDist = min(max(safeAtr * 0.90, makerEntry * 0.0075), maxSlDist * 0.85)
+                fallbackSlDist = max(safeAtr * 1.15, makerEntry * 0.0090).coerceAtMost(maxSlDist)
+            }
             isLiqSweep -> {
-                minSlDist = max(safeAtr * 1.00, makerEntry * 0.0080)
-                maxSlDist = min(max(safeAtr * 1.75, makerEntry * 0.0220), makerEntry * 0.0280)
-                fallbackSlDist = max(safeAtr * 1.30, makerEntry * 0.0105).coerceAtMost(maxSlDist)
+                maxSlDist = min(max(safeAtr * 1.65, makerEntry * 0.0195), makerEntry * 0.0240)
+                minSlDist = min(max(safeAtr * 0.95, makerEntry * 0.0080), maxSlDist * 0.85)
+                fallbackSlDist = max(safeAtr * 1.20, makerEntry * 0.0095).coerceAtMost(maxSlDist)
             }
             else -> {
-                minSlDist = max(safeAtr * 0.85, makerEntry * 0.0070)
-                maxSlDist = min(max(safeAtr * 1.45, makerEntry * 0.0175), makerEntry * 0.0230)
-                fallbackSlDist = max(safeAtr * 1.15, makerEntry * 0.0090).coerceAtMost(maxSlDist)
+                maxSlDist = min(max(safeAtr * 1.45, makerEntry * 0.0175), makerEntry * 0.0220)
+                minSlDist = min(max(safeAtr * 0.85, makerEntry * 0.0070), maxSlDist * 0.85)
+                fallbackSlDist = max(safeAtr * 1.10, makerEntry * 0.0085).coerceAtMost(maxSlDist)
             }
         }
 
@@ -481,7 +507,7 @@ object StructuralTargetEngine {
         }
 
         // CONFLUENCE-ONLY BOOSTERS (soloAllowed = false -> NEVER picked alone as final TP, but valid structural shelves for TP1/TP2!)
-        addIfAhead(if (isLong) levels.vah else levels.valPrice, if (isLong) "VAH" else "VAL", 1.24, "VA", soloAllowed = false)
+        addIfAhead(if (isLong) levels.vah else levels.valPrice, if (isLong) "VAH" else "VAL", if (isRangeRev) 1.58 else 1.24, "VA", soloAllowed = isRangeRev)
         addIfAhead(if (isLong) levels.pdh else levels.pdl, if (isLong) "PDH" else "PDL", 1.28, "PD", soloAllowed = false)
         addIfAhead(levels.vwap48, "VWAP 48h", 1.22, "VWAP", soloAllowed = false)
         val dirSwings = if (isLong) levels.swingHighs else levels.swingLows
@@ -499,35 +525,41 @@ object StructuralTargetEngine {
 
         when {
             isSwingFull -> {
-                val desiredRr = s2TargetRr.coerceIn(2.5, 4.5)
-                minTpDist = slDist * max(2.1, desiredRr * 0.75)
-                maxTpDist = slDist * min(5.2, desiredRr * 1.45)
+                val desiredRr = s2TargetRr.coerceIn(2.4, 4.2)
+                minTpDist = slDist * 2.00
+                maxTpDist = slDist * 6.50
                 idealTpDist = slDist * desiredRr
-                maxHoldHours = 120
+                maxHoldHours = 144
             }
             isSwingCalm -> {
-                minTpDist = slDist * 1.60
-                maxTpDist = slDist * 2.95
-                idealTpDist = slDist * 2.20
-                maxHoldHours = 72
+                minTpDist = slDist * 1.65
+                maxTpDist = slDist * 4.50
+                idealTpDist = slDist * 2.25
+                maxHoldHours = 96
             }
-            isLiqSweep -> {
-                // S5 Liq Sweep Reversal: crisp mean-reversion snap-back into POC/FVG/25x Liq within 36h
-                minTpDist = max(safeAtr * 0.85, slDist * 0.55)
-                maxTpDist = max(safeAtr * 2.65, slDist * 1.65)
-                idealTpDist = max(safeAtr * 1.35, slDist * 0.85)
+            isRangeRev -> {
+                // C1: S4 dedicated range reversion window (55% POC / 45% opposite VAH-VAL)
+                minTpDist = max(slDist * 1.35, safeAtr * 1.20)
+                maxTpDist = max(slDist * 3.40, safeAtr * 3.20)
+                idealTpDist = max(slDist * 2.00, safeAtr * 1.90)
                 maxHoldHours = 36
             }
+            isLiqSweep -> {
+                minTpDist = max(slDist * 1.50, safeAtr * 1.25)
+                maxTpDist = max(slDist * 4.80, safeAtr * 3.80)
+                idealTpDist = max(slDist * 2.20, safeAtr * 1.85)
+                maxHoldHours = 48
+            }
             isStormDef -> {
-                minTpDist = max(safeAtr * 0.65, makerEntry * exMinTpPct)
-                maxTpDist = max(safeAtr * 1.35, makerEntry * max(0.0140, exMinTpPct * 2.2))
-                idealTpDist = max(safeAtr * 0.85, makerEntry * (exMinTpPct * 1.12))
+                minTpDist = max(slDist * 1.25, makerEntry * exMinTpPct)
+                maxTpDist = max(slDist * 2.20, makerEntry * max(0.0160, exMinTpPct * 2.4))
+                idealTpDist = max(slDist * 1.50, makerEntry * (exMinTpPct * 1.35))
                 maxHoldHours = 48
             }
             else -> {
-                minTpDist = max(slDist * 1.05, max(safeAtr * 1.15, makerEntry * exMinTpPct))
-                maxTpDist = max(slDist * 2.40, max(safeAtr * 2.40, makerEntry * max(0.0260, exMinTpPct * 3.4)))
-                idealTpDist = max(slDist * 1.25, max(safeAtr * 1.45, makerEntry * (exMinTpPct * 1.45)))
+                minTpDist = max(slDist * 1.35, max(safeAtr * 1.25, makerEntry * exMinTpPct))
+                maxTpDist = max(slDist * 3.60, max(safeAtr * 3.00, makerEntry * max(0.0320, exMinTpPct * 4.0)))
+                idealTpDist = max(slDist * 1.80, max(safeAtr * 1.60, makerEntry * (exMinTpPct * 1.65)))
                 maxHoldHours = 48
             }
         }
@@ -585,7 +617,7 @@ object StructuralTargetEngine {
             else -> "P_S86"
         }
 
-        val nearestDirFvg = if (isLong) levels.nearestFvgAbove?.mid ?: 0.0 else levels.nearestFvgBelow?.mid ?: 0.0
+        val nearestDirFvg = if (isLong) levels.nearestFvgAbove?.low ?: 0.0 else levels.nearestFvgBelow?.high ?: 0.0
 
         // ============================================================
         // 4. STRUCTURALLY-ANCHORED MULTI-STEP TP LADDER (TP1 / TP2 / TP3 + SL -> БУ)
@@ -652,60 +684,74 @@ object StructuralTargetEngine {
         val minFeeClearedDist = max(makerEntry * exMinTpPct, safeAtr * 0.60)
         val allowLadder = !isStormDef && finalRr >= 1.15 && finalTpDist > minFeeClearedDist * 1.25
 
-        if (allowLadder && finalRr >= 2.00) {
-            // TIER A: 3-Step Structural Swing Ladder (S2 TREND / wide CALM: >= 2.15R)
-            val tp1Min = max(minFeeClearedDist, slDist * 0.70)
-            val tp1Max = min(finalTpDist * 0.52, finalTpDist - max(safeAtr * 0.85, slDist * 0.65))
-            val tp1Ideal = max(tp1Min, min(tp1Max, slDist * 1.15))
+        if (allowLadder && isRangeRev) {
+            // C1 (v26.9): S4 Range Reversion -> 55% TP1 at VP POC/VWAP + 45% TP2 at opposite VAH/VAL
+            val tp1Min = max(minFeeClearedDist, slDist * 0.85)
+            val tp1Max = finalTpDist - max(safeAtr * 0.35, finalTpDist * 0.22)
+            val tp1Ideal = max(tp1Min, min(tp1Max, finalTpDist * 0.52))
             val s1 = selectStructuralStep(tp1Min, tp1Max, tp1Ideal, listOf(bestPrice))
             if (s1 != null) {
                 val r1 = s1.dist / slDist
                 tp1Price = s1.price
                 tp1Reason = "${s1.reason} (+${String.format(Locale.US, "%.1f", r1)}R)"
-
-                val tp2Min = max(s1.dist + max(safeAtr * 0.45, slDist * 0.40), finalTpDist * 0.50)
-                val tp2Max = finalTpDist - max(safeAtr * 0.45, finalTpDist * 0.16)
-                val tp2Ideal = (s1.dist + finalTpDist) * 0.52
-                val s2 = selectStructuralStep(tp2Min, tp2Max, tp2Ideal, listOf(bestPrice, s1.price))
-                if (s2 != null) {
-                    val r2 = s2.dist / slDist
-                    tp2Price = s2.price
-                    tp2Reason = "${s2.reason} (+${String.format(Locale.US, "%.1f", r2)}R)"
-                    tp1ClosePct = 35
-                    tp2ClosePct = 35 // Final TP3 closes remaining 30%
-                } else {
-                    // Clean 2-step structural ladder when only 1 true intermediate shelf exists
-                    tp1ClosePct = 45 // Final TP2 closes remaining 55%
-                }
+                tp1ClosePct = 55
+            } else if (tp1Max > tp1Min) {
+                val midDist = tp1Ideal.coerceIn(tp1Min, tp1Max)
+                tp1Price = if (isLong) makerEntry + midDist else makerEntry - midDist
+                tp1Reason = "VP POC / Середина (+${String.format(Locale.US, "%.1f", midDist / slDist)}R)"
+                tp1ClosePct = 55
+            }
+        } else if (allowLadder && finalRr >= 2.00) {
+            // TIER A (V5 v26.9): 40% TP1 (>=1.15R) + 30% TP2 + 30% FVG 4H Runner (guaranteed fallback so TP1 is NEVER 0!)
+            val tp1Min = max(minFeeClearedDist, slDist * 1.05)
+            val tp1Max = min(finalTpDist * 0.54, finalTpDist - max(safeAtr * 0.70, slDist * 0.65))
+            val tp1Ideal = max(tp1Min, min(tp1Max, slDist * 1.30))
+            val s1 = selectStructuralStep(tp1Min, tp1Max, tp1Ideal, listOf(bestPrice))
+            val effTp1Dist: Double
+            if (s1 != null) {
+                effTp1Dist = s1.dist
+                tp1Price = s1.price
+                tp1Reason = "${s1.reason} (+${String.format(Locale.US, "%.1f", s1.dist / slDist)}R)"
             } else {
-                // Wider search for a single genuine intermediate structural shelf (never invents a blind level!)
-                val wideMax = finalTpDist - max(safeAtr * 0.48, finalTpDist * 0.22)
-                val sSingle = selectStructuralStep(tp1Min, wideMax, finalTpDist * 0.48, listOf(bestPrice))
-                if (sSingle != null) {
-                    val r1 = sSingle.dist / slDist
-                    tp1Price = sSingle.price
-                    tp1Reason = "${sSingle.reason} (+${String.format(Locale.US, "%.1f", r1)}R)"
-                    tp1ClosePct = 45
-                }
+                val fbDist = tp1Ideal.coerceIn(minFeeClearedDist, max(minFeeClearedDist, finalTpDist * 0.48))
+                effTp1Dist = fbDist
+                tp1Price = if (isLong) makerEntry + fbDist else makerEntry - fbDist
+                tp1Reason = "Проміжна фіксація (+${String.format(Locale.US, "%.1f", fbDist / slDist)}R)"
+            }
+
+            val tp2Min = max(effTp1Dist + max(safeAtr * 0.45, slDist * 0.45), finalTpDist * 0.52)
+            val tp2Max = finalTpDist - max(safeAtr * 0.45, finalTpDist * 0.16)
+            val tp2Ideal = (effTp1Dist + finalTpDist) * 0.54
+            val s2 = selectStructuralStep(tp2Min, tp2Max, tp2Ideal, listOf(bestPrice, tp1Price))
+            if (s2 != null) {
+                tp2Price = s2.price
+                tp2Reason = "${s2.reason} (+${String.format(Locale.US, "%.1f", s2.dist / slDist)}R)"
+                tp1ClosePct = 40
+                tp2ClosePct = 30 // Remaining 30% runs to FVG 4H / FinalTP with adaptive V5 trailing
+            } else if (finalRr >= 2.65 && tp2Max > tp2Min) {
+                val fb2Dist = tp2Ideal.coerceIn(tp2Min, tp2Max)
+                tp2Price = if (isLong) makerEntry + fb2Dist else makerEntry - fb2Dist
+                tp2Reason = "Фіксація TP2 (+${String.format(Locale.US, "%.1f", fb2Dist / slDist)}R)"
+                tp1ClosePct = 40
+                tp2ClosePct = 30
+            } else {
+                tp1ClosePct = 45
             }
         } else if (allowLadder) {
-            // TIER B: 2-Step Structural Ladder (1.15R .. 2.00R: S2 Calm, S5 Liq Sweep, deep Magnet trades)
-            val tp1Min = max(minFeeClearedDist, slDist * 0.52)
-            val tp1Max = finalTpDist - max(safeAtr * 0.35, finalTpDist * 0.20)
-            val tp1Ideal = finalTpDist * 0.50
+            // TIER B (v26.9): 2-Step Ladder (1.20R..2.00R) — min TP1 raised to 0.90R (no +0.6R premature BE shakeouts!)
+            val tp1Min = max(minFeeClearedDist, slDist * 0.88)
+            val tp1Max = finalTpDist - max(safeAtr * 0.30, finalTpDist * 0.18)
+            val tp1Ideal = max(tp1Min, min(tp1Max, finalTpDist * 0.55))
             val s1 = selectStructuralStep(tp1Min, tp1Max, tp1Ideal, listOf(bestPrice))
             if (s1 != null) {
-                val r1 = s1.dist / slDist
                 tp1Price = s1.price
-                tp1Reason = "${s1.reason} (+${String.format(Locale.US, "%.1f", r1)}R)"
-                tp1ClosePct = 45 // Final TP2 closes remaining 55%
-            } else if (finalRr >= 1.20 && tp1Max > tp1Min) {
+                tp1Reason = "${s1.reason} (+${String.format(Locale.US, "%.1f", s1.dist / slDist)}R)"
+                tp1ClosePct = 55
+            } else if (finalRr >= 1.35 && tp1Max > tp1Min) {
                 val midDist = tp1Ideal.coerceIn(tp1Min, tp1Max)
-                val midPx = if (isLong) makerEntry + midDist else makerEntry - midDist
-                val r1 = midDist / slDist
-                tp1Price = midPx
-                tp1Reason = "Проміжна фіксація (+${String.format(Locale.US, "%.1f", r1)}R)"
-                tp1ClosePct = 45
+                tp1Price = if (isLong) makerEntry + midDist else makerEntry - midDist
+                tp1Reason = "Проміжна фіксація (+${String.format(Locale.US, "%.1f", midDist / slDist)}R)"
+                tp1ClosePct = 55
             }
         }
 

@@ -170,13 +170,47 @@ class SignalJournal(context: Context) {
         persistAllLocked()
     }
 
-    fun hasRecentSignal(symbol: String, cooldownMs: Long = 3L * 3600L * 1000L): Boolean = synchronized(lock) {
+    fun hasRecentSignal(symbol: String, cooldownMs: Long = 4L * 3600L * 1000L): Boolean = synchronized(lock) {
         val now = System.currentTimeMillis()
         records.any {
+            val refTs = if (it.exitAt > 0L) it.exitAt else it.createdAt
             it.symbol == symbol &&
                 (it.status == "TRACKING" || it.status == "ACTIVE_USER" ||
-                    (it.status != "EXPIRED" && now - it.createdAt < cooldownMs))
+                    (it.status != "EXPIRED" && now - refTs < cooldownMs))
         }
+    }
+
+    /**
+     * v26.9 Entry Guard:
+     * 1) 12h same-direction cooldown after a LOSS on the same symbol
+     * 2) 90m anti-chase after EXPIRED (blocks worse price than expired Maker)
+     * 3) Portfolio BTC-Correlation Lock (blocks opposing high-BTC-corr >= 0.65 trade)
+     */
+    fun checkV269EntryBlockReason(cand: SignalRecord, nowMs: Long = System.currentTimeMillis()): String? = synchronized(lock) {
+        val lossCdMs = 12L * 3600L * 1000L
+        val expChaseMs = 90L * 60L * 1000L
+        val isL = cand.direction == "LONG"
+
+        for (r in records) {
+            val refTs = if (r.exitAt > 0L) r.exitAt else r.createdAt
+            if (r.symbol == cand.symbol && r.direction == cand.direction) {
+                if (r.status == "LOSS" && (nowMs - refTs) < lossCdMs) {
+                    return "Кулдаун 12h після стопу по ${cand.symbol} (${cand.direction})"
+                }
+                if (r.status == "EXPIRED" && (nowMs - refTs) < expChaseMs && r.makerEntryPrice > 0.0 && cand.makerEntryPrice > 0.0) {
+                    val chasing = if (isL) cand.makerEntryPrice > r.makerEntryPrice * 1.001 else cand.makerEntryPrice < r.makerEntryPrice * 0.999
+                    if (chasing) {
+                        return "Анти-погоня після EXPIRED (${cand.symbol} гірше минулого Maker)"
+                    }
+                }
+            }
+            if ((r.status == "ACTIVE_USER" || (r.status == "TRACKING" && r.makerFilled)) && r.direction != cand.direction) {
+                if (r.effectiveBtcCorr() >= 0.65 && cand.effectiveBtcCorr() >= 0.65) {
+                    return "BTC-лок портфеля: уже відкрито ${r.symbol} (${r.direction}, r=${String.format(Locale.US, "%.2f", r.effectiveBtcCorr())})"
+                }
+            }
+        }
+        null
     }
 
     fun getOpenForTracking(): List<SignalRecord> = synchronized(lock) {
@@ -747,6 +781,9 @@ class SignalJournal(context: Context) {
         if (cur.status == "WIN" || cur.status == "LOSS" || cur.status == "EXPIRED" || cur.status == "CLOSED_MANUAL") {
             return null
         }
+        val badSlipEntry = cur.userEntered && cur.makerEntryPrice > 0.0 && cur.userEntryPrice > 0.0 &&
+            (kotlin.math.abs(cur.userEntryPrice - cur.makerEntryPrice) / cur.makerEntryPrice) > 0.0065
+        val effectiveLearn = markLearned && cur.setupValid && !badSlipEntry
         val updated = cur.copy(
             status = newStatus,
             exitPrice = exitPrice,
@@ -755,7 +792,7 @@ class SignalJournal(context: Context) {
             pnlR = pnlR,
             pnlUsdt = if (pnlUsdt.isFinite()) pnlUsdt else (if (cur.positionSizeUsdt > 0.0 && pnlPct.isFinite()) cur.positionSizeUsdt * (pnlPct / 100.0) else if (cur.riskUsdt > 0.0) cur.riskUsdt * pnlR else 0.0),
             accruedFundingPct = accruedFundingPct,
-            learned = markLearned || cur.learned,
+            learned = effectiveLearn || cur.learned,
             note = if (note.isNotBlank()) note else cur.note
         )
         records[idx] = updated

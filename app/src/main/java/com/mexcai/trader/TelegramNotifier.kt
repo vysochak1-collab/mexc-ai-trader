@@ -8,32 +8,102 @@ import java.util.Locale
 
 class TelegramNotifier {
 
-    fun sendHtml(settings: AppSettings, htmlMessage: String, force: Boolean = false): Boolean {
-        if (!force && !settings.telegramEnabled) return false
-        if (settings.telegramBotToken.isBlank() || settings.telegramChatId.isBlank()) return false
+    private fun cleanToken(raw: String): String {
+        val trimmed = raw.filterNot { it.isWhitespace() }
+        return if (trimmed.startsWith("bot", ignoreCase = true) && trimmed.length > 10 && trimmed[3].isDigit()) {
+            trimmed.substring(3)
+        } else {
+            trimmed
+        }
+    }
+
+    private fun cleanChatId(raw: String): String = raw.filterNot { it.isWhitespace() }
+
+    private fun stripHtmlTags(html: String): String = html
+        .replace("<[^>]*>".toRegex(), "")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+
+    private fun executeSend(token: String, chatId: String, message: String, useHtml: Boolean): Pair<Int, String> {
         var conn: HttpURLConnection? = null
         return try {
-            val url = URL("https://api.telegram.org/bot${settings.telegramBotToken}/sendMessage")
+            val url = URL("https://api.telegram.org/bot$token/sendMessage")
             conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = 8_000
-                readTimeout = 8_000
+                connectTimeout = 12_000
+                readTimeout = 12_000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                setRequestProperty("User-Agent", "MexcAiTrader/26.9")
             }
             val body = JSONObject().apply {
-                put("chat_id", settings.telegramChatId)
-                put("text", htmlMessage)
-                put("parse_mode", "HTML")
+                put("chat_id", chatId)
+                put("text", message)
+                if (useHtml) put("parse_mode", "HTML")
                 put("disable_web_page_preview", true)
             }
             OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body.toString()) }
-            conn.responseCode in 200..299
-        } catch (_: Exception) {
-            false
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val respText = try {
+                stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+            } catch (_: Exception) {
+                ""
+            }
+            Pair(code, respText)
+        } catch (e: Exception) {
+            Pair(-1, e.javaClass.simpleName + ": " + (e.message ?: "мережева помилка"))
         } finally {
             conn?.disconnect()
         }
+    }
+
+    private fun formatTelegramError(code: Int, rawResp: String): String {
+        val desc = try {
+            JSONObject(rawResp).optString("description", "").trim()
+        } catch (_: Exception) {
+            rawResp.take(140).trim()
+        }
+        val low = desc.lowercase(Locale.US)
+        return when {
+            code == -1 -> "Немає з'єднання з api.telegram.org ($desc)"
+            code == 401 || low.contains("unauthorized") -> "Невірний Bot Token (HTTP 401 — перевірте токен від @BotFather)"
+            code == 404 -> "Невірний Bot Token або URL (HTTP 404)"
+            low.contains("chat not found") -> "Чат не знайдено (напишіть /start вашому боту в Telegram і перевірте Chat ID)"
+            low.contains("bot was blocked") -> "Бот заблокований користувачем — розблокуйте бота в Telegram"
+            low.contains("can't initiate conversation") -> "Бот не може писати першим — відкрийте бота і натисніть Start"
+            low.contains("group chat was upgraded") -> "Групу оновлено до супергрупи — оновіть Chat ID (-100...)"
+            desc.isNotBlank() -> "Telegram HTTP $code: $desc"
+            else -> "Telegram HTTP $code"
+        }
+    }
+
+    fun sendHtmlDetailed(settings: AppSettings, htmlMessage: String, force: Boolean = false): Pair<Boolean, String> {
+        if (!force && !settings.telegramEnabled) return Pair(false, "Telegram вимкнено в налаштуваннях")
+        val token = cleanToken(settings.telegramBotToken)
+        val chatId = cleanChatId(settings.telegramChatId)
+        if (token.isBlank()) return Pair(false, "Порожній Bot Token")
+        if (!token.contains(":")) return Pair(false, "Некоректний формат Bot Token (має містити ':')")
+        if (chatId.isBlank()) return Pair(false, "Порожній Chat ID")
+
+        val (code1, resp1) = executeSend(token, chatId, htmlMessage, useHtml = true)
+        if (code1 in 200..299) {
+            return Pair(true, "✅ Повідомлення надіслано в Telegram!")
+        }
+        // Fallback: if Telegram rejected HTML entities (e.g. raw '<' or '&'), retry as clean plain text
+        if (code1 == 400 && resp1.lowercase(Locale.US).contains("parse")) {
+            val (code2, resp2) = executeSend(token, chatId, stripHtmlTags(htmlMessage), useHtml = false)
+            if (code2 in 200..299) {
+                return Pair(true, "✅ Надіслано в Telegram (текстовий режим)")
+            }
+            return Pair(false, formatTelegramError(code2, resp2))
+        }
+        return Pair(false, formatTelegramError(code1, resp1))
+    }
+
+    fun sendHtml(settings: AppSettings, htmlMessage: String, force: Boolean = false): Boolean {
+        return sendHtmlDetailed(settings, htmlMessage, force).first
     }
 
     fun sendNewSignal(settings: AppSettings, s: SignalRecord) {
@@ -43,7 +113,7 @@ class TelegramNotifier {
             val bypassTag = if (s.sniperBypass) " [🎯 SNIPER BYPASS]" else ""
             val rrLbl = if (s.targetRr >= 2.0) "🔥 SWING 1:${fmt(s.targetRr, 1).replace(".0", "")} (${s.maxHoldHours}h)" else "P_S86 (48h)"
             val exName = ExchangeConfig.displayName(settings.exchange)
-            append("<b>⚡ ${exName.uppercase(Locale.US)} AI v26.6 ULTRA-100: ${s.symbol} $dirEmoji (${s.aiLeverage}x)$bypassTag</b>\n")
+            append("<b>⚡ ${exName.uppercase(Locale.US)} AI v26.9 ULTRA-100: ${s.symbol} $dirEmoji (${s.aiLeverage}x)$bypassTag</b>\n")
             append("🧠 4-Core AI: <b>${fmt(s.aiProb * 100, 1)}%</b> | EV: <b>$evSign${fmt(s.expectedEvR, 2)}R</b> | ⭐ <b>${s.riskGrade}</b>\n")
             val regLbl = MarketRegimeSnapshot.shortBadge(s.marketRegime)
             append("🎯 Стратегія: <code>${s.strategy}</code> | 📐 <b>$rrLbl</b>\n")

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>MEXC AI Trader v26.6 MULTI-EXCHANGE PRO</title>
+<title>MEXC AI Trader v26.9 MULTI-EXCHANGE PRO</title>
 <style>
   :root {
     /* Theme 1 Dark: Carbon TradingView */
@@ -489,7 +489,7 @@
   <div class="brand">
     <div class="brand-logo">⚡</div>
     <span id="brandTitleTxt">MEXC AI</span>
-    <span class="ver-chip" id="verLbl">v26.6</span>
+    <span class="ver-chip" id="verLbl">v26.9</span>
   </div>
   <div class="row" style="gap:5px">
     <button class="theme-toggle-btn" id="themeQuickBtn" onclick="toggleBothThemes()" title="Темна / Світла тема">🌙</button>
@@ -805,7 +805,7 @@
 
   <div class="card">
     <div class="card-title">🔄 Оновлення з телефону (GitHub Releases OTA)</div>
-    <div class="muted" id="otaStatusTxt">Поточна версія: v26.6</div>
+    <div class="muted" id="otaStatusTxt">Поточна версія: v26.9</div>
     <div class="row" style="margin-top:8px">
       <button class="btn-blue" style="flex:1" onclick="checkOta()">🔄 Перевірити оновлення</button>
       <button class="btn-green" id="otaInstallBtn" style="display:none;flex:1" onclick="installOta()">⬇ Завантажити APK</button>
@@ -842,10 +842,11 @@
     <div class="switch-row">
       <span style="font-weight:700">📨 Надсилати сигнали в Telegram</span>
       <div class="row">
-        <button class="btn-blue btn-sm" onclick="callBridge('testTelegram')">Тест</button>
+        <button id="btnTgTest" class="btn-blue btn-sm" onclick="runTelegramTest()">Тест</button>
         <input type="checkbox" id="setTgOn" />
       </div>
     </div>
+    <div id="tgTestStatus" style="font-size:11px;margin:4px 0 6px;color:var(--muted);display:none"></div>
 
     <div style="margin-top:10px;padding:9px;background:rgba(251,191,36,0.06);border:1px solid rgba(251,191,36,0.28);border-radius:11px">
       <div style="font-weight:800;font-size:12px;color:var(--amber)">⚖️ AI Ризик-Менеджмент (Депозит і ліміти)</div>
@@ -902,7 +903,7 @@
       <div class="grid2">
         <div>
           <label>Стеля авто-ризику ШІ (%, макс 3.0)</label>
-          <input id="setAiAutoMaxPct" type="number" step="0.25" min="1.0" max="3.0" value="3.0" />
+          <input id="setAiAutoMaxPct" type="number" step="0.25" min="1.0" max="3.0" value="2.75" />
         </div>
         <div>
           <label>Мін. закритих угод для старту ШІ</label>
@@ -926,7 +927,7 @@
         </div>
         <div>
           <label>Ліміт збитку за 24h (% депозиту)</label>
-          <input id="setDailyLossPct" type="number" step="0.5" min="1.0" max="15.0" value="4.0" />
+          <input id="setDailyLossPct" type="number" step="0.5" min="1.0" max="15.0" value="5.0" />
         </div>
       </div>
 
@@ -935,7 +936,7 @@
         <input type="checkbox" id="setWeeklyAuto" checked />
       </div>
       <label>Частка тижневого прибутку в депозит (%, 10–100)</label>
-      <input id="setWeeklyShare" type="number" step="5" min="10" max="100" value="100" />
+      <input id="setWeeklyShare" type="number" step="5" min="10" max="100" value="25" />
 
       <div class="switch-row">
         <span style="font-weight:700">📈 Структурний Trailing Stop (1H EMA20/Swing після TP1)</span>
@@ -949,6 +950,10 @@
         <span style="font-weight:700">💸 Враховувати фандинг (8h) у чистому PnL угод</span>
         <input type="checkbox" id="setFundingPnl" checked />
       </div>
+    <div class="switch-row">
+      <span style="font-weight:700">🌙 Нічна пауза сну (00:00–08:00, без нових входів)</span>
+      <input type="checkbox" id="setSleepGuard" checked />
+    </div>
       <div class="switch-row">
         <span style="font-weight:700">🔄 Авто-запуск сканера після перезавантаження телефону</span>
         <input type="checkbox" id="setAutoBoot" checked />
@@ -1054,7 +1059,7 @@
   </div>
 </div>
 
-<!-- EDITABLE ENTRY / EXIT PRICE MODAL (v26.6) -->
+<!-- EDITABLE ENTRY / EXIT PRICE MODAL (v26.9) -->
 <div class="price-modal-backdrop" id="priceModalBackdrop" onclick="if(event.target===this)closePriceModal()">
   <div class="price-modal">
     <div style="font-weight:900;font-size:14px;margin-bottom:4px" id="pmTitle">Підтвердження ціни</div>
@@ -2007,17 +2012,18 @@ function renderState() {
     document.getElementById("setWatchlist").value = s.watchlistCsv || "";
     document.getElementById("setMinGrade").value = s.minSignalGrade || "ALL";
     document.getElementById("setAiAutoRisk").checked = s.aiAutoRiskScaleEnabled !== false;
-    document.getElementById("setAiAutoMaxPct").value = Number(s.aiAutoRiskMaxPct ?? 3.0).toFixed(2);
+    document.getElementById("setAiAutoMaxPct").value = Number(s.aiAutoRiskMaxPct ?? 2.75).toFixed(2);
     document.getElementById("setAiMinTrades").value = s.aiAutoRiskMinTrades ?? 30;
     document.getElementById("setRecovery2x").checked = !!s.recovery2xEnabled;
     document.getElementById("setDailyLossOn").checked = s.dailyLossCapEnabled !== false;
     document.getElementById("setDailyLossR").value = Number(s.dailyLossCapR ?? 3.0).toFixed(1);
-    document.getElementById("setDailyLossPct").value = Number(s.dailyLossCapPct ?? 4.0).toFixed(1);
+    document.getElementById("setDailyLossPct").value = Number(s.dailyLossCapPct ?? 5.0).toFixed(1);
     document.getElementById("setWeeklyAuto").checked = s.weeklyAutoCompoundEnabled !== false;
-    document.getElementById("setWeeklyShare").value = Math.round(Number(s.weeklyCompoundSharePct ?? 100));
+    document.getElementById("setWeeklyShare").value = Math.round(Number(s.weeklyCompoundSharePct ?? 25));
     document.getElementById("setTrailingSl").checked = s.trailingStopEnabled !== false;
     document.getElementById("setMacroGuard").checked = s.macroNewsGuardEnabled !== false;
     document.getElementById("setFundingPnl").checked = s.fundingInPnlEnabled !== false;
+  if (document.getElementById("setSleepGuard")) document.getElementById("setSleepGuard").checked = s.sleepGuardEnabled !== false;
     document.getElementById("setAutoBoot").checked = s.autoRestartOnBoot !== false;
     settingsLoadedOnce = true;
   }
@@ -3228,6 +3234,33 @@ function installOta() {
   if (latestOtaUrl) callBridge("downloadAndInstallUpdate", latestOtaUrl);
 }
 
+function runTelegramTest() {
+  const tok = (document.getElementById("setTgToken").value || "").trim();
+  const cid = (document.getElementById("setTgChat").value || "").trim();
+  const st = document.getElementById("tgTestStatus");
+  if (st) { st.style.display = "block"; st.style.color = "var(--blue)"; st.textContent = "⏳ Перевірка з'єднання з Telegram..."; }
+  if (window.AndroidBridge && typeof window.AndroidBridge.testTelegramWithCreds === "function") {
+    window.AndroidBridge.testTelegramWithCreds(tok, cid);
+  } else {
+    callBridge("testTelegram");
+  }
+}
+
+window.onTelegramTestResult = function(jsonStr) {
+  try {
+    const res = JSON.parse(jsonStr);
+    const st = document.getElementById("tgTestStatus");
+    if (st) {
+      st.style.display = "block";
+      st.style.color = res.ok ? "var(--green)" : "var(--red)";
+      st.textContent = res.message || (res.ok ? "✅ OK" : "❌ Помилка Telegram");
+    }
+    if (res.ok && document.getElementById("setTgOn")) {
+      document.getElementById("setTgOn").checked = true;
+    }
+  } catch (_) {}
+};
+
 function saveSettingsForm() {
   const payload = {
     exchange: document.getElementById("setExchange").value || activeExchangeCode,
@@ -3267,17 +3300,18 @@ function saveSettingsForm() {
     watchlistCsv: document.getElementById("setWatchlist").value,
     minSignalGrade: document.getElementById("setMinGrade").value || "ALL",
     aiAutoRiskScaleEnabled: document.getElementById("setAiAutoRisk").checked,
-    aiAutoRiskMaxPct: parseFloat(document.getElementById("setAiAutoMaxPct").value) || 3.0,
+    aiAutoRiskMaxPct: parseFloat(document.getElementById("setAiAutoMaxPct").value) || 2.75,
     aiAutoRiskMinTrades: parseInt(document.getElementById("setAiMinTrades").value, 10) || 30,
     recovery2xEnabled: document.getElementById("setRecovery2x").checked,
     dailyLossCapEnabled: document.getElementById("setDailyLossOn").checked,
     dailyLossCapR: parseFloat(document.getElementById("setDailyLossR").value) || 3.0,
-    dailyLossCapPct: parseFloat(document.getElementById("setDailyLossPct").value) || 4.0,
+    dailyLossCapPct: parseFloat(document.getElementById("setDailyLossPct").value) || 5.0,
     weeklyAutoCompoundEnabled: document.getElementById("setWeeklyAuto").checked,
-    weeklyCompoundSharePct: parseFloat(document.getElementById("setWeeklyShare").value) || 100.0,
+    weeklyCompoundSharePct: parseFloat(document.getElementById("setWeeklyShare").value) || 25.0,
     trailingStopEnabled: document.getElementById("setTrailingSl").checked,
     macroNewsGuardEnabled: document.getElementById("setMacroGuard").checked,
     fundingInPnlEnabled: document.getElementById("setFundingPnl").checked,
+    sleepGuardEnabled: document.getElementById("setSleepGuard") ? document.getElementById("setSleepGuard").checked : true,
     autoRestartOnBoot: document.getElementById("setAutoBoot").checked
   };
   callBridge("saveSettings", JSON.stringify(payload));
