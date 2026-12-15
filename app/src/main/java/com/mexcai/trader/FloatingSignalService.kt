@@ -305,16 +305,16 @@ class FloatingSignalService : Service() {
                         mainHandler.post {
                             Toast.makeText(this@FloatingSignalService, entryErr, Toast.LENGTH_LONG).show()
                         }
-                        return@execute
-                    }
-                    AppRuntime.confirmUserEntry(sig, live)
-                    mainHandler.post {
-                        Toast.makeText(
-                            this@FloatingSignalService,
-                            "✅ Вхід ${sig.aiLeverage}x: ${sig.symbol} (${sig.strategy} | ${sig.session})",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                        refreshOverlayData()
+                    } else {
+                        AppRuntime.confirmUserEntry(sig, live)
+                        mainHandler.post {
+                            Toast.makeText(
+                                this@FloatingSignalService,
+                                "✅ Вхід ${sig.aiLeverage}x: ${sig.symbol} (${sig.strategy} | ${sig.session})",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            refreshOverlayData()
+                        }
                     }
                 }
             }

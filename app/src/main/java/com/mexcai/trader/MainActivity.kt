@@ -588,14 +588,14 @@ class MainActivity : AppCompatActivity() {
                     val entryErr = AppRuntime.validateUserEntry(sig, price)
                     if (entryErr != null) {
                         sendJsEvent("onTradeActionResult", JSONObject().put("ok", false).put("action", "enter").put("error", entryErr).toString())
-                        return@execute
+                    } else {
+                        val saved = AppRuntime.confirmUserEntry(sig, price)
+                        sendJsEvent("onTradeActionResult", JSONObject().apply {
+                            put("ok", true)
+                            put("action", "enter")
+                            put("signal", saved.toJson())
+                        }.toString())
                     }
-                    val saved = AppRuntime.confirmUserEntry(sig, price)
-                    sendJsEvent("onTradeActionResult", JSONObject().apply {
-                        put("ok", true)
-                        put("action", "enter")
-                        put("signal", saved.toJson())
-                    }.toString())
                 } catch (e: Exception) {
                     sendJsEvent("onTradeActionResult", JSONObject().put("ok", false).put("error", e.message).toString())
                 }
@@ -829,7 +829,7 @@ class MainActivity : AppCompatActivity() {
                         put("telegramChatId", effChat)
                         put("telegramEnabled", true)
                     }
-                    AppRuntime.prefs.updateFromJson(updJson.toString())
+                    AppRuntime.prefs.saveFromJson(updJson.toString())
                 }
                 sendJsEvent("onTelegramTestResult", JSONObject().apply {
                     put("ok", ok)
