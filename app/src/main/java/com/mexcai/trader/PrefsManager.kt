@@ -85,11 +85,24 @@ class PrefsManager(context: Context) {
                 } else if (raw == "P_S86" || raw == "HYBRID" || raw == "AUTO") raw else "AUTO"
             },
             s2TargetRr = prefs.getFloat("s2TargetRr", 3.0f).toDouble().coerceIn(2.5, 4.5),
-            pDirThreshold = prefs.getFloat("pDirThreshold", 0.55f).toDouble(),
-            nyOpenBoost = prefs.getFloat("nyOpenBoost", 0.035f).toDouble(),
-            dailyTarget = prefs.getInt("dailyTarget", 7),
-            maxSlots = prefs.getInt("maxSlots", 6),
-            maxSameDir = prefs.getInt("maxSameDir", 3),
+            pDirThreshold = run {
+                val raw = prefs.getFloat("pDirThreshold", 0.59f).toDouble()
+                if (!prefs.getBoolean("migratedAntiOvertradeV270", false)) {
+                    val vThr = maxOf(0.59, raw).coerceIn(0.45, 0.85)
+                    prefs.edit()
+                        .putFloat("pDirThreshold", vThr.toFloat())
+                        .putInt("dailyTarget", 4)
+                        .putInt("maxSlots", 4)
+                        .putInt("maxSameDir", 2)
+                        .putBoolean("migratedAntiOvertradeV270", true)
+                        .apply()
+                    vThr
+                } else raw.coerceIn(0.45, 0.85)
+            },
+            nyOpenBoost = prefs.getFloat("nyOpenBoost", 0.075f).toDouble(),
+            dailyTarget = prefs.getInt("dailyTarget", 4),
+            maxSlots = prefs.getInt("maxSlots", 4),
+            maxSameDir = prefs.getInt("maxSameDir", 2),
             ddShieldEnabled = prefs.getBoolean("ddShieldEnabled", true),
             strictMakerFill = prefs.getBoolean("strictMakerFill", true),
             sniperBypassEnabled = prefs.getBoolean("sniperBypassEnabled", true),

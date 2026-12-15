@@ -35,7 +35,7 @@ class TelegramNotifier {
                 readTimeout = 12_000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                setRequestProperty("User-Agent", "MexcAiTrader/26.9")
+                setRequestProperty("User-Agent", "MexcAiTrader/27.0")
             }
             val body = JSONObject().apply {
                 put("chat_id", chatId)
@@ -113,7 +113,7 @@ class TelegramNotifier {
             val bypassTag = if (s.sniperBypass) " [🎯 SNIPER BYPASS]" else ""
             val rrLbl = if (s.targetRr >= 2.0) "🔥 SWING 1:${fmt(s.targetRr, 1).replace(".0", "")} (${s.maxHoldHours}h)" else "P_S86 (48h)"
             val exName = ExchangeConfig.displayName(settings.exchange)
-            append("<b>⚡ ${exName.uppercase(Locale.US)} AI v26.9 ULTRA-100: ${s.symbol} $dirEmoji (${s.aiLeverage}x)$bypassTag</b>\n")
+            append("<b>⚡ ${exName.uppercase(Locale.US)} AI v27.0 ULTRA-100: ${s.symbol} $dirEmoji (${s.aiLeverage}x)$bypassTag</b>\n")
             append("🧠 4-Core AI: <b>${fmt(s.aiProb * 100, 1)}%</b> | EV: <b>$evSign${fmt(s.expectedEvR, 2)}R</b> | ⭐ <b>${s.riskGrade}</b>\n")
             val regLbl = MarketRegimeSnapshot.shortBadge(s.marketRegime)
             append("🎯 Стратегія: <code>${s.strategy}</code> | 📐 <b>$rrLbl</b>\n")

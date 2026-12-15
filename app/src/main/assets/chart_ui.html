@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>MEXC AI Trader v26.9 MULTI-EXCHANGE PRO</title>
+<title>MEXC AI Trader v27.0 MULTI-EXCHANGE PRO</title>
 <style>
   :root {
     /* Theme 1 Dark: Carbon TradingView */
@@ -489,7 +489,7 @@
   <div class="brand">
     <div class="brand-logo">⚡</div>
     <span id="brandTitleTxt">MEXC AI</span>
-    <span class="ver-chip" id="verLbl">v26.9</span>
+    <span class="ver-chip" id="verLbl">v27.0</span>
   </div>
   <div class="row" style="gap:5px">
     <button class="theme-toggle-btn" id="themeQuickBtn" onclick="toggleBothThemes()" title="Темна / Світла тема">🌙</button>
@@ -805,7 +805,7 @@
 
   <div class="card">
     <div class="card-title">🔄 Оновлення з телефону (GitHub Releases OTA)</div>
-    <div class="muted" id="otaStatusTxt">Поточна версія: v26.9</div>
+    <div class="muted" id="otaStatusTxt">Поточна версія: v27.0</div>
     <div class="row" style="margin-top:8px">
       <button class="btn-blue" style="flex:1" onclick="checkOta()">🔄 Перевірити оновлення</button>
       <button class="btn-green" id="otaInstallBtn" style="display:none;flex:1" onclick="installOta()">⬇ Завантажити APK</button>
@@ -1059,7 +1059,7 @@
   </div>
 </div>
 
-<!-- EDITABLE ENTRY / EXIT PRICE MODAL (v26.9) -->
+<!-- EDITABLE ENTRY / EXIT PRICE MODAL (v27.0) -->
 <div class="price-modal-backdrop" id="priceModalBackdrop" onclick="if(event.target===this)closePriceModal()">
   <div class="price-modal">
     <div style="font-weight:900;font-size:14px;margin-bottom:4px" id="pmTitle">Підтвердження ціни</div>
@@ -3276,11 +3276,11 @@ function saveSettingsForm() {
     maxMarginPctPerTrade: parseFloat(document.getElementById("setMaxMarginPct").value) || 25.0,
     rrMode: document.getElementById("setRrMode").value || "AUTO",
     s2TargetRr: parseFloat(document.getElementById("setS2Rr").value) || 3.0,
-    pDirThreshold: parseFloat(document.getElementById("setPdir").value) || 0.55,
+    pDirThreshold: parseFloat(document.getElementById("setPdir").value) || 0.59,
     nyOpenBoost: parseFloat(document.getElementById("setNyBoost").value) || 0.035,
-    dailyTarget: parseInt(document.getElementById("setDaily").value, 10) || 7,
-    maxSlots: parseInt(document.getElementById("setSlots").value, 10) || 6,
-    maxSameDir: parseInt(document.getElementById("setSameDir").value, 10) || 3,
+    dailyTarget: parseInt(document.getElementById("setDaily").value, 10) || 4,
+    maxSlots: parseInt(document.getElementById("setSlots").value, 10) || 4,
+    maxSameDir: parseInt(document.getElementById("setSameDir").value, 10) || 2,
     ddShieldEnabled: document.getElementById("setDdShield").checked,
     strictMakerFill: document.getElementById("setStrictMaker").checked,
     excludeMajorsAndTradFi: document.getElementById("setExclMajors").checked,

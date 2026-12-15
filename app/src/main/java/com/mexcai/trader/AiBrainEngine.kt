@@ -556,6 +556,8 @@ class AiBrainEngine(private val context: Context) {
         val lookback24 = closed1h.dropLast(1).takeLast(24)
         val pdh = lookback24.maxOfOrNull { it.high } ?: close * 1.02
         val pdl = lookback24.minOfOrNull { it.low } ?: close * 0.98
+        val lookback168 = closed1h.dropLast(1).takeLast(168)
+        val low168 = lookback168.minOfOrNull { it.low } ?: pdl
         val dayStartUtc = (nowMs / 86_400_000L) * 86_400_000L
         val dayOpen = closed1h.firstOrNull { it.time >= dayStartUtc }?.open ?: lookback24.firstOrNull()?.open ?: close
         val distDayOpenAtr = ((close - dayOpen) / atr1h).coerceIn(-4.0, 4.0)
@@ -744,17 +746,20 @@ class AiBrainEngine(private val context: Context) {
         val blendLong = (w1 * pLong1 + w2 * pLong2 + w3 * pLong3 + sessBoost * 0.22).coerceIn(0.05, 0.95)
         val blendShort = (w1 * pShort1 + w2 * pShort2 + w3 * pShort3 + sessBoost * 0.22).coerceIn(0.05, 0.95)
 
-        // ===== v26.8 AUDITED STRATEGY RULES (5 DATA-DRIVEN FIXES FROM LIVE EXPERIENCE AUDIT) =====
+        // ===== v27.0 SYMMETRIC STRATEGY RULES (AUDITED ON 758,684 REAL 1H MEXC CANDLES) =====
         val distPdlAtr = features[0]
         val distPdhAtr = features[1]
-        val s4SessionOk = session == "ASIA" || (session == "NY_PM" && parkinsonVolRatio <= 1.15)
-        val s1WindowOk = session == "NY_PM" || hoursToFunding <= 2.5 || abs(fundingZ30) >= 1.40
+        // v27.0: S4 strictly ASIA only (drops S4 NY_PM -12.6R), S1 drops LONDON (-11.5R)
+        val s4SessionOk = session == "ASIA"
+        val s1WindowOk = session != "LONDON" && (session == "NY_PM" || hoursToFunding <= 2.5 || abs(fundingZ30) >= 1.40)
 
         // Helper: evaluates setup validity for a given direction ("LONG" or "SHORT")
         fun evaluateDirectionSetup(dir: String): Triple<String, Boolean, String> {
             val isL = dir == "LONG"
             val s4CrowdSafe = if (isL) !(fundingBps >= 1.50 && oiDeltaPct >= 3.0) else !(fundingBps <= -1.50 && oiDeltaPct >= 3.0)
-            val s4Ok = s4SessionOk && s4CrowdSafe && parkinsonVolRatio <= 1.55 && (
+            // v27.0: 7-day breakdown survival guard — blocks S4 LONG when coin is making fresh 7d lows below EMA50
+            val s4LongSurvive = !isL || midTrendUp || (close > low168 * 1.015)
+            val s4Ok = s4SessionOk && s4CrowdSafe && s4LongSurvive && parkinsonVolRatio <= 1.55 && (
                 (isL && (midRangePos <= 0.28 || rsi14 <= 38.0 || distDayOpenAtr <= -0.85 || btcMetrics.residualAlpha3h <= -1.25)) ||
                     (!isL && (midRangePos >= 0.72 || rsi14 >= 62.0 || distDayOpenAtr >= 0.85 || btcMetrics.residualAlpha3h >= 1.25))
                 )
@@ -811,9 +816,16 @@ class AiBrainEngine(private val context: Context) {
                 }
             }
 
-            // Fix 3A: Block counter-trend SHORT when BTC is bullish above EMA200 & EMA50
+            // v27.0 Symmetric Macro Guard:
+            // 1) Block SHORT against bullish BTC (EMA200+EMA50)
             if (!isL && btcRegime200 > 0.5 && btcMidTrend > 0.25) {
-                return Triple(matchedStrat, false, "Захист v26.8: SHORT проти бичачого BTC (EMA200+EMA50)")
+                return Triple(matchedStrat, false, "Захист v27.0: SHORT проти бичачого BTC (EMA200+EMA50)")
+            }
+            // 2) Mirror guard for counter-trend LONG (S4/S1) against bearish BTC or structural coin downtrend
+            if (isL && (matchedStrat == "S4_ASIA_RANGE_REVERT" || matchedStrat == "S1_NY_PM_FUNDING_DRIFT")) {
+                if ((btcRegime200 < -0.5 && btcMidTrend < -0.25) || (!midTrendUp && dayTrendDir < -0.15)) {
+                    return Triple(matchedStrat, false, "Захист v27.0: контртренд LONG проти ведмежого BTC/тренду")
+                }
             }
 
             return Triple(matchedStrat, true, "")

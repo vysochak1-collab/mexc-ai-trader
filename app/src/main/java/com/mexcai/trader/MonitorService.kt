@@ -113,7 +113,7 @@ class MonitorService : Service() {
             AppRuntime.notifyListeners()
         }
 
-        val notif = buildForegroundNotification("⚡ ${ExchangeConfig.displayName(settings.exchange)} WS v26.9 • ${AppRuntime.brain.detectCurrentSession()}")
+        val notif = buildForegroundNotification("⚡ ${ExchangeConfig.displayName(settings.exchange)} WS v27.0 • ${AppRuntime.brain.detectCurrentSession()}")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(FG_NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
@@ -358,7 +358,7 @@ class MonitorService : Service() {
                     }
                     val atr = (trSum / (closed.size - atrStart).coerceAtLeast(1)).coerceAtLeast(curPx * 0.004)
                     val recent6 = closed.takeLast(6)
-                    // v26.9 V5 3-Phase Adaptive Price-Based Trailing + Profit Lock (fixes lagging EMA20 trail on RIVERUSDT!)
+                    // v27.0 V5 3-Phase Adaptive Price-Based Trailing + Profit Lock (fixes lagging EMA20 trail on RIVERUSDT!)
                     val isL = sig.direction == "LONG"
                     val baseIn = if (sig.userEntryPrice > 0.0) sig.userEntryPrice else sig.makerEntryPrice
                     val origSlDist = abs(baseIn - sig.slPrice).coerceAtLeast(baseIn * 0.005)
@@ -697,7 +697,7 @@ class MonitorService : Service() {
                 }
             }
 
-            // v26.9 (D) Intermediate Half-Risk Cut for S2: at +0.80R before TP1, trim SL from -1.0R to -0.40R
+            // v27.0 (D) Intermediate Half-Risk Cut for S2: at +0.80R before TP1, trim SL from -1.0R to -0.40R
             if (!hitTp && !hitSl && !workSig.tp1HitRecorded && !workSig.slMovedToBe && workSig.strategy == "S2_MTF_4H_SWING_CONT") {
                 val origSlD = abs(baseEntry - workSig.slPrice).coerceAtLeast(baseEntry * 0.005)
                 val liveR = if (workSig.direction == "LONG") (price - baseEntry) / origSlD else (baseEntry - price) / origSlD
@@ -709,7 +709,7 @@ class MonitorService : Service() {
                 }
             }
 
-            // v26.9 (B) 10h Time-Stop for sluggish S1/S4 trades that never hit TP1 and sit <= +0.10R
+            // v27.0 (B) 10h Time-Stop for sluggish S1/S4 trades that never hit TP1 and sit <= +0.10R
             val ageMs = now - holdRefTs
             val origSlForTs = abs(baseEntry - workSig.slPrice).coerceAtLeast(baseEntry * 0.005)
             val curRForTs = if (workSig.direction == "LONG") (price - baseEntry) / origSlForTs else (baseEntry - price) / origSlForTs
@@ -1100,7 +1100,7 @@ class MonitorService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CH_FOREGROUND)
-            .setContentTitle("${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI Trader v26.9 ULTRA-100")
+            .setContentTitle("${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI Trader v27.0 ULTRA-100")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setOngoing(true)

@@ -377,27 +377,27 @@ object StructuralTargetEngine {
         val fallbackSlDist: Double
         val wickBuffer = safeAtr * 0.25
 
-        // v26.9 Safe Structural SL Calibration: prevents 0.4x ATR choked stops by keeping minSlDist <= maxSlDist
+        // v27.0 Anti-Slippage Structural SL Calibration: min SL 1.15%-1.20% prevents fee/slippage erosion
         when {
             isSwingFull -> {
-                maxSlDist = min(max(safeAtr * 1.70, makerEntry * 0.0210), makerEntry * 0.0260)
-                minSlDist = min(max(safeAtr * 0.95, makerEntry * 0.0080), maxSlDist * 0.85)
-                fallbackSlDist = max(safeAtr * 1.25, makerEntry * 0.0095).coerceAtMost(maxSlDist)
+                maxSlDist = min(max(safeAtr * 1.70, makerEntry * 0.0220), makerEntry * 0.0260)
+                minSlDist = min(max(safeAtr * 0.95, makerEntry * 0.0120), maxSlDist * 0.85)
+                fallbackSlDist = max(safeAtr * 1.25, makerEntry * 0.0125).coerceAtMost(maxSlDist)
             }
             isSwingCalm -> {
-                maxSlDist = min(max(safeAtr * 1.55, makerEntry * 0.0185), makerEntry * 0.0230)
-                minSlDist = min(max(safeAtr * 0.90, makerEntry * 0.0075), maxSlDist * 0.85)
-                fallbackSlDist = max(safeAtr * 1.15, makerEntry * 0.0090).coerceAtMost(maxSlDist)
+                maxSlDist = min(max(safeAtr * 1.55, makerEntry * 0.0195), makerEntry * 0.0230)
+                minSlDist = min(max(safeAtr * 0.90, makerEntry * 0.0115), maxSlDist * 0.85)
+                fallbackSlDist = max(safeAtr * 1.15, makerEntry * 0.0120).coerceAtMost(maxSlDist)
             }
             isLiqSweep -> {
-                maxSlDist = min(max(safeAtr * 1.65, makerEntry * 0.0195), makerEntry * 0.0240)
-                minSlDist = min(max(safeAtr * 0.95, makerEntry * 0.0080), maxSlDist * 0.85)
-                fallbackSlDist = max(safeAtr * 1.20, makerEntry * 0.0095).coerceAtMost(maxSlDist)
+                maxSlDist = min(max(safeAtr * 1.65, makerEntry * 0.0205), makerEntry * 0.0240)
+                minSlDist = min(max(safeAtr * 0.95, makerEntry * 0.0115), maxSlDist * 0.85)
+                fallbackSlDist = max(safeAtr * 1.20, makerEntry * 0.0120).coerceAtMost(maxSlDist)
             }
             else -> {
-                maxSlDist = min(max(safeAtr * 1.45, makerEntry * 0.0175), makerEntry * 0.0220)
-                minSlDist = min(max(safeAtr * 0.85, makerEntry * 0.0070), maxSlDist * 0.85)
-                fallbackSlDist = max(safeAtr * 1.10, makerEntry * 0.0085).coerceAtMost(maxSlDist)
+                maxSlDist = min(max(safeAtr * 1.45, makerEntry * 0.0185), makerEntry * 0.0220)
+                minSlDist = min(max(safeAtr * 0.85, makerEntry * 0.0115), maxSlDist * 0.85)
+                fallbackSlDist = max(safeAtr * 1.10, makerEntry * 0.0120).coerceAtMost(maxSlDist)
             }
         }
 
