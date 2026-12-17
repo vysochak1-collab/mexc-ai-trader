@@ -384,8 +384,8 @@ class MarketApiClient {
         }
         val ttlMs = when (interval) {
             "15m" -> 20_000L
-            "1h" -> 42_000L
-            "4h" -> 300_000L
+            "1h" -> 120_000L
+            "4h" -> 600_000L
             "1d" -> 900_000L
             else -> 42_000L
         }
@@ -405,7 +405,7 @@ class MarketApiClient {
         }
 
         if (fetched.isNotEmpty()) {
-            if (klineCache.size > 800) clearExpiredCache()
+            if (klineCache.size > 1600) clearExpiredCache()
             val barMs = stepSec * 1000L
             val nextCloseMs = ((now / barMs) + 1L) * barMs + 2_500L
             val expAt = minOf(now + ttlMs, nextCloseMs)

@@ -251,7 +251,7 @@ object AppRuntime {
     }
 
     fun buildAiRiskProfile(
-        strategy: String = "S1_NY_PM_FUNDING_DRIFT",
+        strategy: String = "S1_4H_SQUEEZE",
         session: String = "NY_PM",
         exchange: String = activeExchange(),
         settings: AppSettings = prefs.load()
@@ -301,17 +301,19 @@ object AppRuntime {
         if (!settings.weeklyAutoCompoundEnabled) return Pair(false, "")
         val summary = journal.getWeeklyProfitSummary()
         if (summary.prevWeekKey == settings.lastWeeklyCompoundKey) return Pair(false, "")
-        if (summary.prevWeekUserTrades <= 0 || summary.prevWeekUserUsdt <= 0.01) return Pair(false, "")
+        if (summary.prevWeekUserTrades <= 0 || kotlin.math.abs(summary.prevWeekUserUsdt) <= 0.01) return Pair(false, "")
 
         val share = settings.weeklyCompoundSharePct.coerceIn(10.0, 100.0) / 100.0
-        val addUsdt = summary.prevWeekUserUsdt * share
-        val newDep = (settings.depositUsdt + addUsdt).coerceIn(10.0, 10_000_000.0)
-        val updated = prefs.recordWeeklyCompound(summary.prevWeekKey, addUsdt, newDep)
+        // Clean Monthly Recalculation (Round 6 #1 mode): adjusts base deposit to true equity on 1st of month
+        val deltaUsdt = if (summary.prevWeekUserUsdt >= 0.0) summary.prevWeekUserUsdt * share else summary.prevWeekUserUsdt
+        val newDep = (settings.depositUsdt + deltaUsdt).coerceIn(10.0, 10_000_000.0)
+        val updated = prefs.recordWeeklyCompound(summary.prevWeekKey, deltaUsdt, newDep)
         journal.recalculateOpenRiskPlans(updated, brain.toBrainJson())
-        val msg = "📅 Тижневий авто-профіт (${summary.prevWeekKey}): +$${String.format(java.util.Locale.US, "%.2f", addUsdt)} → Депозит $${String.format(java.util.Locale.US, "%.2f", updated.depositUsdt)}"
+        val sign = if (deltaUsdt >= 0.0) "+" else "-"
+        val msg = "📅 Місячний перерахунок (${summary.prevWeekKey}): $sign$${String.format(java.util.Locale.US, "%.2f", kotlin.math.abs(deltaUsdt))} → Депозит $${String.format(java.util.Locale.US, "%.2f", updated.depositUsdt)}"
         lastScanStatus = msg
         ioExecutor.execute {
-            telegram.sendHtml(updated, "<b>$msg</b>\nОновлено розміри позицій на новий тиждень (частка реінвесту: ${String.format(java.util.Locale.US, "%.0f", updated.weeklyCompoundSharePct)}%).")
+            telegram.sendHtml(updated, "<b>$msg</b>\nОновлено базу ризику (${String.format(java.util.Locale.US, "%.2f", updated.maxRiskPct)}%) на новий місяць.")
         }
         notifyListeners()
         return Pair(true, msg)
@@ -340,7 +342,7 @@ object AppRuntime {
         val updated = prefs.recordWeeklyCompound(targetKey, newAddedVal, newDep)
         journal.recalculateOpenRiskPlans(updated, brain.toBrainJson())
         val sign = if (delta >= 0.0) "+" else ""
-        val msg = "📅 Тиждень $targetKey: профіт $${String.format(java.util.Locale.US, "%.2f", newAddedVal)} ($sign$${String.format(java.util.Locale.US, "%.2f", delta)}) → Депозит $${String.format(java.util.Locale.US, "%.2f", updated.depositUsdt)}"
+        val msg = "📅 Місяць $targetKey: профіт $${String.format(java.util.Locale.US, "%.2f", newAddedVal)} ($sign$${String.format(java.util.Locale.US, "%.2f", delta)}) → Депозит $${String.format(java.util.Locale.US, "%.2f", updated.depositUsdt)}"
         notifyListeners()
         return Pair(updated, msg)
     }
@@ -531,7 +533,7 @@ object AppRuntime {
                 put("maxLeverage", settings.maxLeverage)
             })
             val brainJson = brain.toBrainJson()
-            val aiRiskProf = journal.buildAiRiskProfile("S1_NY_PM_FUNDING_DRIFT", sess, settings.exchange, settings, brainJson)
+            val aiRiskProf = journal.buildAiRiskProfile("S1_4H_SQUEEZE", sess, settings.exchange, settings, brainJson)
             val dailyLoss = journal.getDailyLossState(settings.depositUsdt, settings.dailyLossCapR, settings.dailyLossCapPct)
             val weeklySum = journal.getWeeklyProfitSummary()
             put("aiRiskAuto", aiRiskProf.toJson(settings))

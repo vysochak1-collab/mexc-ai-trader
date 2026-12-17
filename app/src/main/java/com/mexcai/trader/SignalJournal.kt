@@ -170,7 +170,7 @@ class SignalJournal(context: Context) {
         persistAllLocked()
     }
 
-    fun hasRecentSignal(symbol: String, cooldownMs: Long = 4L * 3600L * 1000L): Boolean = synchronized(lock) {
+    fun hasRecentSignal(symbol: String, cooldownMs: Long = 8L * 3600L * 1000L): Boolean = synchronized(lock) {
         val now = System.currentTimeMillis()
         records.any {
             val refTs = if (it.exitAt > 0L) it.exitAt else it.createdAt
@@ -187,6 +187,7 @@ class SignalJournal(context: Context) {
      * 3) Portfolio BTC-Correlation Lock (blocks opposing high-BTC-corr >= 0.65 trade)
      */
     fun checkV269EntryBlockReason(cand: SignalRecord, nowMs: Long = System.currentTimeMillis()): String? {
+        if (cand.isOpenTrailStrategy()) return null
         synchronized(lock) {
             val lossCdMs = 12L * 3600L * 1000L
             val expChaseMs = 90L * 60L * 1000L
@@ -521,11 +522,33 @@ class SignalJournal(context: Context) {
         val pxStr = if (newSlPrice >= 1000.0) String.format(Locale.US, "%.2f", newSlPrice)
         else if (newSlPrice >= 1.0) String.format(Locale.US, "%.4f", newSlPrice)
         else String.format(Locale.US, "%.6f", newSlPrice)
+        val baseIn = if (cur.userEntryPrice > 0.0) cur.userEntryPrice else if (cur.makerEntryPrice > 0.0) cur.makerEntryPrice else cur.entryPrice
+        val reachedBe = baseIn > 0.0 && (if (cur.direction == "LONG") newSlPrice >= baseIn else newSlPrice <= baseIn)
+        val pyrTag = if (cur.pyramidTriggered) " [Пір.+0.5R]" else ""
         val updated = cur.copy(
-            slMovedToBe = true,
+            slMovedToBe = cur.slMovedToBe || reachedBe,
             trailingSlActive = true,
             activeSlPrice = newSlPrice,
-            tradeAdvisory = "📈 Трейлінг SL ($reasonLabel) → $pxStr"
+            tradeAdvisory = "📈 Трейлінг SL ($reasonLabel$pyrTag) → $pxStr"
+        )
+        records[idx] = updated
+        persistAllLocked()
+        updated
+    }
+
+    fun markPyramidTriggered(id: String, addEntryPrice: Double): SignalRecord? = synchronized(lock) {
+        if (!addEntryPrice.isFinite() || addEntryPrice <= 0.0) return null
+        val idx = records.indexOfFirst { it.id == id }
+        if (idx < 0) return null
+        val cur = records[idx]
+        if (cur.pyramidTriggered || (cur.status != "TRACKING" && cur.status != "ACTIVE_USER")) return null
+        val pxStr = if (addEntryPrice >= 1000.0) String.format(Locale.US, "%.2f", addEntryPrice)
+        else if (addEntryPrice >= 1.0) String.format(Locale.US, "%.4f", addEntryPrice)
+        else String.format(Locale.US, "%.6f", addEntryPrice)
+        val updated = cur.copy(
+            pyramidTriggered = true,
+            pyramidEntryPrice = addEntryPrice,
+            tradeAdvisory = "🔥 ПІРАМІДА +0.5R @ $pxStr (трейл у БУ!)"
         )
         records[idx] = updated
         persistAllLocked()
@@ -733,9 +756,23 @@ class SignalJournal(context: Context) {
         return String.format(Locale.US, "%04d-W%02d", yr, wk)
     }
 
+    private fun monthKeyUtc(tsMs: Long): String {
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = tsMs }
+        return String.format(Locale.US, "%04d-%02d", cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1)
+    }
+
+    private fun prevMonthKeyUtc(tsMs: Long): String {
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            timeInMillis = tsMs
+            set(Calendar.DAY_OF_MONTH, 1)
+            add(Calendar.MONTH, -1)
+        }
+        return String.format(Locale.US, "%04d-%02d", cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1)
+    }
+
     fun getWeeklyProfitSummary(nowMs: Long = System.currentTimeMillis()): WeeklyProfitSummary = synchronized(lock) {
-        val curKey = isoWeekKey(nowMs)
-        val prevKey = isoWeekKey(nowMs - 7L * 24L * 3600L * 1000L)
+        val curKey = monthKeyUtc(nowMs)
+        val prevKey = prevMonthKeyUtc(nowMs)
 
         var curUserUsdt = 0.0; var curUserCnt = 0; var curAllUsdt = 0.0
         var prevUserUsdt = 0.0; var prevUserCnt = 0
@@ -743,14 +780,14 @@ class SignalJournal(context: Context) {
         for (r in records) {
             if (r.status != "WIN" && r.status != "LOSS" && r.status != "CLOSED_MANUAL") continue
             val ts = if (r.exitAt > 0L) r.exitAt else r.createdAt
-            val wk = isoWeekKey(ts)
-            if (wk == curKey) {
+            val mk = monthKeyUtc(ts)
+            if (mk == curKey) {
                 curAllUsdt += r.pnlUsdt
                 if (r.userEntered) {
                     curUserUsdt += r.pnlUsdt
                     curUserCnt++
                 }
-            } else if (wk == prevKey && r.userEntered) {
+            } else if (mk == prevKey && r.userEntered) {
                 prevUserUsdt += r.pnlUsdt
                 prevUserCnt++
             }

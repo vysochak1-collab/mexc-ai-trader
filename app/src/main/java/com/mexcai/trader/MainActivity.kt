@@ -308,7 +308,7 @@ class MainActivity : AppCompatActivity() {
             val exName = ExchangeConfig.displayName(updated.exchange)
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
-                    Toast.makeText(this@MainActivity, "✅ Завантажено 75 Mid-Cap монет для $exName (+ до 25 Hot = 100)", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, "✅ Завантажено 100 базових монет для $exName (+ до 150 топ-обсяг = 250)", Toast.LENGTH_LONG).show()
                     pushStateToJs()
                 }
             }
@@ -438,8 +438,8 @@ class MainActivity : AppCompatActivity() {
                         } catch (_: Exception) {}
                     }
                     val chartEx = AppRuntime.activeExchange()
-                    val candles = AppRuntime.api.fetchKlines(norm, interval, 160, bypassCache = true, exchange = chartEx)
-                    val c1h = if (interval == "1h") candles else AppRuntime.api.fetchKlines(norm, "1h", 120, exchange = chartEx)
+                    val candles = AppRuntime.api.fetchKlines(norm, interval, 210, bypassCache = true, exchange = chartEx)
+                    val c1h = if (interval == "1h" && candles.size >= 200) candles else AppRuntime.api.fetchKlines(norm, "1h", 210, exchange = chartEx)
                     val c4h = if (interval == "4h") candles else AppRuntime.api.fetchKlines(norm, "4h", 60, exchange = chartEx)
                     val btc1h = if (norm == "BTCUSDT") c1h else AppRuntime.api.fetchKlines("BTCUSDT", "1h", 200, exchange = chartEx)
                     val fHist = AppRuntime.api.fetchFundingHistoryBps(norm, chartEx)

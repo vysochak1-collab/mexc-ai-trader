@@ -3,7 +3,7 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-val versionMajor = 27
+val versionMajor = 28
 val versionMinor = 0
 val versionPatch = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
 

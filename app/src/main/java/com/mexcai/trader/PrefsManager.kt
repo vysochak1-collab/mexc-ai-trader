@@ -48,6 +48,38 @@ class PrefsManager(context: Context) {
 
     fun load(): AppSettings {
         val exchange = ExchangeConfig.normalize(prefs.getString("exchange", ExchangeConfig.MEXC))
+        if (!prefs.getBoolean("migratedP4V280", false)) {
+            val wlKey = watchlistKey(exchange)
+            prefs.edit()
+                .putFloat("maxRiskPct", 1.50f)
+                .putInt("maxSlots", 4)
+                .putInt("maxSameDir", 2)
+                .putInt("dailyTarget", 4)
+                .putBoolean("hotCoinsEnabled", true)
+                .putInt("hotCoinsLimit", 150)
+                .putFloat("minVolume24hUsd", 2_000_000f)
+                .putString("minSignalGrade", "ALL")
+                .putBoolean("ddShieldEnabled", false)
+                .putBoolean("aiAutoRiskScaleEnabled", false)
+                .putBoolean("m15KnifeGuardEnabled", false)
+                .putBoolean("sniperBypassEnabled", false)
+                .putBoolean("recovery2xEnabled", false)
+                .putBoolean("pyramidEnabled", true)
+                .putBoolean("trailingStopEnabled", true)
+                .putBoolean("sleepGuardEnabled", true)
+                .putBoolean("macroNewsGuardEnabled", true)
+                .putBoolean("weeklyAutoCompoundEnabled", true)
+                .putFloat("weeklyCompoundSharePct", 100.0f)
+                .putString(wlKey, ExchangeConfig.defaultWatchlist(exchange))
+                .putBoolean("migratedOptimalRiskV269", true)
+                .putBoolean("migratedAntiOvertradeV270", true)
+                .putBoolean("migratedAutoRegime", true)
+                .putBoolean("migratedMidCapWl", true)
+                .putBoolean("migratedOpt45Wl", true)
+                .putBoolean("migratedOpt75Wl", true)
+                .putBoolean("migratedP4V280", true)
+                .apply()
+        }
         val savedWl = loadWatchlistForExchange(exchange)
 
         return AppSettings(
@@ -109,10 +141,10 @@ class PrefsManager(context: Context) {
             liqSweepEnabled = prefs.getBoolean("liqSweepEnabled", true),
             liqSlShieldEnabled = prefs.getBoolean("liqSlShieldEnabled", true),
             hotCoinsEnabled = prefs.getBoolean("hotCoinsEnabled", true),
-            hotCoinsLimit = prefs.getInt("hotCoinsLimit", 25).coerceIn(0, 40),
+            hotCoinsLimit = prefs.getInt("hotCoinsLimit", 150).coerceIn(0, 200),
             m15KnifeGuardEnabled = prefs.getBoolean("m15KnifeGuardEnabled", true),
             maxSpreadPct = prefs.getFloat("maxSpreadPct", 0.12f).toDouble().coerceIn(0.03, 0.50),
-            minVolume24hUsd = prefs.getFloat("minVolume24hUsd", 15_000_000f).toDouble().coerceIn(1_000_000.0, 200_000_000.0),
+            minVolume24hUsd = prefs.getFloat("minVolume24hUsd", 2_000_000f).toDouble().coerceIn(1_000_000.0, 200_000_000.0),
             excludeMajorsAndTradFi = prefs.getBoolean("excludeMajorsAndTradFi", true),
             btcCorrGuardEnabled = prefs.getBoolean("btcCorrGuardEnabled", true),
             wsBtcIntraGuardEnabled = prefs.getBoolean("wsBtcIntraGuardEnabled", true),
@@ -133,7 +165,7 @@ class PrefsManager(context: Context) {
             aiAutoRiskMaxPct = prefs.getFloat("aiAutoRiskMaxPct", 2.75f).toDouble().coerceIn(1.0, 3.0),
             aiAutoRiskMinTrades = prefs.getInt("aiAutoRiskMinTrades", 30).coerceIn(10, 150),
             weeklyAutoCompoundEnabled = prefs.getBoolean("weeklyAutoCompoundEnabled", true),
-            weeklyCompoundSharePct = prefs.getFloat("weeklyCompoundSharePct", 25.0f).toDouble().coerceIn(10.0, 100.0),
+            weeklyCompoundSharePct = prefs.getFloat("weeklyCompoundSharePct", 100.0f).toDouble().coerceIn(10.0, 100.0),
             lastWeeklyCompoundKey = prefs.getString("lastWeeklyCompoundKey", "") ?: "",
             lastWeeklyAddedUsdt = prefs.getFloat("lastWeeklyAddedUsdt", 0.0f).toDouble(),
             lastWeeklyCompoundAt = prefs.getLong("lastWeeklyCompoundAt", 0L),
@@ -141,7 +173,8 @@ class PrefsManager(context: Context) {
             macroNewsGuardEnabled = prefs.getBoolean("macroNewsGuardEnabled", true),
             autoRestartOnBoot = prefs.getBoolean("autoRestartOnBoot", true),
             fundingInPnlEnabled = prefs.getBoolean("fundingInPnlEnabled", true),
-            sleepGuardEnabled = prefs.getBoolean("sleepGuardEnabled", true)
+            sleepGuardEnabled = prefs.getBoolean("sleepGuardEnabled", true),
+            pyramidEnabled = prefs.getBoolean("pyramidEnabled", true)
         )
     }
 
@@ -227,7 +260,7 @@ class PrefsManager(context: Context) {
             liqSweepEnabled = o.optBoolean("liqSweepEnabled", cur.liqSweepEnabled),
             liqSlShieldEnabled = o.optBoolean("liqSlShieldEnabled", cur.liqSlShieldEnabled),
             hotCoinsEnabled = o.optBoolean("hotCoinsEnabled", cur.hotCoinsEnabled),
-            hotCoinsLimit = o.optInt("hotCoinsLimit", cur.hotCoinsLimit).coerceIn(0, 40),
+            hotCoinsLimit = o.optInt("hotCoinsLimit", cur.hotCoinsLimit).coerceIn(0, 200),
             m15KnifeGuardEnabled = o.optBoolean("m15KnifeGuardEnabled", cur.m15KnifeGuardEnabled),
             maxSpreadPct = o.optDouble("maxSpreadPct", cur.maxSpreadPct).coerceIn(0.03, 0.50),
             minVolume24hUsd = o.optDouble("minVolume24hUsd", cur.minVolume24hUsd).coerceIn(1_000_000.0, 200_000_000.0),
@@ -259,7 +292,8 @@ class PrefsManager(context: Context) {
             macroNewsGuardEnabled = o.optBoolean("macroNewsGuardEnabled", cur.macroNewsGuardEnabled),
             autoRestartOnBoot = o.optBoolean("autoRestartOnBoot", cur.autoRestartOnBoot),
             fundingInPnlEnabled = o.optBoolean("fundingInPnlEnabled", cur.fundingInPnlEnabled),
-            sleepGuardEnabled = o.optBoolean("sleepGuardEnabled", cur.sleepGuardEnabled)
+            sleepGuardEnabled = o.optBoolean("sleepGuardEnabled", cur.sleepGuardEnabled),
+            pyramidEnabled = o.optBoolean("pyramidEnabled", cur.pyramidEnabled)
         )
         prefs.edit()
             .putString("exchange", updated.exchange)
@@ -317,6 +351,7 @@ class PrefsManager(context: Context) {
             .putBoolean("autoRestartOnBoot", updated.autoRestartOnBoot)
             .putBoolean("fundingInPnlEnabled", updated.fundingInPnlEnabled)
             .putBoolean("sleepGuardEnabled", updated.sleepGuardEnabled)
+            .putBoolean("pyramidEnabled", updated.pyramidEnabled)
             .putBoolean("migratedMidCapWl", true)
             .apply()
         return updated

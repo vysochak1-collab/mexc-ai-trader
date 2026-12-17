@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>MEXC AI Trader v27.0 MULTI-EXCHANGE PRO</title>
+<title>MEXC AI Trader v28.0 P4 PRO</title>
 <style>
   :root {
     /* Theme 1 Dark: Carbon TradingView */
@@ -489,7 +489,7 @@
   <div class="brand">
     <div class="brand-logo">⚡</div>
     <span id="brandTitleTxt">MEXC AI</span>
-    <span class="ver-chip" id="verLbl">v27.0</span>
+    <span class="ver-chip" id="verLbl">v28.0</span>
   </div>
   <div class="row" style="gap:5px">
     <button class="theme-toggle-btn" id="themeQuickBtn" onclick="toggleBothThemes()" title="Темна / Світла тема">🌙</button>
@@ -503,7 +503,7 @@
   <div class="card">
     <div class="between" style="margin-bottom:8px">
       <div>
-        <div class="card-title" style="margin-bottom:2px">⚡ 4-Core ULTRA-100 (75+25 Hot • Realtime WS • β-Cap • Лікв. 25x/10x)</div>
+        <div class="card-title" style="margin-bottom:2px">⚡ P4 PRO v28.0 (S1 4H Squeeze + T1 96H • Піраміда +0.5R • Пул 250)</div>
         <div class="muted" id="scanStatusTxt">Готовий до запуску</div>
       </div>
       <span class="pill" id="thrPill">P≥55%</span>
@@ -559,7 +559,7 @@
     </div>
     <div class="wk-row">
       <div style="flex:1;min-width:140px">
-        <div style="font-weight:800;font-size:11px;color:var(--text)" id="wkTitleTxt">📅 Тиждень: +$0.00 (авто-додавання ON)</div>
+        <div style="font-weight:800;font-size:11px;color:var(--text)" id="wkTitleTxt">📅 Місяць: +$0.00 (щомісячний перерахунок ON)</div>
         <div class="muted" style="font-size:10px" id="wkMetaTxt">Останнє додавання: ще не було</div>
       </div>
       <div class="row" style="gap:4px">
@@ -805,7 +805,7 @@
 
   <div class="card">
     <div class="card-title">🔄 Оновлення з телефону (GitHub Releases OTA)</div>
-    <div class="muted" id="otaStatusTxt">Поточна версія: v27.0</div>
+    <div class="muted" id="otaStatusTxt">Поточна версія: v28.0</div>
     <div class="row" style="margin-top:8px">
       <button class="btn-blue" style="flex:1" onclick="checkOta()">🔄 Перевірити оновлення</button>
       <button class="btn-green" id="otaInstallBtn" style="display:none;flex:1" onclick="installOta()">⬇ Завантажити APK</button>
@@ -856,8 +856,8 @@
           <input id="setDeposit" type="number" step="10" min="10" value="500" />
         </div>
         <div>
-          <label>Макс. ризик / угода (%)</label>
-          <input id="setMaxRisk" type="number" step="0.25" min="0.25" max="5" value="2.0" />
+          <label>Ризик / угода (%, реком. 1.50% або 2.00%)</label>
+          <input id="setMaxRisk" type="number" step="0.25" min="0.25" max="5" value="1.5" />
         </div>
       </div>
       <div class="grid2">
@@ -932,15 +932,19 @@
       </div>
 
       <div class="switch-row">
-        <span style="font-weight:700">📅 Авто-додавати тижневий прибуток до депозиту</span>
+        <span style="font-weight:700">📅 Щомісячний перерахунок депозиту (1-го числа)</span>
         <input type="checkbox" id="setWeeklyAuto" checked />
       </div>
-      <label>Частка тижневого прибутку в депозит (%, 10–100)</label>
-      <input id="setWeeklyShare" type="number" step="5" min="10" max="100" value="25" />
+      <label>Частка місячного прибутку в депозит (%, 100% = чистий перерахунок)</label>
+      <input id="setWeeklyShare" type="number" step="5" min="10" max="100" value="100" />
 
       <div class="switch-row">
-        <span style="font-weight:700">📈 Структурний Trailing Stop (1H EMA20/Swing після TP1)</span>
+        <span style="font-weight:700">📈 Вільний Trailing Stop P4 (S1: 2.6 ATR • T1: 2.2 ATR)</span>
         <input type="checkbox" id="setTrailingSl" checked />
+      </div>
+      <div class="switch-row">
+        <span style="font-weight:700">🔥 Пірамідинг +0.5R (на +1.8R, коли трейл у БУ)</span>
+        <input type="checkbox" id="setPyramidOn" checked />
       </div>
       <div class="switch-row">
         <span style="font-weight:700">📰 Захист від макро-новин (CPI / FOMC / NFP: −30/+15 хв)</span>
@@ -974,15 +978,15 @@
     <div class="grid3">
       <div>
         <label>Top-K / день</label>
-        <input id="setDaily" type="number" value="7" />
+        <input id="setDaily" type="number" value="4" />
       </div>
       <div>
         <label>Макс. слотів</label>
-        <input id="setSlots" type="number" value="6" />
+        <input id="setSlots" type="number" value="4" />
       </div>
       <div>
         <label>В один бік</label>
-        <input id="setSameDir" type="number" value="3" />
+        <input id="setSameDir" type="number" value="2" />
       </div>
     </div>
 
@@ -995,7 +999,7 @@
       <input type="checkbox" id="setStrictMaker" checked />
     </div>
     <div class="switch-row">
-      <span style="font-weight:700">🚫 Відсіювати 32 мажори (BTC/ETH/SOL...) та TradFi</span>
+      <span style="font-weight:700">🚫 Блокувати акції, ETF, нафту (UKOIL/USOIL) та делістинг</span>
       <input type="checkbox" id="setExclMajors" checked />
     </div>
     <div class="switch-row">
@@ -1024,8 +1028,8 @@
       <span style="font-weight:700" id="hotCoinsLbl">🔥 Авто-пошук гарячих монет дня (Hot-25 MEXC)</span>
       <input type="checkbox" id="setHotCoins" checked />
     </div>
-    <label>Кількість гарячих монет до базових 75 (0–40, разом до 100+)</label>
-    <input id="setHotLimit" type="number" step="5" min="0" max="40" value="25" />
+    <label>Додаткові топ-монети до базових 100 (0–200, разом до 250)</label>
+    <input id="setHotLimit" type="number" step="10" min="0" max="200" value="150" />
     <div class="switch-row">
       <span style="font-weight:700">🔪 15m Анти-ніж фільтр (захист від падаючих ножів)</span>
       <input type="checkbox" id="setM15Guard" checked />
@@ -1037,7 +1041,7 @@
       </div>
       <div>
         <label>Мін. обсяг 24h ($M)</label>
-        <input id="setMinVolM" type="number" step="1" min="1" max="200" value="15" />
+        <input id="setMinVolM" type="number" step="1" min="1" max="200" value="2" />
       </div>
     </div>
 
@@ -1321,6 +1325,9 @@ window.onCrossExchangeCompare = function(jsonStr) {
 };
 
 function regimeBadgeLabel(code) {
+  if (code === "BULL_TREND") return "🐂 БИК-ТРЕНД";
+  if (code === "BEAR_TREND") return "🐻 ВЕДМІДЬ";
+  if (code === "SQUEEZE_TRANSITION") return "🧲 СТИСНЕННЯ";
   if (code === "TREND_CLEAN") return "📈 ТРЕНД";
   if (code === "CALM_DRIFT") return "🍃 СПОКІЙНИЙ";
   if (code === "STORM_PANIC") return "⛈️ ШТОРМ";
@@ -1631,14 +1638,14 @@ function renderState() {
   const curWkUsdt = Number(wk.currentWeekUserUsdt || 0);
   if (wkTitleEl) {
     const signW = curWkUsdt >= 0 ? "+" : "";
-    wkTitleEl.textContent = `📅 Тиждень ${wk.currentWeekKey || "--"}: ${signW}$${curWkUsdt.toFixed(2)} (${wk.currentWeekUserTrades || 0} угод • авто ${wk.enabled !== false ? "ON" : "OFF"})`;
+    wkTitleEl.textContent = `📅 Місяць ${wk.currentWeekKey || "--"}: ${signW}$${curWkUsdt.toFixed(2)} (${wk.currentWeekUserTrades || 0} угод • авто ${wk.enabled !== false ? "ON" : "OFF"})`;
   }
   if (wkMetaEl) {
     if (wk.lastAddedWeekKey) {
       const sLast = Number(wk.lastAddedUsdt || 0) >= 0 ? "+" : "";
       wkMetaEl.textContent = `Додано за ${wk.lastAddedWeekKey}: ${sLast}$${Number(wk.lastAddedUsdt || 0).toFixed(2)} (можна ✏️ змінити)`;
     } else {
-      wkMetaEl.textContent = `Авто-перенос у понеділок (${Number(wk.sharePct || 100).toFixed(0)}%) • або введи суму вручну`;
+      wkMetaEl.textContent = `Авто-перерахунок 1-го числа місяця (${Number(wk.sharePct || 100).toFixed(0)}%) • або введи вручну`;
     }
   }
   if (wkInp && document.activeElement !== wkInp) {
@@ -1847,7 +1854,7 @@ function renderState() {
             <span class="badge ${s.direction}">${s.direction}</span>
             <span class="badge">🏛 ${exchangeDisplayName(s.exchange || activeExchangeCode)}</span>
             ${fillBadge}
-            ${s.sniperBypass ? '<span class="badge GRADE-A">🎯 SNIPER BYPASS</span>' : ''}
+            ${s.sniperBypass ? '<span class="badge GRADE-A">🎯 SNIPER BYPASS</span>' : ''}${s.pyramidTriggered ? '<span class="badge GRADE-A">🔥 ПІРАМІДА +0.5R</span>' : ''}
           </div>
           <div style="text-align:right">
             <b style="color:var(--blue);font-size:13px">AI ${aiPct.toFixed(1)}%</b>
@@ -1983,7 +1990,7 @@ function renderState() {
     document.getElementById("setTgChat").value = s.telegramChatId || "";
     document.getElementById("setTgOn").checked = !!s.telegramEnabled;
     document.getElementById("setDeposit").value = s.depositUsdt ?? 500;
-    document.getElementById("setMaxRisk").value = s.maxRiskPct ?? 2.0;
+    document.getElementById("setMaxRisk").value = s.maxRiskPct ?? 1.5;
     document.getElementById("setMaxLev").value = s.maxLeverage ?? 20;
     document.getElementById("setMaxMarginPct").value = s.maxMarginPctPerTrade ?? 25.0;
     document.getElementById("setRrMode").value = s.rrMode || "AUTO";
@@ -2003,7 +2010,7 @@ function renderState() {
     document.getElementById("setLiqSweep").checked = s.liqSweepEnabled !== false;
     document.getElementById("setLiqSlShield").checked = s.liqSlShieldEnabled !== false;
     document.getElementById("setHotCoins").checked = s.hotCoinsEnabled !== false;
-    document.getElementById("setHotLimit").value = s.hotCoinsLimit ?? 25;
+    document.getElementById("setHotLimit").value = s.hotCoinsLimit ?? 150;
     document.getElementById("setM15Guard").checked = s.m15KnifeGuardEnabled !== false;
     document.getElementById("setMaxSpread").value = s.maxSpreadPct ?? 0.12;
     document.getElementById("setMinVolM").value = Math.round((s.minVolume24hUsd ?? 15000000) / 1000000);
@@ -2019,11 +2026,12 @@ function renderState() {
     document.getElementById("setDailyLossR").value = Number(s.dailyLossCapR ?? 3.0).toFixed(1);
     document.getElementById("setDailyLossPct").value = Number(s.dailyLossCapPct ?? 5.0).toFixed(1);
     document.getElementById("setWeeklyAuto").checked = s.weeklyAutoCompoundEnabled !== false;
-    document.getElementById("setWeeklyShare").value = Math.round(Number(s.weeklyCompoundSharePct ?? 25));
+    document.getElementById("setWeeklyShare").value = Math.round(Number(s.weeklyCompoundSharePct ?? 100));
     document.getElementById("setTrailingSl").checked = s.trailingStopEnabled !== false;
     document.getElementById("setMacroGuard").checked = s.macroNewsGuardEnabled !== false;
     document.getElementById("setFundingPnl").checked = s.fundingInPnlEnabled !== false;
   if (document.getElementById("setSleepGuard")) document.getElementById("setSleepGuard").checked = s.sleepGuardEnabled !== false;
+    if (document.getElementById("setPyramidOn")) document.getElementById("setPyramidOn").checked = s.pyramidEnabled !== false;
     document.getElementById("setAutoBoot").checked = s.autoRestartOnBoot !== false;
     settingsLoadedOnce = true;
   }
@@ -3271,7 +3279,7 @@ function saveSettingsForm() {
     telegramChatId: document.getElementById("setTgChat").value,
     telegramEnabled: document.getElementById("setTgOn").checked,
     depositUsdt: parseFloat(document.getElementById("setDeposit").value) || 500,
-    maxRiskPct: parseFloat(document.getElementById("setMaxRisk").value) || 2.0,
+    maxRiskPct: parseFloat(document.getElementById("setMaxRisk").value) || 1.5,
     maxLeverage: parseInt(document.getElementById("setMaxLev").value, 10) || 20,
     maxMarginPctPerTrade: parseFloat(document.getElementById("setMaxMarginPct").value) || 25.0,
     rrMode: document.getElementById("setRrMode").value || "AUTO",
@@ -3291,7 +3299,7 @@ function saveSettingsForm() {
     liqSweepEnabled: document.getElementById("setLiqSweep").checked,
     liqSlShieldEnabled: document.getElementById("setLiqSlShield").checked,
     hotCoinsEnabled: document.getElementById("setHotCoins").checked,
-    hotCoinsLimit: parseInt(document.getElementById("setHotLimit").value, 10) || 25,
+    hotCoinsLimit: parseInt(document.getElementById("setHotLimit").value, 10) || 150,
     m15KnifeGuardEnabled: document.getElementById("setM15Guard").checked,
     maxSpreadPct: parseFloat(document.getElementById("setMaxSpread").value) || 0.12,
     minVolume24hUsd: (parseFloat(document.getElementById("setMinVolM").value) || 15) * 1000000,
@@ -3307,11 +3315,12 @@ function saveSettingsForm() {
     dailyLossCapR: parseFloat(document.getElementById("setDailyLossR").value) || 3.0,
     dailyLossCapPct: parseFloat(document.getElementById("setDailyLossPct").value) || 5.0,
     weeklyAutoCompoundEnabled: document.getElementById("setWeeklyAuto").checked,
-    weeklyCompoundSharePct: parseFloat(document.getElementById("setWeeklyShare").value) || 25.0,
+    weeklyCompoundSharePct: parseFloat(document.getElementById("setWeeklyShare").value) || 100.0,
     trailingStopEnabled: document.getElementById("setTrailingSl").checked,
     macroNewsGuardEnabled: document.getElementById("setMacroGuard").checked,
     fundingInPnlEnabled: document.getElementById("setFundingPnl").checked,
     sleepGuardEnabled: document.getElementById("setSleepGuard") ? document.getElementById("setSleepGuard").checked : true,
+    pyramidEnabled: document.getElementById("setPyramidOn") ? document.getElementById("setPyramidOn").checked : true,
     autoRestartOnBoot: document.getElementById("setAutoBoot").checked
   };
   callBridge("saveSettings", JSON.stringify(payload));

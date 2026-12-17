@@ -101,7 +101,8 @@ object RiskManager {
         btcBeta24: Double = 1.0,
         btcBetaDown: Double = 1.2,
         structuralConfluence: Double = 0.0,
-        aiProfile: AiRiskProfile = AiRiskProfile()
+        aiProfile: AiRiskProfile = AiRiskProfile(),
+        strategy: String = ""
     ): RiskPlan {
         val deposit = settings.depositUsdt.coerceIn(10.0, 10_000_000.0)
         val baseMaxRiskPct = settings.maxRiskPct.coerceIn(0.25, 5.0)
@@ -137,6 +138,58 @@ object RiskManager {
 
         // v26.9 Flat Disciplined Risk during calibration (< 100 live trades):
         // Avoids inflating A+/A PRIME to 2.5%-3.0% before live grade edge is statistically proven
+        val isP4V280 = strategy == "S1_4H_SQUEEZE" || strategy == "T1_96H_NO_BEAR" || strategy == "T1_96H_CLEAN"
+        if (isP4V280) {
+            val ddActiveP4 = ddShieldActive && settings.ddShieldEnabled
+            val flatRiskPct = (if (ddActiveP4) baseMaxRiskPct * 0.75 else baseMaxRiskPct).coerceIn(0.25, 3.5)
+            val mkFeeP4 = ExchangeConfig.makerFeeFrac(settings.exchange)
+            val tkFeeP4 = ExchangeConfig.takerFeeFrac(settings.exchange)
+            val totalSlFracP4 = (slDistPct + mkFeeP4 + tkFeeP4).coerceAtLeast(0.008)
+            var riskUsdtP4 = deposit * (flatRiskPct / 100.0)
+            val liqSafeLevP4 = max(1, floor(0.60 / (slDistPct + 0.004)).toInt())
+            val levCapP4 = min(maxLevCap, liqSafeLevP4).coerceIn(1, 50)
+            var leverageP4 = min(levCapP4, max(4, min(10, levCapP4)))
+            var notionalP4 = riskUsdtP4 / totalSlFracP4
+            var marginP4 = notionalP4 / leverageP4.toDouble()
+            val maxMarginP4 = deposit * maxMarginFrac
+            if (marginP4 > maxMarginP4 && leverageP4 < levCapP4) {
+                leverageP4 = kotlin.math.ceil(notionalP4 / maxMarginP4).toInt().coerceIn(leverageP4, levCapP4)
+                marginP4 = notionalP4 / leverageP4.toDouble()
+            }
+            if (marginP4 > maxMarginP4) {
+                marginP4 = maxMarginP4
+                notionalP4 = marginP4 * leverageP4.toDouble()
+                riskUsdtP4 = notionalP4 * totalSlFracP4
+            }
+            val posQtyP4 = notionalP4 / safeEntry
+            val realRiskPctP4 = (riskUsdtP4 / deposit) * 100.0
+            val estProfitP4 = riskUsdtP4 * 3.2
+            val liqDistP4 = max(slDistPct * 1.15, (0.94 / leverageP4.toDouble()) - 0.004)
+            val estLiqP4 = if (direction == "LONG") max(0.0, safeEntry * (1.0 - liqDistP4)) else safeEntry * (1.0 + liqDistP4)
+            val gradeP4 = if (strategy == "T1_96H_NO_BEAR") "A+ P4 TREND" else "A P4 SQUEEZE"
+            val rLblP4 = if (ddActiveP4) "P4 Місяч. ×0.75 DD" else "P4 Місяч. ${String.format(Locale.US, "%.2f", flatRiskPct)}%"
+            return RiskPlan(
+                depositUsdt = deposit,
+                riskGrade = gradeP4,
+                aiQualityScore = quality,
+                leverage = leverageP4,
+                liqSafeMaxLev = liqSafeLevP4,
+                riskPct = realRiskPctP4,
+                riskUsdt = riskUsdtP4,
+                positionSizeUsdt = notionalP4,
+                marginUsdt = marginP4,
+                positionQty = posQtyP4,
+                estProfitUsdt = estProfitP4,
+                estLiqPrice = estLiqP4,
+                slDistPct = slDistPct * 100.0,
+                tpDistPct = tpDistPct * 100.0,
+                rrRatio = rrRatio,
+                belowMinNotional = notionalP4 < 5.0,
+                aiRiskMult = 1.0,
+                aiRiskReason = rLblP4
+            )
+        }
+
         val gradeCalibrated = aiProfile.closedTrades >= 100 && aiProfile.livePf >= 1.20
         val minRiskPct = if (gradeCalibrated) baseMaxRiskPct * 0.50 else baseMaxRiskPct * 0.78
         var targetRiskPct = if (gradeCalibrated) {
@@ -343,7 +396,8 @@ object RiskManager {
             btcBeta24 = sig.btcBeta24,
             btcBetaDown = sig.btcBetaDown,
             structuralConfluence = sig.structuralConfluence,
-            aiProfile = aiProfile
+            aiProfile = aiProfile,
+            strategy = sig.strategy
         )
     }
 }

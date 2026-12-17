@@ -35,7 +35,7 @@ class TelegramNotifier {
                 readTimeout = 12_000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                setRequestProperty("User-Agent", "MexcAiTrader/27.0")
+                setRequestProperty("User-Agent", "MexcAiTrader/28.0")
             }
             val body = JSONObject().apply {
                 put("chat_id", chatId)
@@ -113,7 +113,7 @@ class TelegramNotifier {
             val bypassTag = if (s.sniperBypass) " [🎯 SNIPER BYPASS]" else ""
             val rrLbl = if (s.targetRr >= 2.0) "🔥 SWING 1:${fmt(s.targetRr, 1).replace(".0", "")} (${s.maxHoldHours}h)" else "P_S86 (48h)"
             val exName = ExchangeConfig.displayName(settings.exchange)
-            append("<b>⚡ ${exName.uppercase(Locale.US)} AI v27.0 ULTRA-100: ${s.symbol} $dirEmoji (${s.aiLeverage}x)$bypassTag</b>\n")
+            append("<b>⚡ ${exName.uppercase(Locale.US)} AI v28.0 P4 PRO: ${s.symbol} $dirEmoji (${s.aiLeverage}x)$bypassTag</b>\n")
             append("🧠 4-Core AI: <b>${fmt(s.aiProb * 100, 1)}%</b> | EV: <b>$evSign${fmt(s.expectedEvR, 2)}R</b> | ⭐ <b>${s.riskGrade}</b>\n")
             val regLbl = MarketRegimeSnapshot.shortBadge(s.marketRegime)
             append("🎯 Стратегія: <code>${s.strategy}</code> | 📐 <b>$rrLbl</b>\n")
@@ -135,6 +135,12 @@ class TelegramNotifier {
                 } else {
                     append("✅ TP2 ($rem%): <code>${fmtPrice(s.tpPrice)}</code> → <b>${s.tpReason}</b> (1:${fmt(s.targetRr, 2)})\n")
                 }
+            } else if (s.isOpenTrailStrategy()) {
+                val trLbl = if (s.strategy == "S1_4H_SQUEEZE") "2.6 ATR" else "2.2 ATR"
+                append("📈 <b>Вихід:</b> Вільний трейлінг-стоп <b>$trLbl</b> без стелі TP (до ${s.maxHoldHours}h)\n")
+                if (settings.pyramidEnabled) {
+                    append("🔥 <b>Піраміда +0.5R:</b> коли ціна ≥ +1.8R і трейл у БУ — докинути +50% об'єму!\n")
+                }
             } else {
                 append("✅ TP (100%): <code>${fmtPrice(s.tpPrice)}</code> → <b>${s.tpReason}</b> (1:${fmt(s.targetRr, 2)})\n")
             }
@@ -147,7 +153,7 @@ class TelegramNotifier {
             if (s.entryTimingLabel.isNotBlank()) {
                 append("⚡ <b>${s.entryTimingLabel}</b>\n")
             }
-            append("⏳ TTL лімітки: 15 хв (Strict Maker)")
+            append("⏳ TTL лімітки: ${if (s.isOpenTrailStrategy()) "60 хв (1H бар)" else "15 хв (Strict Maker)"}")
         }
         sendHtml(settings, msg)
     }
