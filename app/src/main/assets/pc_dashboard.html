@@ -1,0 +1,736 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>MEXC AI Trader v28.3 S1+Q2 PRO — PC Bridge & Mini-Widget</title>
+<style>
+  :root {
+    --bg: #0B0E14; --card: #131722; --card2: #1E222D; --surface: rgba(11,14,20,0.88);
+    --border: #2A2E39; --text: #E2E8F0; --muted: #8B95A8;
+    --green: #26A69A; --red: #EF5350; --blue: #5B8DEF; --amber: #F59E0B; --purple: #A78BFA;
+  }
+  html[data-pc-theme="light"] {
+    --bg: #F1F5F9; --card: #FFFFFF; --card2: #F8FAFC; --surface: #F1F5F9;
+    --border: #CBD5E1; --text: #0F172A; --muted: #475569;
+    --green: #059669; --red: #DC2626; --blue: #0284C7; --amber: #D97706; --purple: #7C3AED;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 18px;
+    background: radial-gradient(circle at 12% -10%, rgba(56,189,248,0.12), transparent 40%), var(--bg);
+    color: var(--text); font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
+  body.mini-mode { padding: 10px; }
+  .header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; border-bottom: 1px solid var(--border); padding-bottom: 12px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  button {
+    border: 1px solid var(--border); background: var(--card2); color: var(--text);
+    padding: 9px 13px; border-radius: 10px; font-weight: 700; cursor: pointer;
+    transition: transform 0.08s, filter 0.12s;
+  }
+  button:hover { filter: brightness(1.14); }
+  button:active { transform: scale(0.97); }
+  .btn-pip { background: linear-gradient(135deg, #38BDF8, #00E676); color: #041621; border: none; font-size: 13px; padding: 10px 15px; }
+  .btn-mexc { background: linear-gradient(135deg, #FBBF24, #F59E0B); color: #1C1202; border: none; }
+  .btn-green { background: linear-gradient(135deg, #00E676, #00C853); color: #041E11; border: none; }
+  .btn-red { background: linear-gradient(135deg, #FF5263, #E11D48); color: #fff; border: none; }
+  input { background: var(--surface); border: 1px solid var(--border); color: var(--text); padding: 9px 12px; border-radius: 10px; width: 230px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(345px, 1fr)); gap: 13px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border); border-radius: 16px; padding: 14px;
+    box-shadow: 0 8px 26px rgba(0,0,0,0.3);
+  }
+  .sig-card { border-left: 4px solid var(--blue); }
+  .sig-card.LONG { border-left-color: var(--green); }
+  .sig-card.SHORT { border-left-color: var(--red); }
+  .sig-card.ACTIVE_USER { box-shadow: 0 0 0 1.5px var(--amber); }
+  .badge { display: inline-block; padding: 3px 8px; border-radius: 7px; font-size: 11px; font-weight: 800; background: var(--card2); color: var(--blue); border: 1px solid var(--border); }
+  .badge.LONG { color: var(--green); border-color: rgba(0,230,118,0.4); background: rgba(0,230,118,0.12); }
+  .badge.SHORT { color: var(--red); border-color: rgba(255,82,99,0.4); background: rgba(255,82,99,0.12); }
+  .badge.SESS { color: var(--amber); border-color: rgba(251,191,36,0.4); background: rgba(251,191,36,0.12); }
+  .badge.ACTIVE_USER { color: #1C1202; background: var(--amber); border-color: var(--amber); }
+  .badge.WIN { color: var(--green); background: rgba(0,230,118,0.16); }
+  .badge.LOSS { color: var(--red); background: rgba(255,82,99,0.16); }
+  .lvl {
+    display: flex; justify-content: space-between; font-family: ui-monospace, monospace;
+    background: var(--surface); padding: 7px 10px; border-radius: 9px; margin-top: 6px;
+    cursor: pointer; border: 1px solid var(--border);
+  }
+  .lvl:hover { border-color: var(--blue); }
+
+  #toastBar {
+    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+    background: #132038; color: #fff; border: 1.5px solid var(--blue);
+    padding: 10px 18px; border-radius: 11px; font-weight: 700; font-size: 13px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.65); z-index: 10000;
+    opacity: 0; pointer-events: none; transition: opacity 0.18s;
+  }
+  #toastBar.show { opacity: 1; }
+  #toastBar.ok { border-color: var(--green); color: var(--green); }
+  #toastBar.err { border-color: var(--red); color: #FCA5A5; }
+
+  #floatingFallback {
+    display: none; position: fixed; top: 76px; right: 20px; width: 340px; z-index: 9999;
+    background: rgba(11, 18, 34, 0.98); border: 2px solid var(--blue); border-radius: 15px;
+    box-shadow: 0 14px 40px rgba(0,0,0,0.75); overflow: hidden;
+  }
+  #floatingFallback.show { display: block; }
+  .drag-bar {
+    background: #16233C; padding: 9px 12px; cursor: move; display: flex; justify-content: space-between;
+    align-items: center; user-select: none; font-weight: 800; font-size: 13px;
+  }
+</style>
+</head>
+<body>
+
+<div id="fullView">
+  <div class="header">
+    <div>
+      <h2 style="margin:0;font-size:19px" id="pcHeaderTitle">⚡ MEXC AI Trader v28.3 S1+Q2 PRO — PC Bridge</h2>
+      <div style="color:var(--muted);font-size:12px;margin-top:2px" id="connStatus">Підключення до телефону...</div>
+    </div>
+    <div class="row">
+      <input id="apiBaseInput" placeholder="http://192.168.1.x:8765" style="width:175px" />
+      <input id="apiTokenInput" type="password" placeholder="🔑 X-Bridge-Token" style="width:140px" title="Скопіюйте токен із додатку на телефоні (ПК / OTA)" />
+      <button id="btnConnect">🔌 Підкл.</button>
+      <input id="pcDepositInput" type="number" step="10" min="10" placeholder="Депозит $" style="width:108px;color:var(--green);font-weight:800" />
+      <button class="btn-green" id="btnSavePcDeposit">💵 Депозит</button>
+      <select id="pcExchangeSelect" style="width:110px;background:var(--card2);color:var(--text);border:1px solid var(--border);border-radius:9px;padding:7px 8px;font-weight:800"><option value="MEXC">MEXC</option><option value="BYBIT">Bybit</option><option value="BINANCE">Binance</option></select>
+      <button class="btn-mexc" id="btnHeaderMexc">🚀 Перейти в MEXC</button>
+      <button class="btn-pip" id="btnOpenPopup">🪟 Міні-вікно (окреме)</button>
+      <button id="btnOpenInline">📌 Вкладка тут</button>
+      <button id="btnPcSound" title="Звукові алерти на ПК">🔔 Звук</button>
+      <button id="btnPcTheme" title="Темна / Світла тема">🌙</button>
+    </div>
+  </div>
+
+  <div class="row" style="margin-bottom:14px">
+    <span class="badge SESS" id="pcSess">Сесія: --</span>
+    <span class="badge" id="pcWr">Live WR: --</span>
+    <span class="badge" id="pcPf">PF: --</span>
+    <span class="badge" id="pcSlots">Слоти: --</span>
+    <span class="badge" id="pcShield">Shield: --</span>
+    <span class="badge" id="pcMacro">Макро: OK</span>
+    <span class="badge" style="color:var(--purple);border-color:rgba(167,139,250,0.45)" id="pcRrMode">R:R: --</span>
+    <span class="badge SESS" id="pcDepositBadge">Депозит: --</span>
+    <span class="badge" id="pcWs">WS: --</span>
+    <span class="badge" id="pcRam">RAM: --</span>
+    <span class="badge" id="pcScan">Статус: --</span>
+  </div>
+
+  <div class="grid" id="pcSignalsGrid"></div>
+</div>
+
+<div id="miniOnlyView" style="display:none">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border)">
+    <b style="font-size:13px;color:var(--blue)" id="miniHeaderBrand">⚡ MEXC AI v28.3 S1+Q2 PRO</b>
+    <span id="miniConnDot" style="font-size:11px;color:var(--green)">● LIVE</span>
+  </div>
+  <div id="miniOnlyBody"></div>
+</div>
+
+<div id="floatingFallback">
+  <div class="drag-bar" id="fallbackDrag">
+    <span>⚡ MEXC AI Mini-Tab (Перетягни)</span>
+    <button id="btnCloseFallback" style="padding:2px 8px">✕</button>
+  </div>
+  <div id="fallbackBody" style="padding:12px"></div>
+</div>
+
+<div id="toastBar"></div>
+
+<script>
+const urlParams = new URLSearchParams(location.search);
+const isMiniMode = urlParams.get("mode") === "mini";
+let selectedId = urlParams.get("signalId") || "";
+
+let apiBase = (location.protocol === "http:" || location.protocol === "https:") && location.hostname
+  ? location.origin
+  : (localStorage.getItem("mexc_ai_pc_host") || "http://192.168.1.100:8765");
+if (urlParams.get("host")) apiBase = urlParams.get("host");
+document.getElementById("apiBaseInput").value = apiBase;
+let pcToken = localStorage.getItem("mexc_ai_pc_token") || "";
+const tokInpInit = document.getElementById("apiTokenInput");
+if (tokInpInit) tokInpInit.value = pcToken;
+function bridgeHeaders(withJson = false) {
+  const h = {};
+  if (pcToken) h["X-Bridge-Token"] = pcToken;
+  if (withJson) h["Content-Type"] = "application/json; charset=utf-8";
+  return h;
+}
+
+if (isMiniMode) {
+  document.body.classList.add("mini-mode");
+  document.getElementById("fullView").style.display = "none";
+  document.getElementById("miniOnlyView").style.display = "block";
+}
+
+let state = null;
+let lastGridHash = "";
+let lastMiniHash = "";
+let pointerActive = false;
+let actionBusy = false;
+let pipWin = null;
+let toastTimer = null;
+
+window.addEventListener("pointerdown", () => { pointerActive = true; }, true);
+window.addEventListener("pointerup", () => { setTimeout(() => { pointerActive = false; }, 120); }, true);
+window.addEventListener("pointercancel", () => { pointerActive = false; }, true);
+
+let pcSoundEnabled = localStorage.getItem("mexc_ai_pc_sound") !== "off";
+let seenSignalIds = new Set();
+let seenAdvisories = new Map();
+let seenPlaceNowIds = new Set();
+let audioCtx = null;
+
+function playPcChime(kind = "std") {
+  if (!pcSoundEnabled) return;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!audioCtx) audioCtx = new AC();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    const notes = kind === "sniper" ? [880, 1175, 1397] : (kind === "warn" ? [520, 390] : [660, 880]);
+    notes.forEach((freq, idx) => {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = kind === "warn" ? "triangle" : "sine";
+      osc.frequency.value = freq;
+      const t0 = audioCtx.currentTime + idx * 0.11;
+      gain.gain.setValueAtTime(0.001, t0);
+      gain.gain.exponentialRampToValueAtTime(0.14, t0 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.20);
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.start(t0); osc.stop(t0 + 0.22);
+    });
+  } catch (_) {}
+}
+
+function applyPcTheme(mode) {
+  const clean = mode === "light" ? "light" : "dark";
+  localStorage.setItem("mexc_ai_pc_theme", clean);
+  document.documentElement.setAttribute("data-pc-theme", clean);
+  const b = document.getElementById("btnPcTheme");
+  if (b) b.textContent = clean === "light" ? "☀️" : "🌙";
+}
+
+function updatePcSoundBtn() {
+  const b = document.getElementById("btnPcSound");
+  if (b) b.textContent = pcSoundEnabled ? "🔔 Звук ON" : "🔕 Звук OFF";
+}
+
+function showToast(msg, type = "ok") {
+  const el = document.getElementById("toastBar");
+  el.textContent = msg;
+  el.className = "show " + type;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.className = ""; }, 2600);
+}
+
+function fmtP(p) {
+  p = Number(p || 0);
+  if (p >= 1000) return p.toFixed(2);
+  if (p >= 1) return p.toFixed(4);
+  return p.toFixed(6);
+}
+
+function fmtQty(q) {
+  q = Number(q || 0);
+  if (q >= 1000) return q.toFixed(1);
+  if (q >= 10) return q.toFixed(2);
+  if (q >= 1) return q.toFixed(3);
+  return q.toFixed(4);
+}
+
+function getActiveExchange() {
+  return String((state && (state.exchange || (state.settings && state.settings.exchange))) || "MEXC").toUpperCase();
+}
+
+function getExchangeName(ex) {
+  const c = String(ex || getActiveExchange()).toUpperCase();
+  if (c === "BYBIT") return "Bybit";
+  if (c === "BINANCE") return "Binance";
+  return "MEXC";
+}
+
+function toLinearSym(raw) {
+  const clean = String(raw || "BTCUSDT").toUpperCase().replace("_", "");
+  const map1000 = { FLOKIUSDT: "1000FLOKIUSDT", BONKUSDT: "1000BONKUSDT", SHIBUSDT: "1000SHIBUSDT", PEPEUSDT: "1000PEPEUSDT", XECUSDT: "1000XECUSDT", LUNCUSDT: "1000LUNCUSDT" };
+  return map1000[clean] || clean;
+}
+
+function toMexcSym(sig) {
+  const ex = getActiveExchange();
+  const baseSym = (sig && sig.symbol) ? String(sig.symbol).toUpperCase().replace("_", "") : "BTCUSDT";
+  if (ex === "BYBIT" || ex === "BINANCE") return toLinearSym(baseSym);
+  if (sig && sig.mexcSymbol && sig.mexcSymbol.includes("_")) return sig.mexcSymbol;
+  return baseSym.endsWith("USDT") ? baseSym.slice(0, -4) + "_USDT" : baseSym;
+}
+
+function openMexcPage(pairSym) {
+  const ex = getActiveExchange();
+  const exName = getExchangeName(ex);
+  const pair = pairSym || toMexcSym(getActiveSignal());
+  let url = "https://futures.mexc.com/exchange/" + encodeURIComponent(pair);
+  if (ex === "BYBIT") url = "https://www.bybit.com/trade/usdt/" + encodeURIComponent(toLinearSym(pair));
+  else if (ex === "BINANCE") url = "https://www.binance.com/en/futures/" + encodeURIComponent(toLinearSym(pair));
+  window.open(url, "_blank", "noopener");
+  showToast(`🚀 Відкрито ${exName} Futures: ${pair}`, "ok");
+}
+
+async function savePcExchange(exCode) {
+  try {
+    const resp = await fetch(`${apiBase}/api/action`, {
+      method: "POST",
+      headers: bridgeHeaders(true),
+      body: JSON.stringify({ action: "set_exchange", exchange: exCode }),
+      cache: "no-store"
+    });
+    const res = await resp.json();
+    if (res.ok) {
+      showToast("🏛 " + (res.message || "Біржу змінено"), "ok");
+      lastGridHash = ""; lastMiniHash = ""; await pollPhone(true);
+    } else {
+      showToast("❌ " + (res.error || "Помилка"), "err");
+    }
+  } catch (e) {
+    showToast("❌ Помилка зв'язку: " + e.message, "err");
+  }
+}
+
+async function copyVal(v, label) {
+  const txt = String(v || "");
+  try {
+    await navigator.clipboard.writeText(txt);
+    showToast("📋 Скопійовано " + (label ? label + ": " : "") + txt, "ok");
+  } catch (_) {
+    const ta = document.createElement("textarea");
+    ta.value = txt; document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); showToast("📋 Скопійовано: " + txt, "ok"); } catch (e) {}
+    document.body.removeChild(ta);
+  }
+}
+
+async function sendAction(action, signalId, price, extra = {}) {
+  if (actionBusy) return;
+  actionBusy = true;
+  showToast(action === "enter" ? "⏳ Підтвердження входу..." : "⏳ Фіксація виходу...", "ok");
+  const numPrice = Number(price || 0);
+  try {
+    const r = await fetch(`${apiBase}/api/action`, {
+      method: "POST",
+      headers: bridgeHeaders(true),
+      body: JSON.stringify(Object.assign({ action, signalId, price: numPrice }, extra || {})),
+      cache: "no-store"
+    });
+    const data = await r.json();
+    if (r.status === 401) {
+      showToast("🔑 Введіть X-Bridge-Token із додатку на телефоні", "err");
+    } else if (data && data.ok) {
+      showToast("✅ " + (data.message || "Збережено на телефоні!"), "ok");
+      lastGridHash = ""; lastMiniHash = "";
+      await pollPhone(true);
+    } else {
+      showToast("❌ " + ((data && data.error) || "Помилка дії"), "err");
+    }
+  } catch (e1) {
+    showToast("❌ Немає зв'язку з телефоном: " + e1.message, "err");
+  } finally {
+    actionBusy = false;
+  }
+}
+
+function getActiveSignal() {
+  if (!state || !state.signals) return null;
+  if (selectedId) {
+    const f = state.signals.find(s => s.id === selectedId);
+    if (f) return f;
+  }
+  return state.signals.find(s => s.status === "ACTIVE_USER")
+    || state.signals.find(s => s.status === "TRACKING")
+    || state.signals[0] || null;
+}
+
+function buildMiniWidgetHtml(sig) {
+  if (!sig) {
+    return `<div style="color:#8FA3BF;text-align:center;padding:18px;font-size:13px">
+      Очікування активного сигналу з телефону...
+      <div style="margin-top:12px">
+        <button data-act="mexc" data-mexc="" class="btn-mexc" style="width:100%;padding:10px;border-radius:9px;font-weight:800;cursor:pointer">🚀 Перейти в ${getExchangeName()} Futures</button>
+      </div>
+    </div>`;
+  }
+  const mSym = toMexcSym(sig);
+  const pnl = Number(sig.livePnlPct || 0);
+  const livePx = Number(sig.livePrice || sig.entryPrice || 0);
+  const evR = Number(sig.expectedEvR || 0);
+  const pnlCol = pnl >= 0 ? "#00E676" : "#FF5263";
+  const dirCol = sig.direction === "LONG" ? "#00E676" : "#FF5263";
+  const isClosed = sig.status === "WIN" || sig.status === "LOSS" || sig.status === "EXPIRED" || sig.status === "CLOSED_MANUAL";
+  const statusTag = sig.status === "ACTIVE_USER" ? "✅ В УГОДІ" : (sig.makerFilled ? "⚡ MAKER FILL" : sig.status);
+
+  return `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+      <div>
+        <span style="font-size:17px;font-weight:800">${sig.symbol}</span>
+        <span style="margin-left:5px;padding:2px 7px;border-radius:6px;font-size:11px;font-weight:800;color:${dirCol};border:1px solid ${dirCol}">${sig.direction}</span>
+      </div>
+      <div style="text-align:right">
+        <div style="color:#38BDF8;font-weight:800;font-size:13px">AI ${(sig.aiProb * 100).toFixed(1)}% (${evR >= 0 ? "+" : ""}${evR.toFixed(2)}R)</div>
+        <div style="color:${pnlCol};font-size:12px;font-weight:700">${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}%</div>
+      </div>
+    </div>
+    <div style="font-size:11px;color:#8FA3BF;margin-bottom:7px;display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap">
+      <span>🎯 <b style="color:#38BDF8">${sig.strategy}</b> ${Number(sig.targetRr||0.35)>=2.0 ? `<b style="color:#A78BFA">[🔥1:${Number(sig.targetRr).toFixed(1).replace(".0","")}]</b>` : ""}</span>
+      <span>🕒 <b style="color:#FBBF24">${sig.session}</b> • BTC r=${Number(sig.btcCorr24 || 0).toFixed(2)} • <b>${statusTag}</b></span>
+    </div>
+    <div style="font-size:13px;font-weight:700;margin-bottom:6px">Live ціна: ${fmtP(livePx)}</div>
+    <div data-act="copy" data-val="${Number(sig.positionSizeUsdt || 0).toFixed(2)}" data-lbl="Позиція" style="cursor:pointer;background:rgba(251,191,36,0.12);border:1px solid rgba(251,191,36,0.38);padding:6px 9px;border-radius:8px;margin-bottom:6px;font-family:monospace;font-size:11.5px">
+      <div style="display:flex;justify-content:space-between;color:#FBBF24;font-weight:800">
+        <span>⚖️ ${sig.aiLeverage || 5}x • ${sig.riskGrade || "B"}</span>
+        <span>Маржа $${Number(sig.marginUsdt || 0).toFixed(1)} | Поз $${Number(sig.positionSizeUsdt || 0).toFixed(1)} 📋</span>
+      </div>
+      <div style="display:flex;justify-content:space-between;color:#94A3B8;margin-top:3px;font-size:10.5px">
+        <span style="color:#FF5263">SL -$${Number(sig.riskUsdt || 0).toFixed(2)} (${Number(sig.riskPct || 0).toFixed(2)}%)</span>
+        <span style="color:#00E676">TP +$${Number(sig.estProfitUsdt || 0).toFixed(2)}</span>
+      </div>
+    </div>
+    <div data-act="copy" data-val="${fmtP(sig.makerEntryPrice)}" data-lbl="Maker" style="cursor:pointer;display:flex;justify-content:space-between;background:#132038;padding:6px 9px;border-radius:8px;margin-bottom:5px;font-family:monospace;color:#38BDF8">
+      <span>Maker Вхід</span><b>${fmtP(sig.makerEntryPrice)} 📋</b>
+    </div>
+    ${Number(sig.tp1Price || 0) > 0 ? `<div style="display:flex;gap:4px;margin-bottom:4px"><div data-act="copy" data-val="${fmtP(sig.tp1Price)}" data-lbl="TP1" style="flex:1;cursor:pointer;display:flex;justify-content:space-between;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.38);padding:5px 8px;border-radius:8px;font-family:monospace;font-size:11px;color:#FBBF24"><span>${sig.tp1HitRecorded ? "✅ " : "💰 "}TP1 (${sig.tp1ClosePct || 45}%)</span><b>${fmtP(sig.tp1Price)} 📋</b></div><button data-act="copy" data-val="${fmtQty(Number(sig.positionQty||0)*(Number(sig.tp1ClosePct||45)/100))}" data-lbl="К-сть TP1" style="padding:4px 7px;font-size:10.5px;border-radius:7px;background:#1E293B;color:#FBBF24;border:1px solid rgba(245,158,11,0.35);cursor:pointer">${fmtQty(Number(sig.positionQty||0)*(Number(sig.tp1ClosePct||45)/100))} шт</button></div>` : ""}
+    ${Number(sig.breakevenPrice || 0) > 0 ? `<div data-act="copy" data-val="${fmtP(sig.breakevenPrice)}" data-lbl="SL→БУ" style="cursor:pointer;display:flex;justify-content:space-between;background:rgba(56,189,248,0.10);border:1px solid rgba(56,189,248,0.32);padding:4px 9px;border-radius:7px;margin-bottom:4px;font-family:monospace;font-size:10.5px;color:#38BDF8"><span>🛡️ ${sig.slMovedToBe ? "✅ SL у БУ" : "Після TP1: SL → БУ"}</span><b>${fmtP(sig.breakevenPrice)} 📋</b></div>` : ""}
+    ${Number(sig.tp2Price || 0) > 0 ? `<div style="display:flex;gap:4px;margin-bottom:4px"><div data-act="copy" data-val="${fmtP(sig.tp2Price)}" data-lbl="TP2" style="flex:1;cursor:pointer;display:flex;justify-content:space-between;background:rgba(167,139,250,0.12);border:1px solid rgba(167,139,250,0.38);padding:5px 8px;border-radius:8px;font-family:monospace;font-size:11px;color:#C4B5FD"><span>${sig.tp2HitRecorded ? "✅ " : "💎 "}TP2 (${sig.tp2ClosePct || 35}%)</span><b>${fmtP(sig.tp2Price)} 📋</b></div><button data-act="copy" data-val="${fmtQty(Number(sig.positionQty||0)*(Number(sig.tp2ClosePct||35)/100))}" data-lbl="К-сть TP2" style="padding:4px 7px;font-size:10.5px;border-radius:7px;background:#1E293B;color:#C4B5FD;border:1px solid rgba(167,139,250,0.35);cursor:pointer">${fmtQty(Number(sig.positionQty||0)*(Number(sig.tp2ClosePct||35)/100))} шт</button></div>` : ""}
+    <div style="display:flex;gap:4px;margin-bottom:5px"><div data-act="copy" data-val="${fmtP(sig.tpPrice)}" data-lbl="TP" style="flex:1;cursor:pointer;display:flex;justify-content:space-between;background:#132038;padding:6px 8px;border-radius:8px;font-family:monospace;color:#00E676"><span>${Number(sig.tp2Price||0)>0 ? "TP3" : (Number(sig.tp1Price||0)>0 ? "TP2" : "TP")} → ${sig.tpReason || "Ціль"}</span><b>${fmtP(sig.tpPrice)} 📋</b></div><button data-act="copy" data-val="${fmtQty(Number(sig.positionQty||0)*(Math.max(15,100-(Number(sig.tp1Price||0)>0?Number(sig.tp1ClosePct||45):0)-(Number(sig.tp2Price||0)>0?Number(sig.tp2ClosePct||35):0))/100))}" data-lbl="К-сть Фінал" style="padding:4px 7px;font-size:10.5px;border-radius:7px;background:#132038;color:#00E676;border:1px solid rgba(0,230,118,0.35);cursor:pointer">${fmtQty(Number(sig.positionQty||0)*(Math.max(15,100-(Number(sig.tp1Price||0)>0?Number(sig.tp1ClosePct||45):0)-(Number(sig.tp2Price||0)>0?Number(sig.tp2ClosePct||35):0))/100))} шт</button></div>
+    ${sig.userEntered && Number(sig.tp1Price||0)>0 && !sig.tp1HitRecorded ? `<button data-act="partial_tp" data-step="1" data-id="${sig.id}" data-price="${livePx}" style="width:100%;margin-bottom:6px;padding:7px;border:none;border-radius:8px;background:linear-gradient(135deg,#FBBF24,#F59E0B);color:#1C1202;font-weight:800;cursor:pointer">💰 Зафіксував TP1 (SL→БУ)</button>` : ""}
+    ${sig.userEntered && sig.tp1HitRecorded && Number(sig.tp2Price||0)>0 && !sig.tp2HitRecorded ? `<button data-act="partial_tp" data-step="2" data-id="${sig.id}" data-price="${livePx}" style="width:100%;margin-bottom:6px;padding:7px;border:none;border-radius:8px;background:linear-gradient(135deg,#A78BFA,#7C3AED);color:#fff;font-weight:800;cursor:pointer">💎 Зафіксував TP2 (SL під TP1)</button>` : ""}
+    <div data-act="copy" data-val="${fmtP(sig.slPrice)}" data-lbl="SL" style="cursor:pointer;display:flex;justify-content:space-between;background:#132038;padding:6px 9px;border-radius:8px;margin-bottom:9px;font-family:monospace;color:#FF5263">
+      <span>SL (${sig.slReason || "ATR"})</span><b>${fmtP(sig.slPrice)} 📋</b>
+    </div>
+    <button data-act="mexc" data-mexc="${mSym}" style="width:100%;margin-bottom:7px;padding:9px;border:none;border-radius:8px;background:linear-gradient(135deg,#FBBF24,#F59E0B);color:#1C1202;font-weight:800;cursor:pointer">
+      🚀 Перейти в ${getExchangeName()} (${mSym})
+    </button>
+    ${isClosed
+      ? `<div style="text-align:center;padding:8px;border-radius:8px;background:#16233C;font-weight:800;color:${sig.pnlPct >= 0 ? '#00E676' : '#FF5263'}">Закрито: ${sig.status} (${Number(sig.pnlPct || 0).toFixed(2)}% | ${Number(sig.pnlR || 0).toFixed(2)}R)</div>`
+      : `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <button data-act="enter" data-id="${sig.id}" data-price="${livePx}" style="padding:9px;border:none;border-radius:8px;background:${sig.userEntered ? '#1E3A2F' : '#00E676'};color:${sig.userEntered ? '#00E676' : '#041E11'};border:${sig.userEntered ? '1px solid #00E676' : 'none'};font-weight:800;cursor:pointer">${sig.userEntered ? '✅ У позиції' : '✅ Зайшов'}</button>
+          <button data-act="exit" data-id="${sig.id}" data-price="${livePx}" style="padding:9px;border:none;border-radius:8px;background:#FF5263;color:#fff;font-weight:800;cursor:pointer">🏁 Вийшов</button>
+        </div>`
+    }
+  `;
+}
+
+function handleDelegatedClick(e) {
+  const target = e.target.closest("[data-act]");
+  if (!target) return;
+  const act = target.getAttribute("data-act");
+  if (act === "enter" || act === "exit") {
+    const defPx = target.getAttribute("data-price") || "";
+    const lbl = act === "enter" ? "Фактична ціна ВХОДУ (OK = без змін):" : "Фактична ціна ВИХОДУ (OK = без змін):";
+    const edited = prompt(lbl, defPx);
+    if (edited === null) return;
+    const numPx = parseFloat(edited);
+    sendAction(act, target.getAttribute("data-id"), isFinite(numPx) && numPx > 0 ? numPx : defPx);
+  } else if (act === "partial_tp") {
+    sendAction("partial_tp", target.getAttribute("data-id"), target.getAttribute("data-price"), { step: Number(target.getAttribute("data-step") || 1) });
+  } else if (act === "mexc") {
+    openMexcPage(target.getAttribute("data-mexc"));
+  } else if (act === "copy") {
+    copyVal(target.getAttribute("data-val"), target.getAttribute("data-lbl"));
+  } else if (act === "widget") {
+    selectedId = target.getAttribute("data-id") || "";
+    lastMiniHash = "";
+    openPcMiniWidget();
+  }
+}
+document.addEventListener("click", handleDelegatedClick);
+
+async function openPcMiniWidget() {
+  const sig = getActiveSignal();
+  const sId = sig ? sig.id : selectedId;
+  if ("documentPictureInPicture" in window) {
+    try {
+      pipWin = await window.documentPictureInPicture.requestWindow({ width: 355, height: 435 });
+      pipWin.document.body.style.cssText = "margin:0;padding:12px;background:#060A13;color:#F1F5F9;font-family:'Inter','Segoe UI',sans-serif;";
+      pipWin.document.body.innerHTML = `<div id="pipRoot"></div>`;
+      pipWin.document.addEventListener("click", handleDelegatedClick);
+      lastMiniHash = "";
+      updateMiniWidgets(true);
+      return;
+    } catch (e) {}
+  }
+  const miniUrl = `${apiBase}/?mode=mini&signalId=${encodeURIComponent(sId)}&host=${encodeURIComponent(apiBase)}`;
+  const pop = window.open(miniUrl, "mexc_ai_mini_window", "popup=yes,width=365,height=475,left=80,top=80,resizable=yes,scrollbars=no");
+  if (pop) {
+    pop.focus();
+    showToast("🪟 Відкрито окреме міні-вікно — перетягніть поверх MEXC", "ok");
+  } else {
+    document.getElementById("floatingFallback").classList.add("show");
+    lastMiniHash = "";
+    updateMiniWidgets(true);
+    showToast("📌 Відкрито вбудовану міні-вкладку", "ok");
+  }
+}
+
+function updateMiniWidgets(force = false) {
+  if (pointerActive && !force) return;
+  const sig = getActiveSignal();
+  const hash = sig ? `${getActiveExchange()}|${sig.id}|${sig.status}|${sig.makerFilled}|${sig.userEntered}|${sig.aiLeverage}|${Number(sig.positionSizeUsdt||0).toFixed(1)}|${fmtP(sig.livePrice)}|${Number(sig.livePnlPct||0).toFixed(2)}|${fmtP(sig.tp1Price)}|${fmtP(sig.tp2Price)}|${sig.tp1HitRecorded}|${sig.tp2HitRecorded}|${sig.tradeAdvisory||""}` : ("none|" + getActiveExchange());
+  if (!force && hash === lastMiniHash) return;
+  lastMiniHash = hash;
+
+  const html = buildMiniWidgetHtml(sig);
+  if (isMiniMode) {
+    document.getElementById("miniOnlyBody").innerHTML = html;
+  } else {
+    document.getElementById("fallbackBody").innerHTML = html;
+    if (pipWin && !pipWin.closed) {
+      const r = pipWin.document.getElementById("pipRoot");
+      if (r) r.innerHTML = html;
+    }
+  }
+}
+
+function renderDashboard(force = false) {
+  if (!state) return;
+  if (isMiniMode) { updateMiniWidgets(force); return; }
+
+  const st = state.journalStats || {};
+  const set = state.settings || {};
+  document.getElementById("pcSess").textContent = "Сесія: " + (state.currentSession || "--");
+  document.getElementById("pcWr").textContent = "Live WR: " + Number(st.winrate || 0).toFixed(1) + "%";
+  document.getElementById("pcPf").textContent = "PF: " + Number(st.profitFactor || 0).toFixed(2);
+  document.getElementById("pcSlots").textContent = `Ризик-слоти: ${st.openSlots || 0}/${set.maxSlots || 4}` + (st.openBeUnlocked ? ` (+${st.openBeUnlocked}🔓БУ)` : "") + ` • 24h: ${st.dailyCount24h || 0}/${set.dailyTarget || 6}`;
+  document.getElementById("pcShield").textContent = `🌊 Шир4h: ${state.s1Breadth4h || 0}/${set.minS1Breadth4h || 3} • ${set.useMarketEntry !== false ? "⚡Ринок" : "Ліміт"}`;
+  const macPc = state.macroNews || {};
+  const pcMacEl = document.getElementById("pcMacro");
+  if (pcMacEl) {
+    pcMacEl.textContent = macPc.inBlackout ? `📰 ПАУЗА: ${macPc.activeEventName}` : (macPc.preWarning ? `📰 Скоро (${macPc.minutesToNext}хв)` : "📰 Макро: OK");
+    pcMacEl.style.color = macPc.inBlackout ? "var(--red)" : (macPc.preWarning ? "var(--amber)" : "var(--green)");
+  }
+  const curSigs = state.signals || [];
+  if (seenSignalIds.size === 0) {
+    curSigs.forEach(s => { seenSignalIds.add(s.id); seenAdvisories.set(s.id, s.tradeAdvisory || ""); });
+  } else {
+    curSigs.forEach(s => {
+      if ((s.status === "TRACKING" || s.status === "ACTIVE_USER") && !seenSignalIds.has(s.id)) {
+        seenSignalIds.add(s.id);
+        playPcChime(String(s.riskGrade || "").startsWith("A") ? "sniper" : "std");
+      }
+      if (!s.userEntered && s.status === "TRACKING" && s.entryTimingStatus === "PLACE_NOW" && !seenPlaceNowIds.has(s.id)) {
+        seenPlaceNowIds.add(s.id);
+        playPcChime("sniper");
+        showToast(`🎯 РОЗМІСТИ ОРДЕР ЗАРАЗ: ${s.symbol} @ ${fmtP(s.makerEntryPrice)}`, "ok");
+      }
+      const prevAdv = seenAdvisories.get(s.id) || "";
+      if (s.tradeAdvisory && s.tradeAdvisory !== prevAdv) {
+        seenAdvisories.set(s.id, s.tradeAdvisory);
+        if (s.tradeAdvisory.includes("⚠️") || s.tradeAdvisory.includes("💰") || s.tradeAdvisory.includes("📈")) {
+          playPcChime(s.tradeAdvisory.includes("⚠️") ? "warn" : "sniper");
+        }
+      }
+    });
+  }
+  const wsPc = state.ws || {};
+  const pcWsEl = document.getElementById("pcWs");
+  if (wsPc.connected) {
+    const tks = Number(wsPc.ticks || 0);
+    const wsSrcLbl = wsPc.state === "WS_BYBIT" ? "Bybit WS" : (wsPc.state === "WS_BINANCE" ? "Binance WS" : "MEXC WS");
+    pcWsEl.textContent = `⚡ ${wsSrcLbl} (${tks >= 1000 ? (tks/1000).toFixed(1)+"k" : tks})`;
+    pcWsEl.style.color = "var(--green)";
+  } else {
+    pcWsEl.textContent = state.scannerRunning ? "🔄 REST 15с" : "WS: OFF";
+    pcWsEl.style.color = "var(--amber)";
+  }
+  const ram = state.ram || {};
+  document.getElementById("pcRam").textContent = `RAM: ${Number(ram.usedMb||0).toFixed(0)}/${Number(ram.maxMb||0).toFixed(0)}MB • Ризик ${Number(set.maxRiskPct||2.5).toFixed(2)}%`;
+  const rs = state.riskSummary || {};
+  const dep = Number(rs.depositUsdt ?? set.depositUsdt ?? 500);
+  const sbPc = state.spotBarbell || {};
+  document.getElementById("pcRrMode").textContent = sbPc.btcDailyBull
+    ? `📊 Спот-штанга: 🟢 БИК (BTC +${Number(sbPc.distPct||0).toFixed(1)}% до EMA50 1D)`
+    : `📊 Спот-штанга: 🛡️ EARN (BTC ${Number(sbPc.distPct||0).toFixed(1)}% до EMA50 1D)`;
+  const vltPc = Number(rs.vaultUsdt ?? set.vaultUsdt ?? 0);
+  document.getElementById("pcDepositBadge").textContent = `💵 У роботі: $${dep.toFixed(0)} • 🏦 Сейф: $${vltPc.toFixed(0)} (${Math.round(Number(set.weeklyCompoundSharePct||50))}% HWM)`;
+  const exCodePc = getActiveExchange();
+  const exNamePc = getExchangeName(exCodePc);
+  const hdrT = document.getElementById("pcHeaderTitle"); if (hdrT) hdrT.textContent = `⚡ ${exNamePc} AI Trader v28.3 S1+Q2 PRO — PC Bridge`;
+  const hdrBtn = document.getElementById("btnHeaderMexc"); if (hdrBtn) hdrBtn.textContent = `🚀 Перейти в ${exNamePc}`;
+  const miniBrand = document.getElementById("miniHeaderBrand"); if (miniBrand) miniBrand.textContent = `⚡ ${exNamePc} AI v28.3 S1+Q2 PRO`;
+  const exSel = document.getElementById("pcExchangeSelect"); if (exSel && document.activeElement !== exSel) exSel.value = exCodePc;
+  const depInp = document.getElementById("pcDepositInput");
+  if (depInp && document.activeElement !== depInp) depInp.value = Math.round(dep * 100) / 100;
+  document.getElementById("pcScan").textContent = state.lastScanStatus || "--";
+
+  if (!pointerActive || force) {
+    const sigs = (state.signals || []).slice(0, 18);
+    const gridHash = exCodePc + "#" + sigs.map(s => `${s.id}:${s.status}:${s.makerFilled}:${s.userEntered}:${s.aiLeverage}:${Number(s.positionSizeUsdt||0).toFixed(1)}:${fmtP(s.livePrice)}:${Number(s.livePnlPct||0).toFixed(2)}:${fmtP(s.tp1Price)}:${fmtP(s.tp2Price)}:${s.tp1HitRecorded}:${s.tp2HitRecorded}:${s.tradeAdvisory||""}:${s.entryTimingStatus||""}:${s.entryTimingLabel||""}`).join("|");
+    if (force || gridHash !== lastGridHash) {
+      lastGridHash = gridHash;
+      const grid = document.getElementById("pcSignalsGrid");
+      grid.innerHTML = sigs.map(s => {
+        const mSym = toMexcSym(s);
+        const pnl = Number(s.livePnlPct || 0);
+        const pnlUsd = Number(s.livePnlUsdt ?? ((Number(s.positionSizeUsdt || 0) * pnl) / 100.0));
+        const usdStr = `${pnlUsd >= 0 ? "+" : "-"}$${Math.abs(pnlUsd).toFixed(2)}`;
+        const evR = Number(s.expectedEvR || 0);
+        const livePx = Number(s.livePrice || s.entryPrice || 0);
+        const isClosed = s.status === "WIN" || s.status === "LOSS" || s.status === "EXPIRED" || s.status === "CLOSED_MANUAL";
+        return `<div class="card sig-card ${s.direction} ${s.status}">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <div>
+              <b style="font-size:16px">${s.symbol}</b>
+              <span class="badge ${s.direction}">${s.direction}</span>
+              ${(s.inBreakeven || s.slMovedToBe) ? '<span class="badge" style="background:#00E676;color:#041E11;border:none">🔓 БУ</span>' : ""}${s.pyramidTriggered ? '<span class="badge" style="background:#F59E0B;color:#1C1202;border:none">🔥 ПІР +0.5R</span>' : ""}
+              <span class="badge ${s.status}">${s.status === "ACTIVE_USER" ? "✅ В УГОДІ" : (s.makerFilled ? "⚡ FILL" : s.status)}</span>
+            </div>
+            <div style="text-align:right">
+              <b style="color:var(--blue)">AI ${(s.aiProb * 100).toFixed(1)}% (${evR >= 0 ? "+" : ""}${evR.toFixed(2)}R)</b>
+              <div style="font-size:12px;font-weight:800;color:${pnl >= 0 ? 'var(--green)' : 'var(--red)'}">${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}% (${usdStr})</div>
+            </div>
+          </div>
+          <div class="row" style="margin-top:8px">
+            <span class="badge">🎯 ${s.strategy}</span>
+            ${s.strategy==="Q2_LONG_BO" ? '<span class="badge LOSS">⛈️ ЗАХИСТ</span>' : (Number(s.targetRr||0.35)>=2.4 ? `<span class="badge" style="color:#A78BFA;border-color:rgba(167,139,250,0.5)">🔥 1:${Number(s.targetRr).toFixed(1).replace(".0","")} (${s.maxHoldHours||120}h)</span>` : (Number(s.targetRr||0.35)>=1.9 ? `<span class="badge" style="color:#38BDF8;border-color:rgba(56,189,248,0.5)">🍃 1:${Number(s.targetRr).toFixed(1)} (${s.maxHoldHours||72}h)</span>` : '<span class="badge">3-Engine</span>'))}
+            <span class="badge SESS">🕒 ${s.session}</span>
+            <span class="badge">🔗 BTC r=${Math.max(Number(s.btcCorr24 || 0), Number(s.btcCorr72 || 0)).toFixed(2)} • β-${Number(s.btcBetaDown || s.btcBeta24 || 1).toFixed(1)}</span>
+            <span class="badge">OI ${Number(s.oiDeltaPct || 0) >= 0 ? "+" : ""}${Number(s.oiDeltaPct || 0).toFixed(1)}%</span>
+          </div>
+          <div class="lvl" style="border-color:rgba(251,191,36,0.38);background:rgba(251,191,36,0.08)" data-act="copy" data-val="${Number(s.positionSizeUsdt || 0).toFixed(2)}" data-lbl="Позиція USDT">
+            <span style="color:var(--amber)">⚖️ <b>${s.aiLeverage || 5}x</b> • ${s.riskGrade || "B"} • Маржа $${Number(s.marginUsdt || 0).toFixed(2)}</span>
+            <b style="color:var(--blue)">Поз $${Number(s.positionSizeUsdt || 0).toFixed(1)} 📋</b>
+          </div>
+          <div style="display:flex;justify-content:space-between;font-size:11px;font-family:monospace;margin-top:4px;padding:0 4px">
+            <span style="color:var(--red)">Ризик SL: -$${Number(s.riskUsdt || 0).toFixed(2)} (${Number(s.riskPct || 0).toFixed(2)}%)</span>
+            <span style="color:var(--green)">TP: +$${Number(s.estProfitUsdt || 0).toFixed(2)}</span>
+            <span style="color:var(--muted)">Лікв ~${fmtP(s.estLiqPrice)}</span>
+          </div>
+          ${!s.userEntered && s.status === "TRACKING" ? `<div class="lvl" style="border-color:${s.entryTimingStatus === "PLACE_NOW" ? "var(--green)" : (s.entryTimingStatus === "APPROACHING" ? "var(--amber)" : "var(--border)")};background:${s.entryTimingStatus === "PLACE_NOW" ? "rgba(38,166,154,0.16)" : "var(--surface)"}"><b style="color:${s.entryTimingStatus === "PLACE_NOW" ? "var(--green)" : (s.entryTimingStatus === "APPROACHING" ? "var(--amber)" : "var(--muted)")};font-size:11.5px">${s.entryTimingLabel || "⏳ Чекай підходу до Maker"}</b><span>${Number(s.entryTimingScore || 50)}%</span></div>` : ""}
+          <div class="lvl" data-act="copy" data-val="${fmtP(s.makerEntryPrice)}" data-lbl="Maker"><span>Maker Вхід</span><b style="color:var(--blue)">${fmtP(s.makerEntryPrice)} 📋</b></div>
+          ${Number(s.tp1Price||0)>0 ? `<div class="lvl" data-act="copy" data-val="${fmtP(s.tp1Price)}" data-lbl="TP1" style="border-color:rgba(251,191,36,0.40)"><span style="color:var(--amber)">💰 TP1 (${s.tp1ClosePct || 45}%) → ${s.tp1Reason || "структура"}</span><b style="color:var(--amber)">${fmtP(s.tp1Price)} 📋</b></div>` : ""}
+          ${Number(s.breakevenPrice||0)>0 ? `<div class="lvl" data-act="copy" data-val="${fmtP(s.breakevenPrice)}" data-lbl="SL→БУ" style="border-color:rgba(56,189,248,0.35)"><span style="color:var(--blue)">🛡️ Після TP1: SL → БУ</span><b style="color:var(--blue)">${fmtP(s.breakevenPrice)} 📋</b></div>` : ""}
+          ${Number(s.tp2Price||0)>0 ? `<div class="lvl" data-act="copy" data-val="${fmtP(s.tp2Price)}" data-lbl="TP2" style="border-color:rgba(167,139,250,0.40)"><span style="color:#C4B5FD">💎 TP2 (${s.tp2ClosePct || 35}%) → ${s.tp2Reason || "магніт"}</span><b style="color:#C4B5FD">${fmtP(s.tp2Price)} 📋</b></div>` : ""}
+          <div class="lvl" data-act="copy" data-val="${fmtP(s.tpPrice)}" data-lbl="TP"><span>${Number(s.tp2Price||0)>0 ? "TP3" : (Number(s.tp1Price||0)>0 ? "TP2" : "TP")} → <b style="color:var(--green)">${s.tpReason || "Ціль"}</b> (1:${Number(s.targetRr||0.35).toFixed(2)})</span><b style="color:var(--green)">${fmtP(s.tpPrice)} 📋</b></div>
+          <div class="lvl" data-act="copy" data-val="${fmtP(s.slPrice)}" data-lbl="SL"><span>SL (${s.slReason || "ATR"})</span><b style="color:var(--red)">${fmtP(s.slPrice)} 📋</b></div>
+          ${s.tradeAdvisory ? `<div style="margin-top:6px;padding:6px 9px;border-radius:8px;background:var(--card2);font-size:11.5px;font-weight:700;color:${s.tradeAdvisory.includes("⚠️") ? "var(--red)" : "var(--green)"}">${s.tradeAdvisory}</div>` : ""}
+          <div class="row" style="margin-top:10px">
+            <button class="btn-mexc" style="flex:1" data-act="mexc" data-mexc="${mSym}">🚀 ${exNamePc}</button>
+            <button data-act="widget" data-id="${s.id}">🪟 У віджет</button>
+          </div>
+          ${isClosed
+            ? `<div style="margin-top:8px;text-align:center;padding:7px;border-radius:8px;background:var(--card2);font-weight:700;color:${s.pnlPct >= 0 ? 'var(--green)' : 'var(--red)'}">Підсумок: ${s.status} (${Number(s.pnlPct || 0).toFixed(2)}% | ${Number(s.pnlR || 0).toFixed(2)}R)</div>`
+            : `<div class="row" style="margin-top:8px">
+                <button class="btn-green" style="flex:1" data-act="enter" data-id="${s.id}" data-price="${livePx}">${s.userEntered ? '✅ У позиції' : '✅ Зайшов'}</button>
+                ${s.userEntered && Number(s.tp1Price||0)>0 && !s.tp1HitRecorded ? `<button class="btn-mexc" style="flex:1" data-act="partial_tp" data-step="1" data-id="${s.id}" data-price="${livePx}">💰 TP1→БУ</button>` : (s.userEntered && s.tp1HitRecorded && Number(s.tp2Price||0)>0 && !s.tp2HitRecorded ? `<button class="btn-pip" style="flex:1" data-act="partial_tp" data-step="2" data-id="${s.id}" data-price="${livePx}">💎 TP2</button>` : "")}
+                <button class="btn-red" style="flex:1" data-act="exit" data-id="${s.id}" data-price="${livePx}">🏁 Вийшов</button>
+              </div>`
+          }
+        </div>`;
+      }).join("") || "<div class='card'>Очікування сигналів з телефону...</div>";
+    }
+  }
+  updateMiniWidgets(force);
+}
+
+async function pollPhone(force = false) {
+  try {
+    const r = await fetch(apiBase + "/api/state", { headers: bridgeHeaders(false), cache: "no-store" });
+    if (r.status === 401) {
+      const msg401 = "🔑 Потрібен X-Bridge-Token (скопіюйте в додатку: ⚙️ ПК / OTA → 📋 Токен)";
+      if (isMiniMode) {
+        document.getElementById("miniConnDot").textContent = "🔑 TOKEN";
+        document.getElementById("miniConnDot").style.color = "#FBBF24";
+      } else {
+        document.getElementById("connStatus").innerHTML = `<span style="color:var(--amber)">${msg401}</span>`;
+      }
+      return;
+    }
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    state = await r.json();
+    if (isMiniMode) {
+      document.getElementById("miniConnDot").textContent = "● " + new Date().toLocaleTimeString();
+      document.getElementById("miniConnDot").style.color = "#00E676";
+    } else {
+      document.getElementById("connStatus").innerHTML = `<span style="color:var(--green)">● Онлайн: ${apiBase}</span> • Оновлено ${new Date().toLocaleTimeString()}`;
+    }
+    renderDashboard(force);
+  } catch (e) {
+    if (isMiniMode) {
+      document.getElementById("miniConnDot").textContent = "● OFFLINE";
+      document.getElementById("miniConnDot").style.color = "#FF5263";
+    } else {
+      document.getElementById("connStatus").innerHTML = `<span style="color:var(--red)">● Немає зв'язку (${apiBase})</span> — перевірте Wi-Fi та чи запущено сканер.`;
+    }
+  }
+}
+
+document.getElementById("btnConnect").addEventListener("click", () => {
+  apiBase = document.getElementById("apiBaseInput").value.trim().replace(/\/$/, "");
+  pcToken = (document.getElementById("apiTokenInput").value || "").trim();
+  localStorage.setItem("mexc_ai_pc_host", apiBase);
+  localStorage.setItem("mexc_ai_pc_token", pcToken);
+  pollPhone(true);
+});
+document.getElementById("btnSavePcDeposit").addEventListener("click", async () => {
+  const v = parseFloat(document.getElementById("pcDepositInput").value);
+  if (!isFinite(v) || v < 10) { showToast("❌ Мінімальний депозит — $10", "err"); return; }
+  try {
+    const r = await fetch(`${apiBase}/api/action`, {
+      method: "POST",
+      headers: bridgeHeaders(true),
+      body: JSON.stringify({ action: "set_deposit", deposit: v }),
+      cache: "no-store"
+    });
+    const d = await r.json();
+    if (d && d.ok) { showToast("✅ " + d.message, "ok"); lastGridHash = ""; lastMiniHash = ""; await pollPhone(true); }
+    else { showToast("❌ " + ((d && d.error) || "Помилка"), "err"); }
+  } catch (e) { showToast("❌ Помилка зв'язку: " + e.message, "err"); }
+});
+document.getElementById("btnHeaderMexc").addEventListener("click", () => openMexcPage());
+document.getElementById("pcExchangeSelect").addEventListener("change", (e) => savePcExchange(e.target.value));
+applyPcTheme(localStorage.getItem("mexc_ai_pc_theme") || "dark");
+updatePcSoundBtn();
+document.getElementById("btnPcTheme").addEventListener("click", () => {
+  applyPcTheme(document.documentElement.getAttribute("data-pc-theme") === "light" ? "dark" : "light");
+});
+document.getElementById("btnPcSound").addEventListener("click", () => {
+  pcSoundEnabled = !pcSoundEnabled;
+  localStorage.setItem("mexc_ai_pc_sound", pcSoundEnabled ? "on" : "off");
+  updatePcSoundBtn();
+  if (pcSoundEnabled) playPcChime("sniper");
+});
+document.getElementById("btnOpenPopup").addEventListener("click", openPcMiniWidget);
+document.getElementById("btnOpenInline").addEventListener("click", () => {
+  document.getElementById("floatingFallback").classList.add("show");
+  lastMiniHash = "";
+  updateMiniWidgets(true);
+});
+document.getElementById("btnCloseFallback").addEventListener("click", () => {
+  document.getElementById("floatingFallback").classList.remove("show");
+});
+
+(function() {
+  const box = document.getElementById("floatingFallback");
+  const bar = document.getElementById("fallbackDrag");
+  let sx = 0, sy = 0, ox = 0, oy = 0, down = false;
+  bar.addEventListener("mousedown", e => {
+    down = true; sx = e.clientX; sy = e.clientY;
+    const r = box.getBoundingClientRect(); ox = r.left; oy = r.top;
+    box.style.right = "auto";
+  });
+  window.addEventListener("mousemove", e => {
+    if (!down) return;
+    box.style.left = (ox + e.clientX - sx) + "px";
+    box.style.top = (oy + e.clientY - sy) + "px";
+  });
+  window.addEventListener("mouseup", () => { down = false; });
+})();
+
+pollPhone(true);
+setInterval(() => pollPhone(false), 2500);
+</script>
+</body>
+</html>
