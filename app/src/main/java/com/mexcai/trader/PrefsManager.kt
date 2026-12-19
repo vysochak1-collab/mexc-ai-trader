@@ -84,6 +84,7 @@ class PrefsManager(context: Context) {
             engineS1ShortEnabled = prefs.getBoolean("engineS1ShortEnabled", true),
             engineFlagLongEnabled = prefs.getBoolean("engineFlagLongEnabled", true),
             engineB2FlushEnabled = prefs.getBoolean("engineB2FlushEnabled", true),
+            engineQ2LongEnabled = prefs.getBoolean("engineQ2LongEnabled", false),
             ddBrakeEnabled = prefs.getBoolean("ddBrakeEnabled", true),
             engine3SlGuardEnabled = prefs.getBoolean("engine3SlGuardEnabled", true),
             beSlotUnlockEnabled = prefs.getBoolean("beSlotUnlockEnabled", true),
@@ -162,6 +163,7 @@ class PrefsManager(context: Context) {
             "S1_SHORT" -> "engineS1ShortEnabled"
             "FLAG_CONT_4H" -> "engineFlagLongEnabled"
             "B2_FLUSH_TOP60" -> "engineB2FlushEnabled"
+            "Q2_LONG_BO" -> "engineQ2LongEnabled"
             else -> return load()
         }
         prefs.edit().putBoolean(key, enabled).apply()
@@ -246,6 +248,7 @@ class PrefsManager(context: Context) {
             engineS1ShortEnabled = o.optBoolean("engineS1ShortEnabled", cur.engineS1ShortEnabled),
             engineFlagLongEnabled = o.optBoolean("engineFlagLongEnabled", cur.engineFlagLongEnabled),
             engineB2FlushEnabled = o.optBoolean("engineB2FlushEnabled", cur.engineB2FlushEnabled),
+            engineQ2LongEnabled = o.optBoolean("engineQ2LongEnabled", cur.engineQ2LongEnabled),
             ddBrakeEnabled = o.optBoolean("ddBrakeEnabled", cur.ddBrakeEnabled),
             engine3SlGuardEnabled = o.optBoolean("engine3SlGuardEnabled", cur.engine3SlGuardEnabled),
             beSlotUnlockEnabled = o.optBoolean("beSlotUnlockEnabled", cur.beSlotUnlockEnabled),
@@ -296,6 +299,7 @@ class PrefsManager(context: Context) {
             .putBoolean("engineS1ShortEnabled", updated.engineS1ShortEnabled)
             .putBoolean("engineFlagLongEnabled", updated.engineFlagLongEnabled)
             .putBoolean("engineB2FlushEnabled", updated.engineB2FlushEnabled)
+            .putBoolean("engineQ2LongEnabled", updated.engineQ2LongEnabled)
             .putBoolean("ddBrakeEnabled", updated.ddBrakeEnabled)
             .putBoolean("engine3SlGuardEnabled", updated.engine3SlGuardEnabled)
             .putBoolean("beSlotUnlockEnabled", updated.beSlotUnlockEnabled)

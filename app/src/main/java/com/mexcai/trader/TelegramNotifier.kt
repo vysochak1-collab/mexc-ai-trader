@@ -98,22 +98,31 @@ class TelegramNotifier {
         sendHtmlDetailed(settings, htmlMessage, force).first
 
     fun sendNewSignal(settings: AppSettings, s: SignalRecord) {
+        sendHtml(settings, buildNewSignalHtml(settings, s))
+    }
+
+    /** Текст повідомлення про новий сигнал — окремо від відправлення, щоб його можна було перевірити тестом. */
+    fun buildNewSignalHtml(settings: AppSettings, s: SignalRecord): String {
         val dirEmoji = if (s.direction == "LONG") "🟢 LONG" else "🔴 SHORT"
         val exName = ExchangeConfig.displayName(settings.exchange)
-        val msg = buildString {
+        return buildString {
             append("<b>⚡ ${exName.uppercase(Locale.US)} v28.1 3-ENGINE: ${s.symbol} $dirEmoji (${s.aiLeverage}x)</b>\n")
             append("🎯 Двигун: <code>${s.canonicalEngine()}</code> | ⭐ <b>${s.riskGrade}</b> | 🕒 <b>${s.session}</b>\n")
             append("⚖️ <b>Ризик-Менеджмент</b> (У роботі: $${fmt(settings.depositUsdt, 0)} | Сейф: $${fmt(settings.vaultUsdt, 0)}):\n")
             append("   • Плече: <b>${s.aiLeverage}x</b> | Маржа: <code>$${fmt(s.marginUsdt, 2)}</code> | Позиція: <code>$${fmt(s.positionSizeUsdt, 2)}</code>\n")
             val rkTag = if (s.aiRiskReason.isNotBlank()) " [${s.aiRiskReason}]" else ""
             append("   • Ризик (SL): <b>-$${fmt(s.riskUsdt, 2)}</b> (${fmt(s.riskPct, 2)}%$rkTag)\n")
-            append("💰 Maker Вхід (0% Web/App): <code>${fmtPrice(s.makerEntryPrice)}</code> (Ринк: ${fmtPrice(s.entryPrice)})\n")
+            if (s.isMarketEntryStrategy()) {
+                append("💰 Ринковий вхід ЗАРАЗ: <code>${fmtPrice(s.entryPrice)}</code> (одразу після закриття 4H, комісія taker)\n")
+            } else {
+                append("💰 Maker Вхід (0% Web/App): <code>${fmtPrice(s.makerEntryPrice)}</code> (Ринк: ${fmtPrice(s.entryPrice)})\n")
+            }
             if (s.isFlush24hStrategy()) {
                 append("🌊 <b>Вихід FLUSH:</b> рівно через <b>24h</b> або трейл <b>1.6 ATR</b> від +1.8R\n")
             } else {
                 val trLbl = if (s.canonicalEngine() == "FLAG_CONT_4H") "2.8 ATR" else "2.6 ATR"
                 append("📈 <b>Вихід:</b> Вільний трейлінг-стоп <b>$trLbl</b> (до ${s.maxHoldHours}h)\n")
-                if (settings.pyramidEnabled) {
+                if (settings.pyramidEnabled && s.pyramidAllowed()) {
                     append("🔥 <b>Піраміда +0.5R:</b> на ≥ +1.8R, коли трейл у БУ — докинь +50% об'єму!\n")
                 }
             }
@@ -125,9 +134,13 @@ class TelegramNotifier {
             if (s.entryTimingLabel.isNotBlank()) {
                 append("⚡ <b>${s.entryTimingLabel}</b>\n")
             }
-            append("⏳ TTL лімітки: 60 хв (1H бар)")
+            if (s.isMarketEntryStrategy()) {
+                append("ℹ️ Q2*: історично ≈${fmt(Q2Engine.HIST_WIN_RATE * 100.0, 0)}% угод у плюс, середнє ≈ +${fmt(Q2Engine.HIST_AVG_R, 2)}R; перевага слабка, це не прогноз.\n")
+                append("⏳ Вхід лише зараз: сигнал діє до ${fmt(Q2Engine.MAX_AGE_H, 1)} год після закриття 4H.")
+            } else {
+                append("⏳ TTL лімітки: 60 хв (1H бар)")
+            }
         }
-        sendHtml(settings, msg)
     }
 
     fun sendTradeEntered(settings: AppSettings, s: SignalRecord) {

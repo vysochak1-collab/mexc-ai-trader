@@ -98,6 +98,7 @@ object RiskManager {
         "S1_SHORT", "S1_4H_SQUEEZE" -> 1.15
         "FLAG_CONT_4H" -> 0.85
         "B2_FLUSH_TOP60" -> 0.85
+        "Q2_LONG_BO" -> 0.85
         else -> 1.00
     }
 
@@ -105,6 +106,7 @@ object RiskManager {
         "S1_SHORT", "S1_4H_SQUEEZE" -> "S1"
         "FLAG_CONT_4H" -> "FLAG"
         "B2_FLUSH_TOP60" -> "FLUSH"
+        "Q2_LONG_BO" -> "Q2"
         else -> strategy
     }
 
@@ -160,7 +162,12 @@ object RiskManager {
 
         val posQty = notionalUsdt / safeEntry
         val realRiskPct = (riskUsdt / deposit) * 100.0
-        val estProfitUsdt = if (strategy == "B2_FLUSH_TOP60") riskUsdt * 1.8 else riskUsdt * 3.2
+        // Q2*: цілі немає (вільний трейл), тому показуємо історичне СЕРЕДНЄ очікування на угоду, а не бажану ціль
+        val estProfitUsdt = when (strategy) {
+            "B2_FLUSH_TOP60" -> riskUsdt * 1.8
+            "Q2_LONG_BO" -> riskUsdt * expectedEvR.coerceAtLeast(0.0)
+            else -> riskUsdt * 3.2
+        }
         val liqDist = max(slDistPct * 1.15, (0.94 / leverage.toDouble()) - 0.004)
         val estLiqPrice = if (direction == "LONG") max(0.0, safeEntry * (1.0 - liqDist)) else safeEntry * (1.0 + liqDist)
 
@@ -169,6 +176,7 @@ object RiskManager {
             strategy == "S1_SHORT" || strategy == "S1_4H_SQUEEZE" -> "A+ S1 SHORT"
             strategy == "FLAG_CONT_4H" -> "A FLAG LONG"
             strategy == "B2_FLUSH_TOP60" -> "A FLUSH 24H"
+            strategy == "Q2_LONG_BO" -> "B Q2 LONG"
             else -> "A PRO"
         }
 

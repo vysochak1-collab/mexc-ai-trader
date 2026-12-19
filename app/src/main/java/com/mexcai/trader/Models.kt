@@ -295,7 +295,13 @@ data class SignalRecord(
     }
 
     fun isOpenTrailStrategy(): Boolean =
-        strategy == "S1_SHORT" || strategy == "S1_4H_SQUEEZE" || strategy == "FLAG_CONT_4H"
+        strategy == "S1_SHORT" || strategy == "S1_4H_SQUEEZE" || strategy == "FLAG_CONT_4H" || strategy == "Q2_LONG_BO"
+
+    /** Q2*: вхід ринковий одразу після закриття 4H — без лімітки Maker, TTL і підказки «розмісти ордер». */
+    fun isMarketEntryStrategy(): Boolean = strategy == "Q2_LONG_BO"
+
+    /** Піраміда +0.5R не входила в тестований Q2*, тому для нього вимкнена. */
+    fun pyramidAllowed(): Boolean = !isMarketEntryStrategy()
 
     fun isFlush24hStrategy(): Boolean = strategy == "B2_FLUSH_TOP60"
 
@@ -646,6 +652,8 @@ data class AppSettings(
     val engineS1ShortEnabled: Boolean = true,
     val engineFlagLongEnabled: Boolean = true,
     val engineB2FlushEnabled: Boolean = true,
+    /** Q2* (пробій 4H, топ-10 за оборотом): вимкнено за замовчуванням — статистична перевага слабка, лише MEXC. */
+    val engineQ2LongEnabled: Boolean = false,
     val ddBrakeEnabled: Boolean = true,
     val engine3SlGuardEnabled: Boolean = true,
     val beSlotUnlockEnabled: Boolean = true,
@@ -696,6 +704,7 @@ data class AppSettings(
         put("engineS1ShortEnabled", engineS1ShortEnabled)
         put("engineFlagLongEnabled", engineFlagLongEnabled)
         put("engineB2FlushEnabled", engineB2FlushEnabled)
+        put("engineQ2LongEnabled", engineQ2LongEnabled)
         put("ddBrakeEnabled", ddBrakeEnabled)
         put("engine3SlGuardEnabled", engine3SlGuardEnabled)
         put("beSlotUnlockEnabled", beSlotUnlockEnabled)

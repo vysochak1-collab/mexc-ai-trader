@@ -476,7 +476,7 @@ class FloatingSignalService : Service() {
 
         val statusBadge = when {
             sized.userEntered -> "✅ В УГОДІ"
-            sized.makerFilled -> "⚡ MAKER FILL"
+            sized.makerFilled -> if (sized.isMarketEntryStrategy()) "⚡ РИНКОВИЙ ВХІД" else "⚡ MAKER FILL"
             else -> sized.status
         }
         val rTxt = String.format(Locale.US, "%.2f", sized.effectiveBtcCorr()) + "/β-" + String.format(Locale.US, "%.1f", sized.btcBetaDown)
@@ -499,7 +499,7 @@ class FloatingSignalService : Service() {
         val sStr = String.format(Locale.US, "%.1f", sized.positionSizeUsdt)
         val rkStr = String.format(Locale.US, "%.1f", sized.riskUsdt)
         riskRow?.text = "⚖️ ${sized.aiLeverage}x | Маржа $$mStr | Поз $$sStr | Ризик -$$rkStr 📋"
-        entryRow?.text = "Maker Вхід: ${fmtPrice(sized.makerEntryPrice)}  📋"
+        entryRow?.text = "${if (sized.isMarketEntryStrategy()) "Ринковий вхід" else "Maker Вхід"}: ${fmtPrice(sized.makerEntryPrice)}  📋"
         val totalQty = sized.positionQty.coerceAtLeast(0.0)
         fun fmtQ(q: Double): String = when {
             q >= 1000.0 -> String.format(Locale.US, "%.1f", q)

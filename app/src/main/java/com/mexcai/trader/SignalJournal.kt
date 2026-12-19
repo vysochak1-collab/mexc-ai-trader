@@ -73,7 +73,11 @@ class SignalJournal(context: Context) {
 
     private fun purgeInvalidLegacyTracking() = synchronized(lock) {
         val before = records.size
-        records.removeAll { (it.status == "TRACKING" || it.status == "ACTIVE_USER") && AssetFilter.isExcluded(it.symbol) }
+        // Q2* торгує й BTC (правила тестувалися з BTC у топ-10 за оборотом), тому його відкриті Q2-сигнали не видаляємо
+        records.removeAll {
+            (it.status == "TRACKING" || it.status == "ACTIVE_USER") && AssetFilter.isExcluded(it.symbol) &&
+                !(it.strategy == "Q2_LONG_BO" && it.symbol == "BTCUSDT")
+        }
         if (records.size != before) {
             persistAllLocked()
         }
@@ -246,7 +250,7 @@ class SignalJournal(context: Context) {
     }
 
     fun getEngineLearningStates(): Map<String, EngineRiskState> = synchronized(lock) {
-        val engines = listOf("S1_SHORT", "FLAG_CONT_4H", "B2_FLUSH_TOP60")
+        val engines = listOf("S1_SHORT", "FLAG_CONT_4H", "B2_FLUSH_TOP60", "Q2_LONG_BO")
         val tradesMap = HashMap<String, Int>()
         val winsMap = HashMap<String, Int>()
         val lossesMap = HashMap<String, Int>()

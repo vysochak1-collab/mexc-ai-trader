@@ -468,6 +468,29 @@ class MarketApiClient {
         return emptyList()
     }
 
+    /**
+     * Q2*: 1H-свічки MEXC USDT-perp РАЗОМ З ОБОРОТОМ (поле `amount`, USDT) на проміжку [startSec, endSec).
+     * Лише MEXC, без підміни іншою біржею (на відміну від fetchKlines): ранжування Q2* потребує саме оборот MEXC.
+     * Запити шматками до 1900 годин, як у Python-сканері. null — мережева помилка або відповідь не розібрана
+     * (спробувати пізніше); порожня серія — даних немає.
+     */
+    fun fetchMexcHourlyForQ2(mexcSymbol: String, startSec: Long, endSec: Long): Q2Series? {
+        val sym = toMexcSymbol(mexcSymbol)
+        val rows = java.util.TreeMap<Long, DoubleArray>()
+        var cur = startSec
+        while (cur < endSec) {
+            val nxt = minOf(cur + 1900L * 3600L, endSec)
+            val url = "https://contract.mexc.com/api/v1/contract/kline/$sym?interval=Min60&start=$cur&end=$nxt"
+            val raw = httpGet(url, 12_000, 2) ?: return null
+            val part = Q2Json.parseHourly(raw) ?: return null
+            for (i in 0 until part.size) {
+                rows[part.t[i]] = doubleArrayOf(part.o[i], part.h[i], part.l[i], part.c[i], part.amt[i])
+            }
+            cur = nxt
+        }
+        return Q2Series.fromRows(rows)
+    }
+
     private fun fetchBybitKlines(normSym: String, interval: String, limit: Int): List<Candle> {
         val bySym = toBybitSymbol(normSym)
         val byInt = when (interval) {

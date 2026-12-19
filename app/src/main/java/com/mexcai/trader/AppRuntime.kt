@@ -23,6 +23,8 @@ object AppRuntime {
         private set
     val api = MarketApiClient()
     val telegram = TelegramNotifier()
+    /** Q2* (пробій 4H): планувальник «раз на закриту 4H-свічку»; дані лише з MEXC. */
+    val q2Scanner = Q2Scanner(MexcQ2Source(api))
 
     val ioExecutor: ExecutorService = Executors.newFixedThreadPool(4)
     val scannerRunning = AtomicBoolean(false)

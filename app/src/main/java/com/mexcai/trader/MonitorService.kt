@@ -409,7 +409,7 @@ class MonitorService : Service() {
                     }
 
                     // v28.1 Turtle Pyramiding (+0.5R Add-On): fires once when open winner >= +1.80R AND trailing SL >= BE!
-                    if (isOpenTrail && settings.pyramidEnabled && !workTrailSig.pyramidTriggered) {
+                    if (isOpenTrail && settings.pyramidEnabled && sig.pyramidAllowed() && !workTrailSig.pyramidTriggered) {
                         val closedR = if (isL) (lastClosedPx - baseIn) / origSlDist else (baseIn - lastClosedPx) / origSlDist
                         val effSlNow = workTrailSig.effectiveSlPrice()
                         val trailInProfit = if (isL) effSlNow >= baseIn else effSlNow <= baseIn
@@ -497,7 +497,7 @@ class MonitorService : Service() {
             var stateChanged = false
 
             // Live Maker Limit Order Placement Advisor (evaluates EVERY un-entered TRACKING signal on every WS tick!)
-            if (!freshSig.userEntered && freshSig.status == "TRACKING" && freshSig.makerEntryPrice > 0.0) {
+            if (!freshSig.userEntered && freshSig.status == "TRACKING" && freshSig.makerEntryPrice > 0.0 && !freshSig.isMarketEntryStrategy()) {
                 val mk = freshSig.makerEntryPrice
                 val isL = freshSig.direction == "LONG"
                 // Signed distance to Maker: positive = price still approaching Maker; <= 0 = at or past Maker level
@@ -933,6 +933,32 @@ class MonitorService : Service() {
             }
 
             if (AppRuntime.activeExchange() != scanExchange) return
+
+            // Q2* (пробій 4H, топ-10 за оборотом): скан раз на закриту 4H-свічку; помилка тут не повинна зупиняти основний скан
+            var q2Status = ""
+            try {
+                val q2 = Q2Glue.collect(
+                    nowMs = System.currentTimeMillis(),
+                    settings = settings,
+                    scanner = AppRuntime.q2Scanner,
+                    tickers = tickersSnap,
+                    ddBrake = ddBrake,
+                    engineStates = engineStates,
+                    marketRegime = macroRegime.regime,
+                    session = AppRuntime.brain.detectCurrentSession(nowScanMs),
+                    hasRecentSignal = { sym -> AppRuntime.journal.hasRecentSignal(sym) },
+                    openSymbols = AppRuntime.journal.getOpenForTracking().map { it.symbol }.toHashSet(),
+                    spreadPctOf = { sym ->
+                        val ob = AppRuntime.api.fetchOrderBookSnapshot(sym, scanExchange)
+                        if (ob.spreadPct > 0.0) ob.spreadPct else null
+                    }
+                )
+                candidates.addAll(q2.signals)
+                q2Status = q2.statusUk
+            } catch (e: Exception) {
+                q2Status = "Q2*: помилка ${e.javaClass.simpleName}"
+            }
+
             candidates.sortByDescending { AppRuntime.brain.rankScore(it) }
 
             val hardCap = effMaxSlots + (if (settings.beSlotUnlockEnabled) 3 else 0)
@@ -982,13 +1008,14 @@ class MonitorService : Service() {
             val dCapTag = if (dailyCapBlocked) " • 🛑 ДЕНЬ СТОП (${String.format(Locale.US, "%.1f", dailyLossState.sumR24h)}R)" else ""
             val macroTag = if (macroBlocked) " • 📰 МАКРО-ПАУЗА (${macroStatus.activeEventName})" else ""
             val sleepTag = if (sleepBlocked) " • 🌙 СОН 00–08" else ""
+            val q2Tag = if (q2Status.isNotBlank()) " • $q2Status" else ""
             val secTxt = String.format(Locale.US, "%.1fс", durMs / 1000.0)
             val skipTag = if (skippedTradFi > 0) " • Блок TradFi: $skippedTradFi" else ""
             val hotTag = if (hotAddedCount > 0) " (+${hotAddedCount}🔥)" else ""
             val wsTag = if (AppRuntime.wsConnected) "⚡WS" else "REST"
             val beUnlocked = AppRuntime.journal.countOpenBeUnlocked()
             val beTag = if (beUnlocked > 0 && settings.beSlotUnlockEnabled) " (+${beUnlocked}🔓БУ)" else ""
-            AppRuntime.lastScanStatus = "OK ($exLabel $wsTag • $sess • $secTxt) • Пул: ${watchlist.size}$hotTag • Канд: ${candidates.size} • Відібрано: $admittedCount$skipTag$brakeTag$dCapTag$macroTag$sleepTag"
+            AppRuntime.lastScanStatus = "OK ($exLabel $wsTag • $sess • $secTxt) • Пул: ${watchlist.size}$hotTag • Канд: ${candidates.size} • Відібрано: $admittedCount$skipTag$brakeTag$dCapTag$macroTag$sleepTag$q2Tag"
             updateForegroundNotification("$wsTag • Ризик-слоти $openRiskSlots/$effMaxSlots$beTag • 24h $dailyUsed/${settings.dailyTarget}")
             AppRuntime.notifyListeners()
         } finally {

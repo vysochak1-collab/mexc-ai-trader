@@ -528,7 +528,7 @@
   }
 
   .engine-strip {
-    display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin-bottom: 10px;
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(98px, 1fr)); gap: 7px; margin-bottom: 10px;
   }
   .eng-card {
     background: var(--card); border: 1px solid var(--border); border-radius: 12px;
@@ -637,6 +637,11 @@
       <div class="ec-top"><span>🌊 FLUSH 24H</span><span style="color:var(--amber)">×0.85</span></div>
       <div class="ec-sub" id="engStat_B2_FLUSH_TOP60">0 уг. • +0.0R</div>
       <div class="ec-streak" id="engStreak_B2_FLUSH_TOP60">SL 0/3 • ON</div>
+    </div>
+    <div class="eng-card off" id="engCard_Q2_LONG_BO" onclick="toggleEngineUi('Q2_LONG_BO')">
+      <div class="ec-top"><span>🔭 Q2 4H</span><span style="color:var(--blue)">×0.85</span></div>
+      <div class="ec-sub" id="engStat_Q2_LONG_BO">0 уг. • +0.0R</div>
+      <div class="ec-streak" id="engStreak_Q2_LONG_BO">ВИМКН</div>
     </div>
   </div>
 
@@ -984,6 +989,10 @@
       <div class="switch-row">
         <span style="font-weight:700">🌊 B2_FLUSH_TOP60 (×0.85 • ТОП-60 капітуляція LONG • 24h)</span>
         <input type="checkbox" id="setEngFlush" checked />
+      </div>
+      <div class="switch-row">
+        <span style="font-weight:700">🔭 Q2_LONG_BO (×0.85 • пробій 4H, топ-10 за оборотом • LONG • лише MEXC • ринковий вхід • трейл 2.6 ATR). Вимкнено за замовчуванням: історична перевага слабка, не гарантія</span>
+        <input type="checkbox" id="setEngQ2" />
       </div>
     </div>
 
@@ -1581,9 +1590,10 @@ function promptEditVault() {
 function toggleEngineUi(engine) {
   const s = (appState && appState.settings) || {};
   const curOn = engine === "S1_SHORT" ? s.engineS1ShortEnabled !== false
-    : (engine === "FLAG_CONT_4H" ? s.engineFlagLongEnabled !== false : s.engineB2FlushEnabled !== false);
+    : (engine === "FLAG_CONT_4H" ? s.engineFlagLongEnabled !== false
+    : (engine === "Q2_LONG_BO" ? s.engineQ2LongEnabled === true : s.engineB2FlushEnabled !== false));
   const nextOn = !curOn;
-  const elId = engine === "S1_SHORT" ? "setEngS1" : (engine === "FLAG_CONT_4H" ? "setEngFlag" : "setEngFlush");
+  const elId = engine === "S1_SHORT" ? "setEngS1" : (engine === "FLAG_CONT_4H" ? "setEngFlag" : (engine === "Q2_LONG_BO" ? "setEngQ2" : "setEngFlush"));
   const cb = document.getElementById(elId);
   if (cb) cb.checked = nextOn;
   callBridge("toggleEngine", engine, nextOn);
@@ -1757,7 +1767,8 @@ function renderState() {
   const engCfg = [
     { key: "S1_SHORT",       on: set.engineS1ShortEnabled !== false },
     { key: "FLAG_CONT_4H",   on: set.engineFlagLongEnabled !== false },
-    { key: "B2_FLUSH_TOP60", on: set.engineB2FlushEnabled !== false }
+    { key: "B2_FLUSH_TOP60", on: set.engineB2FlushEnabled !== false },
+    { key: "Q2_LONG_BO",     on: set.engineQ2LongEnabled === true }
   ];
   engCfg.forEach(item => {
     const e = engStats[item.key] || { trades: 0, sumR: 0, consecLosses: 0, guard3SlActive: false };
@@ -2008,7 +2019,7 @@ function renderState() {
           </div>
           <div class="between muted" style="margin-top:5px;font-family:ui-monospace,monospace">
             <span style="color:var(--red)">SL: -$${Number(s.riskUsdt || 0).toFixed(2)}</span>
-            <span style="color:var(--green)">Ціль: +$${Number(s.estProfitUsdt || 0).toFixed(2)}</span>
+            <span style="color:var(--green)">${s.strategy === "Q2_LONG_BO" ? "Сер. очік.:" : "Ціль:"} +$${Number(s.estProfitUsdt || 0).toFixed(2)}</span>
             <span>Лікв: ~${fmtP(s.estLiqPrice)}</span>
           </div>
         </div>
@@ -2041,7 +2052,7 @@ function renderState() {
   const bd = document.getElementById("aiBreakdown");
   if (bd) {
     let bdHtml = "";
-    ["S1_SHORT", "FLAG_CONT_4H", "B2_FLUSH_TOP60"].forEach(k => {
+    ["S1_SHORT", "FLAG_CONT_4H", "B2_FLUSH_TOP60", "Q2_LONG_BO"].forEach(k => {
       const e = engStats[k] || { trades: 0, wr: 0, pf: 0, sumR: 0, consecLosses: 0, guard3SlActive: false, asymMult: 1 };
       const col = Number(e.sumR || 0) >= 0 ? "var(--green)" : "var(--red)";
       const gTag = e.guard3SlActive ? `<span style="color:var(--red);font-weight:900">🛡 3-SL ×0.5</span>` : `SL ${e.consecLosses || 0}/3`;
@@ -2088,6 +2099,7 @@ function renderState() {
     document.getElementById("setEngS1").checked = s.engineS1ShortEnabled !== false;
     document.getElementById("setEngFlag").checked = s.engineFlagLongEnabled !== false;
     document.getElementById("setEngFlush").checked = s.engineB2FlushEnabled !== false;
+    document.getElementById("setEngQ2").checked = s.engineQ2LongEnabled === true;
     document.getElementById("setDeposit").value = s.depositUsdt ?? 1000;
     document.getElementById("setVault").value = s.vaultUsdt ?? 0;
     document.getElementById("setMaxRisk").value = s.maxRiskPct ?? 2.5;
@@ -3367,6 +3379,7 @@ function saveSettingsForm() {
     engineS1ShortEnabled: document.getElementById("setEngS1").checked,
     engineFlagLongEnabled: document.getElementById("setEngFlag").checked,
     engineB2FlushEnabled: document.getElementById("setEngFlush").checked,
+    engineQ2LongEnabled: document.getElementById("setEngQ2").checked,
     depositUsdt: parseFloat(document.getElementById("setDeposit").value) || 1000,
     vaultUsdt: parseFloat(document.getElementById("setVault").value) || 0,
     maxRiskPct: parseFloat(document.getElementById("setMaxRisk").value) || 2.5,
