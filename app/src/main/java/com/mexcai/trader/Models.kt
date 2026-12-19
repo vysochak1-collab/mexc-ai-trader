@@ -1,6 +1,5 @@
 package com.mexcai.trader
 
-import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 
@@ -10,8 +9,8 @@ object ExchangeConfig {
     const val BINANCE = "BINANCE"
 
     fun normalize(raw: String?): String = when (raw?.trim()?.uppercase(Locale.US)) {
-        BYBIT -> BYBIT
-        BINANCE -> BINANCE
+        "BYBIT" -> BYBIT
+        "BINANCE" -> BINANCE
         else -> MEXC
     }
 
@@ -22,73 +21,42 @@ object ExchangeConfig {
     }
 
     fun wsStateTag(exchange: String?): String = when (normalize(exchange)) {
-        BYBIT -> "WS_BYBIT"
-        BINANCE -> "WS_BINANCE"
-        else -> "WS_MEXC"
+        BYBIT -> "BYBIT_WS"
+        BINANCE -> "BINANCE_WS"
+        else -> "MEXC_WS"
     }
 
     fun toMexcPair(symbol: String): String {
-        val clean = symbol.trim().uppercase(Locale.US).replace("_", "")
-        return if (clean.endsWith("USDT")) clean.removeSuffix("USDT") + "_USDT" else clean
+        val clean = symbol.trim().uppercase(Locale.US).replace("-", "_").replace("/", "_")
+        return if (clean.contains("_")) clean else if (clean.endsWith("USDT")) clean.dropLast(4) + "_USDT" else "${clean}_USDT"
     }
 
     fun toLinearContractSymbol(symbol: String): String {
-        val clean = symbol.trim().uppercase(Locale.US).replace("_", "")
-        return when (clean) {
-            "FLOKIUSDT" -> "1000FLOKIUSDT"
-            "BONKUSDT" -> "1000BONKUSDT"
-            "SHIBUSDT" -> "1000SHIBUSDT"
-            "PEPEUSDT" -> "1000PEPEUSDT"
-            "XECUSDT" -> "1000XECUSDT"
-            "LUNCUSDT" -> "1000LUNCUSDT"
-            else -> clean
-        }
+        val norm = symbol.trim().uppercase(Locale.US).replace("_", "").replace("-", "").replace("/", "")
+        return if (norm.endsWith("USDT")) norm else "${norm}USDT"
     }
 
-    fun formatPairSymbol(exchange: String?, symbol: String): String {
-        return when (normalize(exchange)) {
-            BYBIT, BINANCE -> toLinearContractSymbol(symbol)
-            else -> toMexcPair(symbol)
-        }
+    fun formatPairSymbol(exchange: String?, symbol: String): String = when (normalize(exchange)) {
+        MEXC -> toMexcPair(symbol)
+        else -> toLinearContractSymbol(symbol)
     }
 
-    fun webFuturesUrl(exchange: String?, symbol: String): String {
-        val norm = normalize(exchange)
-        return when (norm) {
-            BYBIT -> "https://www.bybit.com/trade/usdt/${toLinearContractSymbol(symbol)}"
-            BINANCE -> "https://www.binance.com/en/futures/${toLinearContractSymbol(symbol)}"
-            else -> "https://futures.mexc.com/exchange/${toMexcPair(symbol)}"
-        }
+    fun webFuturesUrl(exchange: String?, symbol: String): String = when (normalize(exchange)) {
+        BYBIT -> "https://www.bybit.com/trade/usdt/${toLinearContractSymbol(symbol)}"
+        BINANCE -> "https://www.binance.com/en/futures/${toLinearContractSymbol(symbol)}"
+        else -> "https://www.mexc.com/futures/${toMexcPair(symbol)}"
     }
 
     fun androidPackages(exchange: String?): List<String> = when (normalize(exchange)) {
-        BYBIT -> listOf(
-            "com.bybit.app",
-            "com.bybit.global",
-            "com.bybit.app.lite"
-        )
-        BINANCE -> listOf(
-            "com.binance.dev",
-            "com.binance.android",
-            "com.binance.us"
-        )
-        else -> listOf(
-            "com.mexcpro.client",
-            "com.mexc.global",
-            "com.mexc.exchange",
-            "com.mexc.pro",
-            "com.mxc.global",
-            "com.mxc.exchange",
-            "com.mexc.client",
-            "com.mexc.app",
-            "com.mexcglobal.client"
-        )
+        BYBIT -> listOf("com.bybit.app", "com.bybit.global")
+        BINANCE -> listOf("com.binance.dev", "com.binance.app")
+        else -> listOf("com.mexcpro.client", "com.mexc.app", "com.mxc.matcha", "com.mexc.global")
     }
 
     fun deepLinkUris(exchange: String?): List<String> = when (normalize(exchange)) {
         BYBIT -> listOf("bybitapp://", "bybit://")
-        BINANCE -> listOf("bnc://app.binance.com/futures", "bnc://", "binance://")
-        else -> listOf("mexc://")
+        BINANCE -> listOf("bnc://app.binance.com/trade/futures", "binance://")
+        else -> listOf("mexc://", "mxc://")
     }
 
     fun defaultWatchlist(exchange: String?): String = when (normalize(exchange)) {
@@ -97,7 +65,6 @@ object ExchangeConfig {
         else -> AppSettings.DEFAULT_WATCHLIST
     }
 
-    // Verified Dec-2026 VIP0 Perpetual Futures fee schedules (fractional: 0.0002 = 0.02%)
     fun makerFeeFrac(exchange: String?): Double = when (normalize(exchange)) {
         BYBIT -> 0.00020
         BINANCE -> 0.00020
@@ -110,61 +77,75 @@ object ExchangeConfig {
         else -> 0.00020
     }
 
-    // Minimum TP distance floor (% of entry): stretched on paid-fee exchanges so fees never eat scalps
     fun minTpFloorPct(exchange: String?): Double = when (normalize(exchange)) {
-        BYBIT -> 0.0072
-        BINANCE -> 0.0070
-        else -> 0.0050
+        BYBIT -> 0.0038
+        BINANCE -> 0.0036
+        else -> 0.0028
     }
 
-    // Expected blended round-trip fee drag expressed in R (72% Maker+Maker TP, 28% Maker+Taker SL)
     fun estimatedFeeDragR(exchange: String?, slDistFrac: Double): Double {
         val safeSl = slDistFrac.coerceAtLeast(0.005)
         val mk = makerFeeFrac(exchange)
         val tk = takerFeeFrac(exchange)
-        val avgRoundTrip = 0.72 * (2.0 * mk) + 0.28 * (mk + tk)
-        return (avgRoundTrip / safeSl).coerceIn(0.0, 0.25)
+        return ((mk + tk) / safeSl).coerceIn(0.0, 0.25)
     }
 }
 
 object AssetFilter {
-    val EXCLUDED_MAJORS = setOf(
-        "BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "BNBUSDT", "DOGEUSDT",
-        "ADAUSDT", "TRXUSDT", "AVAXUSDT", "LINKUSDT", "TONUSDT", "SHIBUSDT",
-        "1000SHIBUSDT", "DOTUSDT", "BCHUSDT", "LTCUSDT", "XLMUSDT", "SUIUSDT",
-        "HBARUSDT", "UNIUSDT", "AAVEUSDT", "NEARUSDT", "APTUSDT", "ETCUSDT",
-        "ICPUSDT", "VETUSDT", "PEPEUSDT", "1000PEPEUSDT", "XMRUSDT", "ATOMUSDT",
-        "FILUSDT", "ALGOUSDT", "ARBUSDT", "OPUSDT", "MATICUSDT", "POLUSDT"
+    val TOP30_FLAG_COINS = setOf(
+        "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT", "ADAUSDT",
+        "AVAXUSDT", "LINKUSDT", "SUIUSDT", "TONUSDT", "LTCUSDT", "BCHUSDT",
+        "DOTUSDT", "AAVEUSDT", "UNIUSDT", "NEARUSDT", "APTUSDT", "HYPEUSDT",
+        "TAOUSDT", "PEPEUSDT", "SHIBUSDT", "ARBUSDT", "OPUSDT", "INJUSDT",
+        "RENDERUSDT", "FETUSDT", "WIFUSDT", "TRXUSDT", "XLMUSDT", "HBARUSDT"
+    )
+
+    val TOP60_FLUSH_COINS = TOP30_FLAG_COINS + setOf(
+        "SEIUSDT", "TIAUSDT", "ENAUSDT", "ONDOUSDT", "PENDLEUSDT", "JUPUSDT",
+        "WLDUSDT", "FILUSDT", "ATOMUSDT", "ETCUSDT", "ICPUSDT", "ALGOUSDT",
+        "VETUSDT", "CRVUSDT", "LDOUSDT", "STXUSDT", "IMXUSDT", "GRTUSDT",
+        "SANDUSDT", "GALAUSDT", "APEUSDT", "ZECUSDT", "DASHUSDT", "XMRUSDT",
+        "BONKUSDT", "FLOKIUSDT", "ORDIUSDT", "JTOUSDT", "EIGENUSDT", "STRKUSDT",
+        "ZKUSDT", "ZROUSDT", "PYTHUSDT", "DYDXUSDT", "GMXUSDT"
     )
 
     val EXCLUDED_TRADFI = setOf(
         "PAXGUSDT", "XAUTUSDT", "USDCUSDT", "FDUSDUSDT", "TUSDUSDT", "USDPUSDT",
-        "DAIUSDT", "EURUSDT", "GBPUSDT", "AUDUSDT", "JPYUSDT", "XAGUSDT",
-        "SPXUSDT", "NDXUSDT", "USOILUSDT", "UKOILUSDT", "WTIUSDT", "BRENTUSDT", "XPTUSDT", "XPDUSDT", "NATGASUSDT", "COPPERUSDT", "BTCSTUSDT", "BTCDOMUSDT", "DEFIUSDT",
-        // Tokenized Equities / Leveraged ETFs / Pre-IPO Stock Perps (excluded from crypto alpha universe in v26.9)
-        "NVIDIAUSDT", "NVDAUSDT", "TSLAUSDT", "AAPLUSDT", "MSFTUSDT", "AMZNUSDT",
+        "DAIUSDT", "EURUSDT", "GBPUSDT", "AUDUSDT", "JPYUSDT", "XAGUSDT", "USTCUSDT",
+        "SPXUSDT", "SPX500USDT", "US500USDT", "US30USDT", "NDXUSDT", "NAS100USDT",
+        "UK100USDT", "GER40USDT", "JPN225USDT", "DXYUSDT",
+        "USOILUSDT", "UKOILUSDT", "WTIUSDT", "BRENTUSDT", "CLUSDT", "BZUSDT",
+        "NATGASUSDT", "NGASUSDT", "NGUSDT", "GASUSDT",
+        "XPTUSDT", "XPDUSDT", "GOLDUSDT", "SILVERUSDT", "COPPERUSDT",
+        "BTCSTUSDT", "BTCDOMUSDT", "DEFIUSDT",
+        "NVIDIAUSDT", "NVDAUSDT", "NVDLUSDT", "TSLAUSDT", "TESLAUSDT", "AAPLUSDT", "MSFTUSDT", "AMZNUSDT",
         "METAUSDT", "GOOGLUSDT", "GOOGUSDT", "COINUSDT", "MSTRUSDT", "NFLXUSDT",
         "AMDUSDT", "PLTRUSDT", "QQQUSDT", "SPYUSDT", "INTCUSDT", "HOODUSDT",
-        "KORUUSDT", "SOXLUSDT", "SOXSUSDT", "TQQQUSDT", "SQQQUSDT", "UVXYUSDT",
-        "ANTHROPICUSDT", "OPENAIUSDT", "SPACEXUSDT", "STRIPEUSDT", "CRCLUSDT", "FIGMAUSDT"
+        "KORUUSDT", "SOXLUSDT", "SOXSUSDT", "TQQQUSDT", "SQQQUSDT", "UVXYUSDT", "EWYUSDT",
+        "ANTHROPICUSDT", "OPENAIUSDT", "SPACEXUSDT", "SPCXUSDT", "STRIPEUSDT", "CRCLUSDT", "FIGMAUSDT",
+        "SNDKUSDT", "SNXXUSDT", "CRWVUSDT", "RKLBUSDT", "LITEUSDT", "BEUSDT", "MINIMAXUSDT",
+        "MRVLUSDT", "NBISUSDT", "SKHYUSDT", "SKHYNIXUSDT", "ANTUSDT", "AAOIUSDT", "ARMUSDT",
+        "AVGOUSDT", "AXTIUSDT", "CBRSUSDT", "CXMTUSDT", "DELLUSDT", "DRAMUSDT", "IRENUSDT",
+        "MRNAUSDT", "MUUSDT", "ORCLUSDT", "QCOMUSDT", "SAMSUNGUSDT", "TSMUSDT", "UNITREEUSDT",
+        "WDCUSDT", "ASMLUSDT", "BABAUSDT", "UBERUSDT", "JPMUSDT", "DISUSDT", "LMTUSDT",
+        "UNHUSDT", "SNOWUSDT", "PFEUSDT", "BAUSDT", "GSUSDT", "VUSDT", "MAUSDT",
+        "COSTUSDT", "WMTUSDT", "KOUSDT", "PEPUSDT", "CRWDUSDT", "PANWUSDT", "TXNUSDT",
+        "IBMUSDT", "CSCOUSDT", "ADBEUSDT", "CRMUSDT", "PYPLUSDT", "SMCIUSDT", "HPEUSDT",
+        "RIVNUSDT", "LCIDUSDT", "NIOUSDT", "XPEVUSDT", "LIUSDT", "BIDUUSDT", "JDUSDT"
     )
-
-    fun isMajor(symbol: String): Boolean {
-        val norm = symbol.trim().uppercase(Locale.US).replace("_", "")
-        return EXCLUDED_MAJORS.contains(norm)
-    }
-
-    fun isTradFi(symbol: String): Boolean {
-        val norm = symbol.trim().uppercase(Locale.US).replace("_", "")
-        return EXCLUDED_TRADFI.contains(norm) ||
-            norm.endsWith("STOCKUSDT") || norm.endsWith("ETFUSDT") || norm.endsWith("OILUSDT") ||
-            norm.startsWith("XAU") || norm.startsWith("XAG") || norm.startsWith("USD") ||
-            norm.startsWith("EUR") || norm.startsWith("GBP") || norm.startsWith("JPY")
-    }
 
     val EXCLUDED_DELISTED = setOf(
         "MKRUSDT", "EOSUSDT", "FTMUSDT", "OCEANUSDT", "AGIXUSDT", "RNDRUSDT", "OMGUSDT", "LUNAUSDT"
     )
+
+    fun isTradFi(symbol: String): Boolean {
+        val norm = symbol.trim().uppercase(Locale.US).replace("_", "")
+        return EXCLUDED_TRADFI.contains(norm) ||
+            norm.endsWith("STOCKUSDT") || norm.endsWith("ETFUSDT") ||
+            norm.endsWith("OILUSDT") || norm.endsWith("GASUSDT") ||
+            norm.startsWith("XAU") || norm.startsWith("XAG") || norm.startsWith("USD") ||
+            norm.startsWith("EUR") || norm.startsWith("GBP") || norm.startsWith("JPY")
+    }
 
     fun isDelisted(symbol: String): Boolean {
         val norm = symbol.trim().uppercase(Locale.US).replace("_", "")
@@ -177,8 +158,8 @@ object AssetFilter {
     }
 
     fun exclusionTag(symbol: String): String = when {
-        isMajor(symbol) -> "MAJOR"
         isTradFi(symbol) -> "TRADFI"
+        isDelisted(symbol) -> "DELISTED"
         else -> ""
     }
 }
@@ -217,124 +198,117 @@ data class SignalRecord(
     val symbol: String,
     val mexcSymbol: String,
     val exchange: String = ExchangeConfig.MEXC,
-    val direction: String,
     val strategy: String,
+    val direction: String,
     val session: String,
+    val marketRegime: String = "SIDEWAYS_CHOP",
+    val aiProb: Double,
+    val expectedEvR: Double,
     val entryPrice: Double,
     val makerEntryPrice: Double,
     val tpPrice: Double,
     val slPrice: Double,
-    val aiProb: Double,
-    val expectedEvR: Double = 0.0,
-    val core1Prob: Double = 0.5,
-    val core2Prob: Double = 0.5,
-    val core3Prob: Double = 0.5,
+    val tpReason: String = "Вільний трейл",
+    val slReason: String = "ATR Stop",
+    val tp1Price: Double = 0.0,
+    val tp1Reason: String = "",
+    val tp1ClosePct: Int = 0,
+    val tp2Price: Double = 0.0,
+    val tp2Reason: String = "",
+    val tp2ClosePct: Int = 0,
+    val breakevenPrice: Double = 0.0,
+    val fvgMagnetPrice: Double = 0.0,
+    val activeSlPrice: Double = 0.0,
+    var trailingSlActive: Boolean = false,
+    var trailingSlReason: String = "",
+    var trailingSlUpdatedAt: Long = 0L,
+    var tp1HitRecorded: Boolean = false,
+    var tp1HitPrice: Double = 0.0,
+    var tp2HitRecorded: Boolean = false,
+    var tp2HitPrice: Double = 0.0,
+    var slMovedToBe: Boolean = false,
+    var accruedFundingPct: Double = 0.0,
+    val structuralConfluence: Double = 0.0,
+    val oiDeltaPct: Double = 0.0,
+    val spreadPct: Double = 0.0,
+    val fundingBps: Double = 0.0,
+    val nextFundingTime: Long = 0L,
+    val obImbalance: Double = 0.0,
     val btcCorr24: Double = 0.0,
     val btcCorr72: Double = 0.0,
     val btcBeta24: Double = 1.0,
-    val btcBetaDown: Double = 1.2,
-    val btcLag1Corr: Double = 0.0,
+    val btcBetaDown: Double = 1.0,
+    val btcLag1h: Double = 0.0,
     val rs24Pct: Double = 0.0,
-    val btcResidualAlpha: Double = 0.0,
     val btcImpulse1h: Double = 0.0,
-    val setupValid: Boolean = true,
-    val rejectReason: String = "",
-    val fundingBps: Double,
-    val obImbalance: Double,
-    val createdAt: Long,
-    val ttlExpiresAt: Long,
-    // AI Risk Management Sizing Fields
-    var aiLeverage: Int = 5,
-    var positionSizeUsdt: Double = 0.0,
-    var marginUsdt: Double = 0.0,
-    var riskUsdt: Double = 0.0,
-    var riskPct: Double = 0.0,
-    var estProfitUsdt: Double = 0.0,
-    var positionQty: Double = 0.0,
-    var estLiqPrice: Double = 0.0,
-    var riskGrade: String = "B STANDARD",
-    var rrProfile: String = "P_S86",
-    var marketRegime: String = "RANGE_CHOP",
-    var tpReason: String = "Структурна ціль",
-    var slReason: String = "Структурний стоп",
-    var vpPoc: Double = 0.0,
-    var vwap48: Double = 0.0,
-    var fvgMagnetPrice: Double = 0.0,
-    var obWallPrice: Double = 0.0,
-    var structuralConfluence: Double = 0.0,
-    var liqTargetPrice: Double = 0.0,
-    var liqSlShielded: Boolean = false,
-    var oiDeltaPct: Double = 0.0,
-    var spreadPct: Double = 0.0,
-    var tp1Price: Double = 0.0,
-    var tp1Reason: String = "",
-    var tp1ClosePct: Int = 0,
-    var tp1AlertSent: Boolean = false,
-    var tp2Price: Double = 0.0,
-    var tp2Reason: String = "",
-    var tp2ClosePct: Int = 0,
-    var tp2AlertSent: Boolean = false,
-    var breakevenPrice: Double = 0.0,
-    var tp1HitRecorded: Boolean = false,
-    var tp1FillPrice: Double = 0.0,
-    var tp2HitRecorded: Boolean = false,
-    var tp2FillPrice: Double = 0.0,
-    var slMovedToBe: Boolean = false,
-    var activeSlPrice: Double = 0.0,
-    var trailingSlActive: Boolean = false,
-    var pyramidTriggered: Boolean = false,
-    var pyramidEntryPrice: Double = 0.0,
-    var nextFundingTime: Long = 0L,
-    var accruedFundingPct: Double = 0.0,
-    var aiRiskMult: Double = 1.0,
-    var aiRiskReason: String = "",
-    var exitWarnSent: Boolean = false,
-    var tradeAdvisory: String = "",
-    var entryTimingStatus: String = "WAIT_PULLBACK",
-    var entryTimingLabel: String = "⏳ Чекай підходу до Maker",
-    var entryTimingScore: Int = 50,
-    var entryAlertSent: Boolean = false,
-    var belowMinNotional: Boolean = false,
-    var targetRr: Double = 0.354,
-    var maxHoldHours: Int = 48,
-    var sniperBypass: Boolean = false,
-    var pnlUsdt: Double = 0.0,
-    // Lifecycle & Outcome Fields
-    var status: String = "TRACKING",
+    val depositUsdt: Double = 1000.0,
+    val riskGrade: String = "A PRO",
+    val aiLeverage: Int = 5,
+    val liqSafeMaxLev: Int = 10,
+    val riskPct: Double = 2.5,
+    val riskUsdt: Double = 25.0,
+    val positionSizeUsdt: Double = 0.0,
+    val marginUsdt: Double = 0.0,
+    val positionQty: Double = 0.0,
+    val estProfitUsdt: Double = 0.0,
+    val estLiqPrice: Double = 0.0,
+    val belowMinNotional: Boolean = false,
+    val aiRiskMult: Double = 1.0,
+    val aiRiskReason: String = "",
+    val targetRr: Double = 4.5,
+    val maxHoldHours: Int = 240,
+    val createdAt: Long = System.currentTimeMillis(),
+    val ttlExpiresAt: Long = System.currentTimeMillis() + 60L * 60L * 1000L,
     var makerFilled: Boolean = false,
     var makerFilledAt: Long = 0L,
     var userEntered: Boolean = false,
     var userEntryPrice: Double = 0.0,
     var userEnteredAt: Long = 0L,
+    var entryTimingStatus: String = "WAIT_PULLBACK",
+    var entryTimingLabel: String = "⏳ Чекай підходу до Maker",
+    var entryTimingScore: Int = 50,
+    var entryAlertSent: Boolean = false,
+    var tp1AlertSent: Boolean = false,
+    var tp2AlertSent: Boolean = false,
+    var exitWarnSent: Boolean = false,
+    var pyramidTriggered: Boolean = false,
+    var pyramidEntryPrice: Double = 0.0,
+    var pyramidTriggeredAt: Long = 0L,
+    var tradeAdvisory: String = "",
+    var status: String = "TRACKING",
     var exitPrice: Double = 0.0,
     var exitAt: Long = 0L,
-    var pnlR: Double = 0.0,
     var pnlPct: Double = 0.0,
+    var pnlR: Double = 0.0,
+    var pnlUsdt: Double = 0.0,
     var learned: Boolean = false,
-    val features: DoubleArray = DoubleArray(FEATURE_COUNT),
     var note: String = ""
 ) {
     fun effectiveBtcCorr(): Double = maxOf(btcCorr24, btcCorr72)
-
-    fun btcPortfolioExposure(): Double {
-        val rEff = effectiveBtcCorr().coerceIn(0.0, 1.0)
-        val effBeta = if (direction == "LONG") btcBetaDown.coerceIn(0.3, 3.2) else btcBeta24.coerceIn(0.3, 3.0)
-        return rEff * effBeta
-    }
-
-    fun isSniperBypassEligible(): Boolean {
-        return riskGrade == "A+ SNIPER" && aiProb >= 0.70 && session == "NY_PM"
-    }
-
     fun effectiveSlPrice(): Double = if (activeSlPrice > 0.0) activeSlPrice else slPrice
 
-    fun isOpenTrailStrategy(): Boolean =
-        strategy == "S1_4H_SQUEEZE" || strategy == "T1_96H_NO_BEAR" || strategy == "T1_96H_CLEAN"
+    fun canonicalEngine(): String = when (strategy) {
+        "S1_SHORT", "S1_4H_SQUEEZE" -> "S1_SHORT"
+        "FLAG_CONT_4H" -> "FLAG_CONT_4H"
+        "B2_FLUSH_TOP60" -> "B2_FLUSH_TOP60"
+        else -> strategy
+    }
 
-    fun passesMinGrade(minGrade: String): Boolean = when (minGrade.trim().uppercase(Locale.US)) {
-        "A_ONLY" -> riskGrade.startsWith("A")
-        "B_PLUS" -> riskGrade.startsWith("A") || riskGrade.startsWith("B")
-        else -> true
+    fun isOpenTrailStrategy(): Boolean =
+        strategy == "S1_SHORT" || strategy == "S1_4H_SQUEEZE" || strategy == "FLAG_CONT_4H"
+
+    fun isFlush24hStrategy(): Boolean = strategy == "B2_FLUSH_TOP60"
+
+    fun isInBreakeven(): Boolean {
+        if (slMovedToBe) return true
+        val sl = effectiveSlPrice()
+        val base = when {
+            userEntryPrice > 0.0 -> userEntryPrice
+            makerEntryPrice > 0.0 -> makerEntryPrice
+            else -> entryPrice
+        }
+        if (sl <= 0.0 || base <= 0.0) return false
+        return if (direction == "LONG") sl >= base else sl <= base
     }
 
     fun remainingWeightFrac(): Double {
@@ -350,9 +324,6 @@ data class SignalRecord(
         return rem.coerceIn(0.10, 1.0)
     }
 
-    /**
-     * Computes exact partial-weighted (pnlPct, pnlR, pnlUsdt) when closing remaining position at finalExitPrice.
-     */
     fun estimateFundingAccrualPct(exitTsMs: Long = System.currentTimeMillis()): Double {
         val startTs = when {
             userEnteredAt > 0L -> userEnteredAt
@@ -361,10 +332,10 @@ data class SignalRecord(
         }
         if (startTs <= 0L || exitTsMs <= startTs || !fundingBps.isFinite() || fundingBps == 0.0) return 0.0
         val eightH = 8L * 3600L * 1000L
-        val payments = ((exitTsMs / eightH) - (startTs / eightH)).coerceIn(0L, 20L).toInt()
+        val payments = ((exitTsMs / eightH) - (startTs / eightH)).coerceIn(0L, 30L).toInt()
         if (payments <= 0) return 0.0
         val dirSign = if (direction == "LONG") -1.0 else 1.0
-        val avgWeight = (1.0 + remainingWeightFrac()) * 0.5
+        val avgWeight = (1.0 + remainingWeightFrac()) * 0.5 + (if (pyramidTriggered) 0.25 else 0.0)
         val perPaymentPct = fundingBps / 100.0
         return (dirSign * perPaymentPct * payments.toDouble() * avgWeight).coerceIn(-3.0, 3.0)
     }
@@ -407,57 +378,59 @@ data class SignalRecord(
 
         if (tp1HitRecorded && tp1Price > 0.0) {
             val p1 = (if (tp1ClosePct > 0) tp1ClosePct else 45).coerceIn(10, 80) / 100.0
-            val px1 = if (tp1FillPrice > 0.0) tp1FillPrice else tp1Price
+            val px1 = if (tp1HitPrice > 0.0) tp1HitPrice else tp1Price
             wPct += p1 * legNetPct(px1, false)
             wR += p1 * legNetR(px1, false)
             remW -= p1
         }
         if (tp2HitRecorded && tp2Price > 0.0) {
             val p2 = (if (tp2ClosePct > 0) tp2ClosePct else 35).coerceIn(10, 80) / 100.0
-            val px2 = if (tp2FillPrice > 0.0) tp2FillPrice else tp2Price
-            val effP2 = minOf(p2, remW)
-            wPct += effP2 * legNetPct(px2, false)
-            wR += effP2 * legNetR(px2, false)
-            remW -= effP2
+            val px2 = if (tp2HitPrice > 0.0) tp2HitPrice else tp2Price
+            val clampedP2 = p2.coerceAtMost(remW - 0.10).coerceAtLeast(0.05)
+            wPct += clampedP2 * legNetPct(px2, false)
+            wR += clampedP2 * legNetR(px2, false)
+            remW -= clampedP2
         }
-        if (remW > 0.0) {
-            wPct += remW * legNetPct(finalExitPrice, finalIsTakerExit)
-            wR += remW * legNetR(finalExitPrice, finalIsTakerExit)
-        }
-        if (pyramidTriggered && pyramidEntryPrice.isFinite() && pyramidEntryPrice > 0.0) {
-            val addMult = 0.50
-            val addGrossPct = if (isLong) ((finalExitPrice - pyramidEntryPrice) / pyramidEntryPrice) * 100.0
+
+        remW = remW.coerceIn(0.10, 1.0)
+        wPct += remW * legNetPct(finalExitPrice, finalIsTakerExit)
+        wR += remW * legNetR(finalExitPrice, finalIsTakerExit)
+
+        if (pyramidTriggered && pyramidEntryPrice > 0.0) {
+            val pyrGrossPct = if (isLong) ((finalExitPrice - pyramidEntryPrice) / pyramidEntryPrice) * 100.0
             else ((pyramidEntryPrice - finalExitPrice) / pyramidEntryPrice) * 100.0
-            val addFeePct = (if (finalIsTakerExit) takerExitFeeFrac else makerExitFeeFrac) * 100.0
-            val addGrossR = if (isLong) (finalExitPrice - pyramidEntryPrice) / origRiskDist
+            val pyrFeeFrac = tkFee + (if (finalIsTakerExit) tkFee else mkFee)
+            val pyrGrossR = if (isLong) (finalExitPrice - pyramidEntryPrice) / origRiskDist
             else (pyramidEntryPrice - finalExitPrice) / origRiskDist
-            val addFeeR = (if (finalIsTakerExit) takerExitFeeFrac else makerExitFeeFrac) / slFrac
-            wPct += addMult * (addGrossPct - addFeePct)
-            wR += addMult * (addGrossR - addFeeR)
+            wPct += 0.50 * (pyrGrossPct - pyrFeeFrac * 100.0)
+            wR += 0.50 * (pyrGrossR - pyrFeeFrac / slFrac)
         }
-        if (includeFunding) {
-            val fundPct = estimateFundingAccrualPct(exitTsMs)
-            wPct += fundPct
-            wR += (fundPct / 100.0) / slFrac
-        }
-        val wUsdt = if (positionSizeUsdt > 0.0) {
-            positionSizeUsdt * (wPct / 100.0)
-        } else if (riskUsdt > 0.0) {
+
+        val fundPct = if (includeFunding) estimateFundingAccrualPct(exitTsMs) else 0.0
+        wPct += fundPct
+        wR += (fundPct / 100.0) / slFrac
+
+        val wUsdt = if (riskUsdt > 0.0) {
             riskUsdt * wR
+        } else if (positionSizeUsdt > 0.0) {
+            positionSizeUsdt * (wPct / 100.0)
         } else 0.0
+
         return Triple(wPct, wR, wUsdt)
     }
 
     fun withRiskPlan(plan: RiskPlan): SignalRecord = copy(
+        depositUsdt = plan.depositUsdt,
+        riskGrade = plan.riskGrade,
         aiLeverage = plan.leverage,
+        liqSafeMaxLev = plan.liqSafeMaxLev,
+        riskPct = plan.riskPct,
+        riskUsdt = plan.riskUsdt,
         positionSizeUsdt = plan.positionSizeUsdt,
         marginUsdt = plan.marginUsdt,
-        riskUsdt = plan.riskUsdt,
-        riskPct = plan.riskPct,
-        estProfitUsdt = plan.estProfitUsdt,
         positionQty = plan.positionQty,
+        estProfitUsdt = plan.estProfitUsdt,
         estLiqPrice = plan.estLiqPrice,
-        riskGrade = plan.riskGrade,
         belowMinNotional = plan.belowMinNotional,
         aiRiskMult = plan.aiRiskMult,
         aiRiskReason = plan.aiRiskReason
@@ -468,217 +441,188 @@ data class SignalRecord(
         put("symbol", symbol)
         put("mexcSymbol", mexcSymbol)
         put("exchange", ExchangeConfig.normalize(exchange))
-        put("direction", direction)
         put("strategy", strategy)
+        put("direction", direction)
         put("session", session)
+        put("marketRegime", marketRegime)
+        put("aiProb", aiProb)
+        put("expectedEvR", expectedEvR)
         put("entryPrice", entryPrice)
         put("makerEntryPrice", makerEntryPrice)
         put("tpPrice", tpPrice)
         put("slPrice", slPrice)
-        put("aiProb", aiProb)
-        put("expectedEvR", expectedEvR)
-        put("core1Prob", core1Prob)
-        put("core2Prob", core2Prob)
-        put("core3Prob", core3Prob)
+        put("tpReason", tpReason)
+        put("slReason", slReason)
+        put("tp1Price", tp1Price)
+        put("tp1Reason", tp1Reason)
+        put("tp1ClosePct", tp1ClosePct)
+        put("tp2Price", tp2Price)
+        put("tp2Reason", tp2Reason)
+        put("tp2ClosePct", tp2ClosePct)
+        put("breakevenPrice", breakevenPrice)
+        put("fvgMagnetPrice", fvgMagnetPrice)
+        put("activeSlPrice", activeSlPrice)
+        put("trailingSlActive", trailingSlActive)
+        put("trailingSlReason", trailingSlReason)
+        put("trailingSlUpdatedAt", trailingSlUpdatedAt)
+        put("tp1HitRecorded", tp1HitRecorded)
+        put("tp1HitPrice", tp1HitPrice)
+        put("tp2HitRecorded", tp2HitRecorded)
+        put("tp2HitPrice", tp2HitPrice)
+        put("slMovedToBe", slMovedToBe)
+        put("inBreakeven", isInBreakeven())
+        put("accruedFundingPct", accruedFundingPct)
+        put("structuralConfluence", structuralConfluence)
+        put("oiDeltaPct", oiDeltaPct)
+        put("spreadPct", spreadPct)
+        put("fundingBps", fundingBps)
+        put("nextFundingTime", nextFundingTime)
+        put("obImbalance", obImbalance)
         put("btcCorr24", btcCorr24)
         put("btcCorr72", btcCorr72)
         put("btcBeta24", btcBeta24)
         put("btcBetaDown", btcBetaDown)
-        put("btcLag1Corr", btcLag1Corr)
+        put("btcLag1h", btcLag1h)
         put("rs24Pct", rs24Pct)
-        put("btcResidualAlpha", btcResidualAlpha)
         put("btcImpulse1h", btcImpulse1h)
-        put("setupValid", setupValid)
-        put("rejectReason", rejectReason)
-        put("fundingBps", fundingBps)
-        put("obImbalance", obImbalance)
-        put("createdAt", createdAt)
-        put("ttlExpiresAt", ttlExpiresAt)
+        put("depositUsdt", depositUsdt)
+        put("riskGrade", riskGrade)
         put("aiLeverage", aiLeverage)
+        put("liqSafeMaxLev", liqSafeMaxLev)
+        put("riskPct", riskPct)
+        put("riskUsdt", riskUsdt)
         put("positionSizeUsdt", positionSizeUsdt)
         put("marginUsdt", marginUsdt)
-        put("riskUsdt", riskUsdt)
-        put("riskPct", riskPct)
-        put("estProfitUsdt", estProfitUsdt)
         put("positionQty", positionQty)
+        put("estProfitUsdt", estProfitUsdt)
         put("estLiqPrice", estLiqPrice)
-        put("riskGrade", riskGrade)
-        put("rrProfile", rrProfile)
-        put("marketRegime", marketRegime)
-        put("tpReason", tpReason)
-        put("slReason", slReason)
-        put("vpPoc", vpPoc)
-        put("vwap48", vwap48)
-        put("fvgMagnetPrice", fvgMagnetPrice)
-        put("obWallPrice", obWallPrice)
-        put("structuralConfluence", structuralConfluence)
-        put("liqTargetPrice", liqTargetPrice)
-        put("liqSlShielded", liqSlShielded)
-        put("oiDeltaPct", oiDeltaPct)
-        put("spreadPct", spreadPct)
-        put("tp1Price", tp1Price)
-        put("tp1Reason", tp1Reason)
-        put("tp1ClosePct", tp1ClosePct)
-        put("tp1AlertSent", tp1AlertSent)
-        put("tp2Price", tp2Price)
-        put("tp2Reason", tp2Reason)
-        put("tp2ClosePct", tp2ClosePct)
-        put("tp2AlertSent", tp2AlertSent)
-        put("breakevenPrice", breakevenPrice)
-        put("tp1HitRecorded", tp1HitRecorded)
-        put("tp1FillPrice", tp1FillPrice)
-        put("tp2HitRecorded", tp2HitRecorded)
-        put("tp2FillPrice", tp2FillPrice)
-        put("slMovedToBe", slMovedToBe)
-        put("activeSlPrice", activeSlPrice)
-        put("trailingSlActive", trailingSlActive)
-        put("pyramidTriggered", pyramidTriggered)
-        put("pyramidEntryPrice", pyramidEntryPrice)
-        put("nextFundingTime", nextFundingTime)
-        put("accruedFundingPct", accruedFundingPct)
+        put("belowMinNotional", belowMinNotional)
         put("aiRiskMult", aiRiskMult)
         put("aiRiskReason", aiRiskReason)
-        put("exitWarnSent", exitWarnSent)
-        put("tradeAdvisory", tradeAdvisory)
-        put("entryTimingStatus", entryTimingStatus)
-        put("entryTimingLabel", entryTimingLabel)
-        put("entryTimingScore", entryTimingScore)
-        put("entryAlertSent", entryAlertSent)
-        put("belowMinNotional", belowMinNotional)
         put("targetRr", targetRr)
         put("maxHoldHours", maxHoldHours)
-        put("sniperBypass", sniperBypass)
-        put("pnlUsdt", pnlUsdt)
-        put("status", status)
+        put("createdAt", createdAt)
+        put("ttlExpiresAt", ttlExpiresAt)
         put("makerFilled", makerFilled)
         put("makerFilledAt", makerFilledAt)
         put("userEntered", userEntered)
         put("userEntryPrice", userEntryPrice)
         put("userEnteredAt", userEnteredAt)
+        put("entryTimingStatus", entryTimingStatus)
+        put("entryTimingLabel", entryTimingLabel)
+        put("entryTimingScore", entryTimingScore)
+        put("entryAlertSent", entryAlertSent)
+        put("tp1AlertSent", tp1AlertSent)
+        put("tp2AlertSent", tp2AlertSent)
+        put("exitWarnSent", exitWarnSent)
+        put("pyramidTriggered", pyramidTriggered)
+        put("pyramidEntryPrice", pyramidEntryPrice)
+        put("pyramidTriggeredAt", pyramidTriggeredAt)
+        put("tradeAdvisory", tradeAdvisory)
+        put("status", status)
         put("exitPrice", exitPrice)
         put("exitAt", exitAt)
-        put("pnlR", pnlR)
         put("pnlPct", pnlPct)
+        put("pnlR", pnlR)
+        put("pnlUsdt", pnlUsdt)
         put("learned", learned)
         put("note", note)
-        val fArr = JSONArray()
-        for (i in 0 until FEATURE_COUNT) {
-            val v = features.getOrElse(i) { 0.0 }
-            fArr.put(if (v.isFinite()) v else 0.0)
-        }
-        put("features", fArr)
     }
 
     companion object {
-        const val FEATURE_COUNT = 40
-
         fun fromJson(o: JSONObject): SignalRecord {
-            val fArr = o.optJSONArray("features")
-            val feats = DoubleArray(FEATURE_COUNT)
-            if (fArr != null) {
-                for (i in 0 until minOf(FEATURE_COUNT, fArr.length())) {
-                    val v = fArr.optDouble(i, 0.0)
-                    feats[i] = if (v.isFinite()) v else 0.0
-                }
-            }
+            val rawSym = o.optString("symbol", "")
+            val ex = ExchangeConfig.normalize(o.optString("exchange", ExchangeConfig.MEXC))
+            val pairSym = o.optString("mexcSymbol", "").ifBlank { ExchangeConfig.formatPairSymbol(ex, rawSym) }
             return SignalRecord(
-                id = o.optString("id", ""),
-                symbol = o.optString("symbol", "ZECUSDT"),
-                mexcSymbol = o.optString("mexcSymbol", "ZEC_USDT"),
-                exchange = ExchangeConfig.normalize(o.optString("exchange", ExchangeConfig.MEXC)),
-                direction = o.optString("direction", "LONG"),
-                strategy = o.optString("strategy", "S1_NY_PM_FUNDING_DRIFT"),
-                session = o.optString("session", "NY_PM"),
+                id = o.optString("id"),
+                symbol = rawSym,
+                mexcSymbol = pairSym,
+                exchange = ex,
+                strategy = o.optString("strategy"),
+                direction = o.optString("direction"),
+                session = o.optString("session"),
+                marketRegime = o.optString("marketRegime", "SIDEWAYS_CHOP"),
+                aiProb = o.optDouble("aiProb", 0.65),
+                expectedEvR = o.optDouble("expectedEvR", 0.25),
                 entryPrice = o.optDouble("entryPrice", 0.0),
                 makerEntryPrice = o.optDouble("makerEntryPrice", 0.0),
                 tpPrice = o.optDouble("tpPrice", 0.0),
                 slPrice = o.optDouble("slPrice", 0.0),
-                aiProb = o.optDouble("aiProb", 0.55),
-                expectedEvR = o.optDouble("expectedEvR", 0.0),
-                core1Prob = o.optDouble("core1Prob", 0.55),
-                core2Prob = o.optDouble("core2Prob", 0.55),
-                core3Prob = o.optDouble("core3Prob", 0.55),
-                btcCorr24 = o.optDouble("btcCorr24", 0.0),
-                btcCorr72 = o.optDouble("btcCorr72", o.optDouble("btcCorr24", 0.0)),
-                btcBeta24 = o.optDouble("btcBeta24", 1.0),
-                btcBetaDown = o.optDouble("btcBetaDown", o.optDouble("btcBeta24", 1.2)),
-                btcLag1Corr = o.optDouble("btcLag1Corr", 0.0),
-                rs24Pct = o.optDouble("rs24Pct", 0.0),
-                btcResidualAlpha = o.optDouble("btcResidualAlpha", 0.0),
-                btcImpulse1h = o.optDouble("btcImpulse1h", 0.0),
-                setupValid = o.optBoolean("setupValid", true),
-                rejectReason = o.optString("rejectReason", ""),
-                fundingBps = o.optDouble("fundingBps", 0.0),
-                obImbalance = o.optDouble("obImbalance", 0.0),
-                createdAt = o.optLong("createdAt", System.currentTimeMillis()),
-                ttlExpiresAt = o.optLong("ttlExpiresAt", System.currentTimeMillis() + 900_000L),
-                aiLeverage = o.optInt("aiLeverage", 5),
-                positionSizeUsdt = o.optDouble("positionSizeUsdt", 0.0),
-                marginUsdt = o.optDouble("marginUsdt", 0.0),
-                riskUsdt = o.optDouble("riskUsdt", 0.0),
-                riskPct = o.optDouble("riskPct", 0.0),
-                estProfitUsdt = o.optDouble("estProfitUsdt", 0.0),
-                positionQty = o.optDouble("positionQty", 0.0),
-                estLiqPrice = o.optDouble("estLiqPrice", 0.0),
-                riskGrade = o.optString("riskGrade", "B STANDARD"),
-                rrProfile = o.optString("rrProfile", "P_S86"),
-                marketRegime = o.optString("marketRegime", "RANGE_CHOP"),
-                tpReason = o.optString("tpReason", "Структурна ціль"),
-                slReason = o.optString("slReason", "Структурний стоп"),
-                vpPoc = o.optDouble("vpPoc", 0.0),
-                vwap48 = o.optDouble("vwap48", 0.0),
-                fvgMagnetPrice = o.optDouble("fvgMagnetPrice", 0.0),
-                obWallPrice = o.optDouble("obWallPrice", 0.0),
-                structuralConfluence = o.optDouble("structuralConfluence", 0.0),
-                liqTargetPrice = o.optDouble("liqTargetPrice", 0.0),
-                liqSlShielded = o.optBoolean("liqSlShielded", false),
-                oiDeltaPct = o.optDouble("oiDeltaPct", 0.0),
-                spreadPct = o.optDouble("spreadPct", 0.0),
+                tpReason = o.optString("tpReason", "Вільний трейл"),
+                slReason = o.optString("slReason", "ATR Stop"),
                 tp1Price = o.optDouble("tp1Price", 0.0),
                 tp1Reason = o.optString("tp1Reason", ""),
-                tp1ClosePct = o.optInt("tp1ClosePct", if (o.optDouble("tp1Price", 0.0) > 0.0) 45 else 0),
-                tp1AlertSent = o.optBoolean("tp1AlertSent", false),
+                tp1ClosePct = o.optInt("tp1ClosePct", 0),
                 tp2Price = o.optDouble("tp2Price", 0.0),
                 tp2Reason = o.optString("tp2Reason", ""),
                 tp2ClosePct = o.optInt("tp2ClosePct", 0),
-                tp2AlertSent = o.optBoolean("tp2AlertSent", false),
                 breakevenPrice = o.optDouble("breakevenPrice", 0.0),
-                tp1HitRecorded = o.optBoolean("tp1HitRecorded", false),
-                tp1FillPrice = o.optDouble("tp1FillPrice", 0.0),
-                tp2HitRecorded = o.optBoolean("tp2HitRecorded", false),
-                tp2FillPrice = o.optDouble("tp2FillPrice", 0.0),
-                slMovedToBe = o.optBoolean("slMovedToBe", false),
+                fvgMagnetPrice = o.optDouble("fvgMagnetPrice", 0.0),
                 activeSlPrice = o.optDouble("activeSlPrice", 0.0),
                 trailingSlActive = o.optBoolean("trailingSlActive", false),
-                pyramidTriggered = o.optBoolean("pyramidTriggered", false),
-                pyramidEntryPrice = o.optDouble("pyramidEntryPrice", 0.0),
-                nextFundingTime = o.optLong("nextFundingTime", 0L),
+                trailingSlReason = o.optString("trailingSlReason", ""),
+                trailingSlUpdatedAt = o.optLong("trailingSlUpdatedAt", 0L),
+                tp1HitRecorded = o.optBoolean("tp1HitRecorded", false),
+                tp1HitPrice = o.optDouble("tp1HitPrice", 0.0),
+                tp2HitRecorded = o.optBoolean("tp2HitRecorded", false),
+                tp2HitPrice = o.optDouble("tp2HitPrice", 0.0),
+                slMovedToBe = o.optBoolean("slMovedToBe", false),
                 accruedFundingPct = o.optDouble("accruedFundingPct", 0.0),
+                structuralConfluence = o.optDouble("structuralConfluence", 0.0),
+                oiDeltaPct = o.optDouble("oiDeltaPct", 0.0),
+                spreadPct = o.optDouble("spreadPct", 0.0),
+                fundingBps = o.optDouble("fundingBps", 0.0),
+                nextFundingTime = o.optLong("nextFundingTime", 0L),
+                obImbalance = o.optDouble("obImbalance", 0.0),
+                btcCorr24 = o.optDouble("btcCorr24", 0.0),
+                btcCorr72 = o.optDouble("btcCorr72", 0.0),
+                btcBeta24 = o.optDouble("btcBeta24", 1.0),
+                btcBetaDown = o.optDouble("btcBetaDown", 1.0),
+                btcLag1h = o.optDouble("btcLag1h", 0.0),
+                rs24Pct = o.optDouble("rs24Pct", 0.0),
+                btcImpulse1h = o.optDouble("btcImpulse1h", 0.0),
+                depositUsdt = o.optDouble("depositUsdt", 1000.0),
+                riskGrade = o.optString("riskGrade", "A PRO"),
+                aiLeverage = o.optInt("aiLeverage", 5),
+                liqSafeMaxLev = o.optInt("liqSafeMaxLev", 10),
+                riskPct = o.optDouble("riskPct", 2.5),
+                riskUsdt = o.optDouble("riskUsdt", 25.0),
+                positionSizeUsdt = o.optDouble("positionSizeUsdt", 0.0),
+                marginUsdt = o.optDouble("marginUsdt", 0.0),
+                positionQty = o.optDouble("positionQty", 0.0),
+                estProfitUsdt = o.optDouble("estProfitUsdt", 0.0),
+                estLiqPrice = o.optDouble("estLiqPrice", 0.0),
+                belowMinNotional = o.optBoolean("belowMinNotional", false),
                 aiRiskMult = o.optDouble("aiRiskMult", 1.0),
                 aiRiskReason = o.optString("aiRiskReason", ""),
-                exitWarnSent = o.optBoolean("exitWarnSent", false),
-                tradeAdvisory = o.optString("tradeAdvisory", ""),
-                entryTimingStatus = o.optString("entryTimingStatus", "WAIT_PULLBACK"),
-                entryTimingLabel = o.optString("entryTimingLabel", "⏳ Чекай підходу до Maker"),
-                entryTimingScore = o.optInt("entryTimingScore", 50),
-                entryAlertSent = o.optBoolean("entryAlertSent", false),
-                belowMinNotional = o.optBoolean("belowMinNotional", false),
-                targetRr = o.optDouble("targetRr", 0.354),
-                maxHoldHours = o.optInt("maxHoldHours", 48),
-                sniperBypass = o.optBoolean("sniperBypass", false),
-                pnlUsdt = o.optDouble("pnlUsdt", 0.0),
-                status = o.optString("status", "TRACKING"),
+                targetRr = o.optDouble("targetRr", 4.5),
+                maxHoldHours = o.optInt("maxHoldHours", 240),
+                createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+                ttlExpiresAt = o.optLong("ttlExpiresAt", System.currentTimeMillis() + 60L * 60L * 1000L),
                 makerFilled = o.optBoolean("makerFilled", false),
                 makerFilledAt = o.optLong("makerFilledAt", 0L),
                 userEntered = o.optBoolean("userEntered", false),
                 userEntryPrice = o.optDouble("userEntryPrice", 0.0),
                 userEnteredAt = o.optLong("userEnteredAt", 0L),
+                entryTimingStatus = o.optString("entryTimingStatus", "WAIT_PULLBACK"),
+                entryTimingLabel = o.optString("entryTimingLabel", "⏳ Чекай підходу до Maker"),
+                entryTimingScore = o.optInt("entryTimingScore", 50),
+                entryAlertSent = o.optBoolean("entryAlertSent", false),
+                tp1AlertSent = o.optBoolean("tp1AlertSent", false),
+                tp2AlertSent = o.optBoolean("tp2AlertSent", false),
+                exitWarnSent = o.optBoolean("exitWarnSent", false),
+                pyramidTriggered = o.optBoolean("pyramidTriggered", false),
+                pyramidEntryPrice = o.optDouble("pyramidEntryPrice", 0.0),
+                pyramidTriggeredAt = o.optLong("pyramidTriggeredAt", 0L),
+                tradeAdvisory = o.optString("tradeAdvisory", ""),
+                status = o.optString("status", "TRACKING"),
                 exitPrice = o.optDouble("exitPrice", 0.0),
                 exitAt = o.optLong("exitAt", 0L),
-                pnlR = o.optDouble("pnlR", 0.0),
                 pnlPct = o.optDouble("pnlPct", 0.0),
+                pnlR = o.optDouble("pnlR", 0.0),
+                pnlUsdt = o.optDouble("pnlUsdt", 0.0),
                 learned = o.optBoolean("learned", false),
-                features = feats,
                 note = o.optString("note", "")
             )
         }
@@ -693,58 +637,46 @@ data class AppSettings(
     val telegramBotToken: String = "",
     val telegramChatId: String = "",
     val telegramEnabled: Boolean = false,
-    // Manual Deposit & AI Risk Management Caps
-    val depositUsdt: Double = 500.0,
-    val maxRiskPct: Double = 1.5,
+    val depositUsdt: Double = 1000.0,
+    val vaultUsdt: Double = 0.0,
+    val hwmDepositUsdt: Double = 1000.0,
+    val maxRiskPct: Double = 2.5,
     val maxLeverage: Int = 20,
-    val maxMarginPctPerTrade: Double = 25.0,
-    val rrMode: String = "AUTO",
-    val s2TargetRr: Double = 3.0,
-    // Core Strategy & Portfolio Filters
-    val pDirThreshold: Double = 0.59,
-    val nyOpenBoost: Double = 0.035,
-    val dailyTarget: Int = 4,
+    val maxMarginPctPerTrade: Double = 30.0,
+    val engineS1ShortEnabled: Boolean = true,
+    val engineFlagLongEnabled: Boolean = true,
+    val engineB2FlushEnabled: Boolean = true,
+    val ddBrakeEnabled: Boolean = true,
+    val engine3SlGuardEnabled: Boolean = true,
+    val beSlotUnlockEnabled: Boolean = true,
+    val pyramidEnabled: Boolean = true,
+    val trailingStopEnabled: Boolean = true,
+    val dailyTarget: Int = 6,
     val maxSlots: Int = 4,
     val maxSameDir: Int = 2,
-    val ddShieldEnabled: Boolean = false,
     val strictMakerFill: Boolean = true,
-    val sniperBypassEnabled: Boolean = false,
-    val liqSweepEnabled: Boolean = true,
-    val liqSlShieldEnabled: Boolean = true,
     val hotCoinsEnabled: Boolean = true,
     val hotCoinsLimit: Int = 150,
-    val m15KnifeGuardEnabled: Boolean = false,
     val maxSpreadPct: Double = 0.12,
     val minVolume24hUsd: Double = 2_000_000.0,
-    val excludeMajorsAndTradFi: Boolean = true,
-    val btcCorrGuardEnabled: Boolean = true,
-    val wsBtcIntraGuardEnabled: Boolean = true,
-    val maxDirBtcBeta: Double = 2.65,
+    val excludeTradFi: Boolean = true,
+    val dailyLossCapEnabled: Boolean = true,
+    val dailyLossCapR: Double = 4.0,
+    val dailyLossCapPct: Double = 10.0,
+    val weeklyAutoCompoundEnabled: Boolean = true,
+    val weeklyCompoundSharePct: Double = 50.0,
+    val lastWeeklyCompoundKey: String = "",
+    val lastWeeklyAddedUsdt: Double = 0.0,
+    val lastWeeklyVaultAddedUsdt: Double = 0.0,
+    val lastWeeklyCompoundAt: Long = 0L,
+    val macroNewsGuardEnabled: Boolean = true,
+    val sleepGuardEnabled: Boolean = true,
+    val fundingInPnlEnabled: Boolean = true,
+    val autoRestartOnBoot: Boolean = true,
     val scanIntervalSec: Int = 60,
     val pcPort: Int = 8765,
     val pcBroadcastEnabled: Boolean = true,
-    val makerDiscountPct: Double = 0.0012,
-    val watchlistCsv: String = DEFAULT_WATCHLIST,
-    // v25.9 Pro AI Risk, Daily Loss Cap, Grade Filter, Recovery 2x & Weekly Auto-Compound
-    val minSignalGrade: String = "ALL",
-    val dailyLossCapEnabled: Boolean = true,
-    val dailyLossCapR: Double = 3.0,
-    val dailyLossCapPct: Double = 5.0,
-    val recovery2xEnabled: Boolean = false,
-    val aiAutoRiskScaleEnabled: Boolean = false,
-    val aiAutoRiskMaxPct: Double = 2.75,
-    val aiAutoRiskMinTrades: Int = 30,
-    val weeklyAutoCompoundEnabled: Boolean = true,
-    val weeklyCompoundSharePct: Double = 100.0,
-    val lastWeeklyCompoundKey: String = "",
-    val lastWeeklyAddedUsdt: Double = 0.0,
-    val lastWeeklyCompoundAt: Long = 0L,
-    val trailingStopEnabled: Boolean = true,
-    val macroNewsGuardEnabled: Boolean = true,
-    val autoRestartOnBoot: Boolean = true,
-    val fundingInPnlEnabled: Boolean = true,
-    val sleepGuardEnabled: Boolean = true,
-    val pyramidEnabled: Boolean = true
+    val watchlistCsv: String = DEFAULT_WATCHLIST
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("exchange", ExchangeConfig.normalize(exchange))
@@ -756,76 +688,54 @@ data class AppSettings(
         put("telegramChatId", telegramChatId)
         put("telegramEnabled", telegramEnabled)
         put("depositUsdt", depositUsdt)
+        put("vaultUsdt", vaultUsdt)
+        put("hwmDepositUsdt", hwmDepositUsdt)
         put("maxRiskPct", maxRiskPct)
         put("maxLeverage", maxLeverage)
         put("maxMarginPctPerTrade", maxMarginPctPerTrade)
-        put("rrMode", rrMode)
-        put("s2TargetRr", s2TargetRr)
-        put("pDirThreshold", pDirThreshold)
-        put("nyOpenBoost", nyOpenBoost)
+        put("engineS1ShortEnabled", engineS1ShortEnabled)
+        put("engineFlagLongEnabled", engineFlagLongEnabled)
+        put("engineB2FlushEnabled", engineB2FlushEnabled)
+        put("ddBrakeEnabled", ddBrakeEnabled)
+        put("engine3SlGuardEnabled", engine3SlGuardEnabled)
+        put("beSlotUnlockEnabled", beSlotUnlockEnabled)
+        put("pyramidEnabled", pyramidEnabled)
+        put("trailingStopEnabled", trailingStopEnabled)
         put("dailyTarget", dailyTarget)
         put("maxSlots", maxSlots)
         put("maxSameDir", maxSameDir)
-        put("ddShieldEnabled", ddShieldEnabled)
         put("strictMakerFill", strictMakerFill)
-        put("sniperBypassEnabled", sniperBypassEnabled)
-        put("liqSweepEnabled", liqSweepEnabled)
-        put("liqSlShieldEnabled", liqSlShieldEnabled)
         put("hotCoinsEnabled", hotCoinsEnabled)
         put("hotCoinsLimit", hotCoinsLimit)
-        put("m15KnifeGuardEnabled", m15KnifeGuardEnabled)
         put("maxSpreadPct", maxSpreadPct)
         put("minVolume24hUsd", minVolume24hUsd)
-        put("excludeMajorsAndTradFi", excludeMajorsAndTradFi)
-        put("btcCorrGuardEnabled", btcCorrGuardEnabled)
-        put("wsBtcIntraGuardEnabled", wsBtcIntraGuardEnabled)
-        put("maxDirBtcBeta", maxDirBtcBeta)
-        put("scanIntervalSec", scanIntervalSec)
-        put("pcPort", pcPort)
-        put("pcBroadcastEnabled", pcBroadcastEnabled)
-        put("makerDiscountPct", makerDiscountPct)
-        put("watchlistCsv", watchlistCsv)
-        put("minSignalGrade", minSignalGrade)
+        put("excludeTradFi", excludeTradFi)
         put("dailyLossCapEnabled", dailyLossCapEnabled)
         put("dailyLossCapR", dailyLossCapR)
         put("dailyLossCapPct", dailyLossCapPct)
-        put("recovery2xEnabled", recovery2xEnabled)
-        put("aiAutoRiskScaleEnabled", aiAutoRiskScaleEnabled)
-        put("aiAutoRiskMaxPct", aiAutoRiskMaxPct)
-        put("aiAutoRiskMinTrades", aiAutoRiskMinTrades)
         put("weeklyAutoCompoundEnabled", weeklyAutoCompoundEnabled)
         put("weeklyCompoundSharePct", weeklyCompoundSharePct)
         put("lastWeeklyCompoundKey", lastWeeklyCompoundKey)
         put("lastWeeklyAddedUsdt", lastWeeklyAddedUsdt)
+        put("lastWeeklyVaultAddedUsdt", lastWeeklyVaultAddedUsdt)
         put("lastWeeklyCompoundAt", lastWeeklyCompoundAt)
-        put("trailingStopEnabled", trailingStopEnabled)
         put("macroNewsGuardEnabled", macroNewsGuardEnabled)
-        put("autoRestartOnBoot", autoRestartOnBoot)
-        put("fundingInPnlEnabled", fundingInPnlEnabled)
         put("sleepGuardEnabled", sleepGuardEnabled)
-        put("pyramidEnabled", pyramidEnabled)
+        put("fundingInPnlEnabled", fundingInPnlEnabled)
+        put("autoRestartOnBoot", autoRestartOnBoot)
+        put("scanIntervalSec", scanIntervalSec)
+        put("pcPort", pcPort)
+        put("pcBroadcastEnabled", pcBroadcastEnabled)
+        put("watchlistCsv", watchlistCsv)
     }
 
     companion object {
-        const val LEGACY_MAJOR_WATCHLIST =
-            "BTCUSDT,ETHUSDT,SOLUSDT,XRPUSDT,ZECUSDT,SUIUSDT,DOGEUSDT,AVAXUSDT,LINKUSDT,ADAUSDT,TONUSDT,APTUSDT,ARBUSDT,OPUSDT,NEARUSDT,INJUSDT,LTCUSDT,TRXUSDT,UNIUSDT,AAVEUSDT,DOTUSDT,TIAUSDT,SEIUSDT,FETUSDT,ENAUSDT"
-
-        const val LEGACY_35_WATCHLIST =
-            "ZECUSDT,INJUSDT,TIAUSDT,SEIUSDT,FETUSDT,ENAUSDT,WIFUSDT,JUPUSDT,PYTHUSDT,PENDLEUSDT,ONDOUSDT,RENDERUSDT,WLDUSDT,STRKUSDT,STXUSDT,IMXUSDT,RUNEUSDT,GRTUSDT,DYDXUSDT,GALAUSDT,SANDUSDT,CRVUSDT,LDOUSDT,SKYUSDT,ORDIUSDT,JTOUSDT,EIGENUSDT,ARUSDT,JASMYUSDT,NOTUSDT,BOMEUSDT,POPCATUSDT,PNUTUSDT,VIRTUALUSDT,TAOUSDT"
-
-        const val LEGACY_45_WATCHLIST =
-            "ZECUSDT,ONDOUSDT,SKYUSDT,CRVUSDT,JASMYUSDT,AXSUSDT,KASUSDT,CFXUSDT,CHZUSDT,SUSHIUSDT,APEUSDT,FETUSDT,RENDERUSDT,TAOUSDT,WLDUSDT,PENDLEUSDT,ENAUSDT,ETHFIUSDT,JUPUSDT,PYTHUSDT,JTOUSDT,EIGENUSDT,STRKUSDT,ZKUSDT,ZROUSDT,TIAUSDT,DYMUSDT,MANTAUSDT,AEVOUSDT,WUSDT,IOUSDT,GALAUSDT,SANDUSDT,WIFUSDT,POPCATUSDT,PNUTUSDT,BOMEUSDT,BRETTUSDT,NEIROUSDT,MEWUSDT,TURBOUSDT,NOTUSDT,VIRTUALUSDT,FLOKIUSDT,BONKUSDT"
-
-        // Curated 75 Optimal Mid-Cap MEXC Futures Altcoins (+ up to 25 Hot Coins = 100-coin liquid Mid-Cap pool!)
         const val DEFAULT_WATCHLIST =
-            "ETHUSDT,SOLUSDT,XRPUSDT,BNBUSDT,DOGEUSDT,ADAUSDT,AVAXUSDT,LINKUSDT,SUIUSDT,TONUSDT,DOTUSDT,LTCUSDT,NEARUSDT,APTUSDT,UNIUSDT,AAVEUSDT,ARBUSDT,OPUSDT,PEPEUSDT,SHIBUSDT,ORDIUSDT,RLCUSDT,APEUSDT,FLOWUSDT,MANTAUSDT,JTOUSDT,DASHUSDT,ZECUSDT,GALAUSDT,PENDLEUSDT,GRTUSDT,ZILUSDT,ONDOUSDT,SKYUSDT,CRVUSDT,JASMYUSDT,AXSUSDT,KASUSDT,CFXUSDT,CHZUSDT,SUSHIUSDT,COMPUSDT,SNXUSDT,LDOUSDT,CAKEUSDT,FETUSDT,RENDERUSDT,TAOUSDT,WLDUSDT,ENAUSDT,ETHFIUSDT,JUPUSDT,PYTHUSDT,EIGENUSDT,STRKUSDT,ZKUSDT,ZROUSDT,AKTUSDT,ARKMUSDT,AIXBTUSDT,GRASSUSDT,IOSTUSDT,LPTUSDT,TIAUSDT,DYMUSDT,AEVOUSDT,WUSDT,IOUSDT,SANDUSDT,MANAUSDT,ENJUSDT,ROSEUSDT,MINAUSDT,KAVAUSDT,THETAUSDT,EGLDUSDT,ENSUSDT,BLURUSDT,GMTUSDT,MAGICUSDT,WIFUSDT,POPCATUSDT,PNUTUSDT,BOMEUSDT,BRETTUSDT,NEIROUSDT,MEWUSDT,TURBOUSDT,NOTUSDT,VIRTUALUSDT,FLOKIUSDT,BONKUSDT,INJUSDT,SEIUSDT,STXUSDT,IMXUSDT,RUNEUSDT,HYPEUSDT,DYDXUSDT,GMXUSDT"
+            "ETHUSDT,SOLUSDT,XRPUSDT,BNBUSDT,DOGEUSDT,ADAUSDT,AVAXUSDT,LINKUSDT,SUIUSDT,TONUSDT,DOTUSDT,LTCUSDT,BCHUSDT,NEARUSDT,APTUSDT,UNIUSDT,AAVEUSDT,ARBUSDT,OPUSDT,PEPEUSDT,SHIBUSDT,ORDIUSDT,RLCUSDT,APEUSDT,FLOWUSDT,MANTAUSDT,JTOUSDT,DASHUSDT,ZECUSDT,GALAUSDT,PENDLEUSDT,GRTUSDT,ZILUSDT,ONDOUSDT,SKYUSDT,CRVUSDT,JASMYUSDT,AXSUSDT,KASUSDT,CFXUSDT,CHZUSDT,SUSHIUSDT,COMPUSDT,SNXUSDT,LDOUSDT,CAKEUSDT,FETUSDT,RENDERUSDT,TAOUSDT,WLDUSDT,ENAUSDT,ETHFIUSDT,JUPUSDT,PYTHUSDT,EIGENUSDT,STRKUSDT,ZKUSDT,ZROUSDT,AKTUSDT,ARKMUSDT,AIXBTUSDT,GRASSUSDT,IOSTUSDT,LPTUSDT,TIAUSDT,DYMUSDT,AEVOUSDT,WUSDT,IOUSDT,SANDUSDT,MANAUSDT,ENJUSDT,ROSEUSDT,MINAUSDT,KAVAUSDT,THETAUSDT,EGLDUSDT,ENSUSDT,BLURUSDT,GMTUSDT,MAGICUSDT,WIFUSDT,POPCATUSDT,PNUTUSDT,BOMEUSDT,BRETTUSDT,NEIROUSDT,MEWUSDT,TURBOUSDT,NOTUSDT,VIRTUALUSDT,FLOKIUSDT,BONKUSDT,INJUSDT,SEIUSDT,STXUSDT,IMXUSDT,RUNEUSDT,HYPEUSDT,DYDXUSDT,GMXUSDT,TRXUSDT,XLMUSDT,HBARUSDT,FILUSDT,ATOMUSDT,ETCUSDT,ICPUSDT,ALGOUSDT,VETUSDT,XMRUSDT"
 
-        // Curated 75 Liquid Mid-Cap Bybit V5 Linear USDT Perpetuals
         const val DEFAULT_WATCHLIST_BYBIT =
-            "ZECUSDT,ONDOUSDT,SKYUSDT,CRVUSDT,JASMYUSDT,AXSUSDT,KASUSDT,CFXUSDT,CHZUSDT,SUSHIUSDT,APEUSDT,COMPUSDT,SNXUSDT,LDOUSDT,CAKEUSDT,FETUSDT,RENDERUSDT,TAOUSDT,WLDUSDT,PENDLEUSDT,ENAUSDT,ETHFIUSDT,JUPUSDT,PYTHUSDT,JTOUSDT,EIGENUSDT,STRKUSDT,ZKUSDT,ZROUSDT,AKTUSDT,ARKMUSDT,AIXBTUSDT,GRASSUSDT,IOSTUSDT,LPTUSDT,TIAUSDT,DYMUSDT,MANTAUSDT,AEVOUSDT,WUSDT,IOUSDT,GALAUSDT,SANDUSDT,MANAUSDT,ENJUSDT,FLOWUSDT,ROSEUSDT,MINAUSDT,KAVAUSDT,THETAUSDT,EGLDUSDT,ENSUSDT,BLURUSDT,GMTUSDT,MAGICUSDT,WIFUSDT,POPCATUSDT,PNUTUSDT,BOMEUSDT,BRETTUSDT,MEWUSDT,NOTUSDT,VIRTUALUSDT,1000FLOKIUSDT,1000BONKUSDT,MOODENGUSDT,GOATUSDT,CHILLGUYUSDT,ACTUSDT,PENGUUSDT,DOGSUSDT,FARTCOINUSDT,TRUMPUSDT,INJUSDT,SEIUSDT"
+            "ETHUSDT,SOLUSDT,XRPUSDT,BNBUSDT,DOGEUSDT,ADAUSDT,AVAXUSDT,LINKUSDT,SUIUSDT,TONUSDT,DOTUSDT,LTCUSDT,BCHUSDT,NEARUSDT,APTUSDT,UNIUSDT,AAVEUSDT,ARBUSDT,OPUSDT,ZECUSDT,ONDOUSDT,SKYUSDT,CRVUSDT,JASMYUSDT,AXSUSDT,KASUSDT,CFXUSDT,CHZUSDT,SUSHIUSDT,APEUSDT,COMPUSDT,SNXUSDT,LDOUSDT,CAKEUSDT,FETUSDT,RENDERUSDT,TAOUSDT,WLDUSDT,ENAUSDT,ETHFIUSDT,JUPUSDT,PYTHUSDT,JTOUSDT,EIGENUSDT,STRKUSDT,ZKUSDT,ZROUSDT,AKTUSDT,ARKMUSDT,AIXBTUSDT,GRASSUSDT,IOSTUSDT,LPTUSDT,TIAUSDT,DYMUSDT,MANTAUSDT,AEVOUSDT,WUSDT,IOUSDT,GALAUSDT,SANDUSDT,MANAUSDT,ENJUSDT,FLOWUSDT,ROSEUSDT,MINAUSDT,KAVAUSDT,THETAUSDT,EGLDUSDT,ENSUSDT,BLURUSDT,GMTUSDT,MAGICUSDT,WIFUSDT,POPCATUSDT,PNUTUSDT,BOMEUSDT,BRETTUSDT,MEWUSDT,NOTUSDT,VIRTUALUSDT,1000FLOKIUSDT,1000BONKUSDT,1000PEPEUSDT,1000SHIBUSDT,MOODENGUSDT,GOATUSDT,PENGUUSDT,DOGSUSDT,TRUMPUSDT,INJUSDT,SEIUSDT,TRXUSDT,XLMUSDT,HBARUSDT,HYPEUSDT"
 
-        // Curated 75 Liquid Mid-Cap Binance USDT-M Futures Perpetuals
-        const val DEFAULT_WATCHLIST_BINANCE =
-            "ZECUSDT,ONDOUSDT,SKYUSDT,CRVUSDT,JASMYUSDT,AXSUSDT,KASUSDT,CFXUSDT,CHZUSDT,SUSHIUSDT,APEUSDT,COMPUSDT,SNXUSDT,LDOUSDT,CAKEUSDT,FETUSDT,RENDERUSDT,TAOUSDT,WLDUSDT,PENDLEUSDT,ENAUSDT,ETHFIUSDT,JUPUSDT,PYTHUSDT,JTOUSDT,EIGENUSDT,STRKUSDT,ZKUSDT,ZROUSDT,AKTUSDT,ARKMUSDT,AIXBTUSDT,GRASSUSDT,IOSTUSDT,LPTUSDT,TIAUSDT,DYMUSDT,MANTAUSDT,AEVOUSDT,WUSDT,IOUSDT,GALAUSDT,SANDUSDT,MANAUSDT,ENJUSDT,FLOWUSDT,ROSEUSDT,MINAUSDT,KAVAUSDT,THETAUSDT,EGLDUSDT,ENSUSDT,BLURUSDT,GMTUSDT,MAGICUSDT,WIFUSDT,POPCATUSDT,PNUTUSDT,BOMEUSDT,BRETTUSDT,NEIROUSDT,MEWUSDT,TURBOUSDT,NOTUSDT,VIRTUALUSDT,1000FLOKIUSDT,1000BONKUSDT,MOODENGUSDT,GOATUSDT,ACTUSDT,PENGUUSDT,DOGSUSDT,TRUMPUSDT,INJUSDT,SEIUSDT"
+        const val DEFAULT_WATCHLIST_BINANCE = DEFAULT_WATCHLIST_BYBIT
     }
 }

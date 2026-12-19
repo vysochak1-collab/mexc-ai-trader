@@ -48,6 +48,8 @@ class MonitorService : Service() {
     @Volatile private var lastAssistRunMs: Long = 0L
     @Volatile private var lastTickEvalMs: Long = 0L
     @Volatile private var lastRestFundingSyncMs: Long = 0L
+    @Volatile private var lastSpotBarbellBull: Boolean? = null
+    @Volatile private var lastAlarm15RSentAt: Long = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -113,7 +115,7 @@ class MonitorService : Service() {
             AppRuntime.notifyListeners()
         }
 
-        val notif = buildForegroundNotification("⚡ ${ExchangeConfig.displayName(settings.exchange)} WS v28.0 P4 • ${AppRuntime.brain.detectCurrentSession()}")
+        val notif = buildForegroundNotification("⚡ ${ExchangeConfig.displayName(settings.exchange)} WS v28.1 PRO • ${AppRuntime.brain.detectCurrentSession()}")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(FG_NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
@@ -268,7 +270,7 @@ class MonitorService : Service() {
         val now = System.currentTimeMillis()
         val settings = AppRuntime.prefs.load()
         val activeEx = ExchangeConfig.normalize(settings.exchange)
-        AppRuntime.checkAndApplyWeeklyAutoCompound()
+        AppRuntime.checkAndApplyMonthlyHwmCompound()
 
         val openSignals = AppRuntime.journal.getOpenForTracking()
         val btcTick = AppRuntime.getTicker("BTCUSDT")
@@ -309,7 +311,7 @@ class MonitorService : Service() {
     private fun runPeriodicTradeAssist(now: Long, settings: AppSettings, activeEx: String): Boolean {
         if (now - lastAssistRunMs < 55_000L) return false
         lastAssistRunMs = now
-        AppRuntime.checkAndApplyWeeklyAutoCompound()
+        AppRuntime.checkAndApplyMonthlyHwmCompound()
 
         val freshOpen = AppRuntime.journal.getOpenForTracking()
         if (freshOpen.isEmpty()) return false
@@ -337,12 +339,10 @@ class MonitorService : Service() {
         if (settings.trailingStopEnabled) {
             for (sig in freshOpen) {
                 val isOpenTrail = sig.isOpenTrailStrategy()
+                val isFlush = sig.isFlush24hStrategy()
                 val isFilledNow = sig.userEntered || sig.makerFilled
-                if (isOpenTrail) {
-                    if (!isFilledNow) continue
-                } else {
-                    if (!sig.slMovedToBe || !sig.tp1HitRecorded) continue
-                }
+                if (!isFilledNow) continue
+                if (!isOpenTrail && !isFlush && (!sig.slMovedToBe || !sig.tp1HitRecorded)) continue
                 if (ExchangeConfig.normalize(sig.exchange) != activeEx) continue
                 val prevT = lastTrailingCheckMs[sig.id] ?: 0L
                 if (now - prevT < 15L * 60_000L) continue
@@ -366,44 +366,27 @@ class MonitorService : Service() {
                     val baseIn = if (sig.userEntryPrice > 0.0) sig.userEntryPrice else sig.makerEntryPrice
                     val origSlDist = abs(baseIn - sig.slPrice).coerceAtLeast(baseIn * 0.005)
                     var workTrailSig = sig
+                    val closedRNow = if (isL) (lastClosedPx - baseIn) / origSlDist else (baseIn - lastClosedPx) / origSlDist
 
                     val candidateSl: Double
                     val reasonLbl: String
-                    if (isOpenTrail) {
-                        // v28.0 P4 Exact Backtest Trailing: S1_4H_SQUEEZE = 2.6 ATR, T1_96H_NO_BEAR = 2.2 ATR
-                        val trMult = if (sig.strategy == "S1_4H_SQUEEZE") 2.6 else 2.2
+                    if (isFlush) {
+                        if (closedRNow < 1.80) continue
+                        candidateSl = lastClosedPx - atr * 1.6
+                        reasonLbl = "FLUSH 1.6 ATR"
+                    } else if (isOpenTrail) {
+                        val trMult = if (sig.canonicalEngine() == "FLAG_CONT_4H") 2.8 else 2.6
                         candidateSl = if (isL) lastClosedPx - atr * trMult else lastClosedPx + atr * trMult
-                        reasonLbl = "P4 ${String.format(Locale.US, "%.1f", trMult)} ATR"
+                        reasonLbl = "${RiskManager.engineShortTag(sig.strategy)} ${String.format(Locale.US, "%.1f", trMult)} ATR"
                     } else {
-                        val curProgR = if (isL) (curPx - baseIn) / origSlDist else (baseIn - curPx) / origSlDist
-                        val tpDist = abs(sig.tpPrice - baseIn).coerceAtLeast(origSlDist)
-                        val tpProg = if (isL) (curPx - baseIn) / tpDist else (baseIn - curPx) / tpDist
-                        val fvgTouched = sig.fvgMagnetPrice > 0.0 && (if (isL) curPx >= sig.fvgMagnetPrice else curPx <= sig.fvgMagnetPrice)
-                        val atrMult = when {
-                            fvgTouched -> 0.50
-                            sig.tp2HitRecorded -> 1.15
-                            else -> 1.00
-                        }
-                        var cSl = if (isL) curPx - atr * atrMult else curPx + atr * atrMult
-                        var rLbl = when {
-                            fvgTouched -> "FVG 0.5 ATR"
-                            sig.tp2HitRecorded -> "Runner 1.15 ATR"
-                            else -> "V5 1.0 ATR"
-                        }
-                        if ((tpProg >= 0.75 || curProgR >= 2.50) && sig.tp1Price > 0.0) {
-                            if (isL && sig.tp1Price > cSl && sig.tp1Price < curPx) {
-                                cSl = sig.tp1Price; rLbl = "Profit Lock (TP1)"
-                            } else if (!isL && sig.tp1Price < cSl && sig.tp1Price > curPx) {
-                                cSl = sig.tp1Price; rLbl = "Profit Lock (TP1)"
-                            }
-                        }
-                        candidateSl = cSl; reasonLbl = rLbl
+                        candidateSl = if (isL) curPx - atr * 1.2 else curPx + atr * 1.2
+                        reasonLbl = "Трейл 1.2 ATR"
                     }
 
                     val validTrail = if (isL) {
-                        (curPx - candidateSl >= atr * 0.35) && (isOpenTrail || sig.tpPrice <= 0.0 || candidateSl < sig.tpPrice)
+                        (curPx - candidateSl >= atr * 0.35) && (isOpenTrail || isFlush || sig.tpPrice <= 0.0 || candidateSl < sig.tpPrice)
                     } else {
-                        (candidateSl - curPx >= atr * 0.35) && (isOpenTrail || sig.tpPrice <= 0.0 || candidateSl > sig.tpPrice)
+                        (candidateSl - curPx >= atr * 0.35) && (isOpenTrail || isFlush || sig.tpPrice <= 0.0 || candidateSl > sig.tpPrice)
                     }
 
                     if (validTrail) {
@@ -425,7 +408,7 @@ class MonitorService : Service() {
                         }
                     }
 
-                    // v28.0 Turtle Pyramiding (+0.5R Add-On): fires once when open winner >= +1.80R AND trailing SL >= BE!
+                    // v28.1 Turtle Pyramiding (+0.5R Add-On): fires once when open winner >= +1.80R AND trailing SL >= BE!
                     if (isOpenTrail && settings.pyramidEnabled && !workTrailSig.pyramidTriggered) {
                         val closedR = if (isL) (lastClosedPx - baseIn) / origSlDist else (baseIn - lastClosedPx) / origSlDist
                         val effSlNow = workTrailSig.effectiveSlPrice()
@@ -605,7 +588,7 @@ class MonitorService : Service() {
                         pnlPct = 0.0,
                         pnlR = 0.0,
                         markLearned = true,
-                        note = "TTL 15m Expired (Maker Unfilled)"
+                        note = "TTL 60m Expired (Maker Unfilled)"
                     )
                     return true
                 } else {
@@ -619,26 +602,10 @@ class MonitorService : Service() {
 
             var workSig = freshSig
             var effSl = workSig.effectiveSlPrice()
-            var hitTp = if (workSig.isOpenTrailStrategy()) false else if (workSig.direction == "LONG") price >= workSig.tpPrice else price <= workSig.tpPrice
+            var hitTp = if (workSig.isOpenTrailStrategy() || workSig.isFlush24hStrategy()) false else if (workSig.direction == "LONG") price >= workSig.tpPrice else price <= workSig.tpPrice
             var hitSl = if (workSig.direction == "LONG") price <= effSl else price >= effSl
             var evalPrice = price
             var reconciledNote = ""
-
-            // Auto-eval background TRACKING signals: record structural TP1 (-> SL to BE) & TP2 (-> SL under TP1)
-            if (!workSig.userEntered && workSig.status == "TRACKING" && !hitTp && !hitSl) {
-                val isL = workSig.direction == "LONG"
-                val autoHitTp2 = workSig.tp2Price > 0.0 && !workSig.tp2HitRecorded && (if (isL) price >= workSig.tp2Price else price <= workSig.tp2Price)
-                val autoHitTp1 = workSig.tp1Price > 0.0 && !workSig.tp1HitRecorded && (if (isL) price >= workSig.tp1Price else price <= workSig.tp1Price)
-                if (autoHitTp2) {
-                    AppRuntime.journal.markAutoPartialTpHit(workSig.id, 2, workSig.tp2Price)?.let {
-                        workSig = it; effSl = workSig.effectiveSlPrice(); stateChanged = true
-                    }
-                } else if (autoHitTp1) {
-                    AppRuntime.journal.markAutoPartialTpHit(workSig.id, 1, workSig.tp1Price)?.let {
-                        workSig = it; effSl = workSig.effectiveSlPrice(); stateChanged = true
-                    }
-                }
-            }
 
             // 15m Candle Reconciliation after offline/reconnect gaps (including auto-eval TP1->BE progression!)
             if (needsCandleReconcile && allowBlockingIo && !hitTp && !hitSl) {
@@ -650,19 +617,7 @@ class MonitorService : Service() {
                     if (bSl) {
                         hitSl = true; evalPrice = effSl; reconciledNote = if (workSig.trailingSlActive) "15m Reconcile 📈 Трейл" else if (workSig.slMovedToBe) "15m Reconcile BE" else "15m Reconcile SL"; break
                     }
-                    if (!workSig.userEntered && workSig.status == "TRACKING") {
-                        if (workSig.tp1Price > 0.0 && !workSig.tp1HitRecorded && (if (isL) bar.high >= workSig.tp1Price else bar.low <= workSig.tp1Price)) {
-                            AppRuntime.journal.markAutoPartialTpHit(workSig.id, 1, workSig.tp1Price)?.let {
-                                workSig = it; effSl = workSig.effectiveSlPrice(); stateChanged = true
-                            }
-                        }
-                        if (workSig.tp2Price > 0.0 && workSig.tp1HitRecorded && !workSig.tp2HitRecorded && (if (isL) bar.high >= workSig.tp2Price else bar.low <= workSig.tp2Price)) {
-                            AppRuntime.journal.markAutoPartialTpHit(workSig.id, 2, workSig.tp2Price)?.let {
-                                workSig = it; effSl = workSig.effectiveSlPrice(); stateChanged = true
-                            }
-                        }
-                    }
-                    val bTp = if (workSig.isOpenTrailStrategy()) false else if (isL) bar.high >= workSig.tpPrice else bar.low <= workSig.tpPrice
+                    val bTp = if (workSig.isOpenTrailStrategy() || workSig.isFlush24hStrategy()) false else if (isL) bar.high >= workSig.tpPrice else bar.low <= workSig.tpPrice
                     if (bTp) {
                         hitTp = true; evalPrice = workSig.tpPrice; reconciledNote = "15m Reconcile TP"; break
                     }
@@ -735,35 +690,9 @@ class MonitorService : Service() {
                 }
             }
 
-            // v27.0 (D) Intermediate Half-Risk Cut for S2: at +0.80R before TP1, trim SL from -1.0R to -0.40R
-            if (!hitTp && !hitSl && !workSig.tp1HitRecorded && !workSig.slMovedToBe && workSig.strategy == "S2_MTF_4H_SWING_CONT") {
-                val origSlD = abs(baseEntry - workSig.slPrice).coerceAtLeast(baseEntry * 0.005)
-                val liveR = if (workSig.direction == "LONG") (price - baseEntry) / origSlD else (baseEntry - price) / origSlD
-                if (liveR >= 0.80) {
-                    val halfSl = if (workSig.direction == "LONG") baseEntry - origSlD * 0.40 else baseEntry + origSlD * 0.40
-                    AppRuntime.journal.updateTrailingSl(workSig.id, halfSl, "S2 -0.4R Захист")?.let {
-                        workSig = it; effSl = workSig.effectiveSlPrice(); stateChanged = true
-                    }
-                }
-            }
-
-            // v27.0 (B) 10h Time-Stop for sluggish S1/S4 trades that never hit TP1 and sit <= +0.10R
             val ageMs = now - holdRefTs
-            val origSlForTs = abs(baseEntry - workSig.slPrice).coerceAtLeast(baseEntry * 0.005)
-            val curRForTs = if (workSig.direction == "LONG") (price - baseEntry) / origSlForTs else (baseEntry - price) / origSlForTs
-            val sluggishTimeStop = !hitTp && !hitSl &&
-                (workSig.strategy == "S1_NY_PM_FUNDING_DRIFT" || workSig.strategy == "S4_ASIA_RANGE_REVERT") &&
-                !workSig.tp1HitRecorded &&
-                ageMs >= 10L * 3600L * 1000L &&
-                curRForTs <= 0.10
-
-            if (sluggishTimeStop && workSig.userEntered && !workSig.exitWarnSent) {
-                triggerEarlyExitWarning(workSig, settings, "⏳ Тайм-стоп 10h: млявий рух (${String.format(Locale.US, "%+.2f", curRForTs)}R)", curRForTs * (origSlForTs / baseEntry) * 100.0)
-                stateChanged = true
-            }
-
             val sigMaxHoldMs = freshSig.maxHoldHours.coerceIn(24, 240).toLong() * 3600L * 1000L
-            val expiredHold = (ageMs >= sigMaxHoldMs) || (sluggishTimeStop && !workSig.userEntered)
+            val expiredHold = ageMs >= sigMaxHoldMs
 
             if (hitTp || hitSl || expiredHold) {
                 val finalPx = evalPrice
@@ -807,14 +736,24 @@ class MonitorService : Service() {
                     lastObExitCheckMs.remove(freshSig.id)
                     lastTrailingCheckMs.remove(freshSig.id)
                     AppRuntime.ioExecutor.execute {
-                        if (updated.learned) AppRuntime.brain.learnFromOutcome(updated.copy(learned = false), AppRuntime.journal)
-                        val stats = AppRuntime.journal.getSummaryStats()
+                        AppRuntime.journal.recalculateOpenRiskPlans(settings)
+                        val stats = AppRuntime.journal.getSummaryStats(settings)
+                        val engState = AppRuntime.journal.getEngineState(updated.strategy)
                         AppRuntime.telegram.sendOutcome(
                             settings = settings,
                             s = updated,
                             wrPct = stats.optDouble("winrate", 0.0),
-                            learnedCount = AppRuntime.brain.toBrainJson().optInt("learnedTrades", 0)
+                            engState = engState
                         )
+                        val ddNow = AppRuntime.journal.getDdBrakeStatus(settings)
+                        if (ddNow.alarm15RActive && (System.currentTimeMillis() - lastAlarm15RSentAt) >= 12L * 3600L * 1000L) {
+                            lastAlarm15RSentAt = System.currentTimeMillis()
+                            AppRuntime.telegram.sendHtml(
+                                settings,
+                                "<b>🚨 ТРИВОГА ПРОСАДКИ (${String.format(Locale.US, "%.1f", ddNow.ddRFromPeak)}R від піку)!</b>\nУвімкнено <b>${ddNow.brakeLabel}</b>. Перевірте журнал і виконання ордерів."
+                            )
+                            pushAdvisoryNotification(updated, "🚨 Просадка ${String.format(Locale.US, "%.1f", ddNow.ddRFromPeak)}R! DD-Brake активний")
+                        }
                     }
                     return true
                 }
@@ -881,13 +820,30 @@ class MonitorService : Service() {
 
             val nowScanMs = System.currentTimeMillis()
             val closedBtcForRegime = if (btc1h.size >= 3 && btc1h.last().time + 3_600_000L > nowScanMs - 5_000L) btc1h.dropLast(1) else btc1h
-            val macroRegime = MarketRegimeEngine.detectMacroRegime(closedBtcForRegime, altBreadth, settings.s2TargetRr)
+            val macroRegime = MarketRegimeEngine.detectMacroRegime(closedBtcForRegime, altBreadth, 3.0)
             AppRuntime.currentRegime = macroRegime
 
-            val (ddShieldActive, ddR, consLosses) = AppRuntime.journal.getDrawdownShieldState()
-            val baseSlots = if (ddShieldActive && settings.ddShieldEnabled) minOf(3, settings.maxSlots) else settings.maxSlots
-            val effMaxSlots = baseSlots
-            val effMaxSameDir = if (ddShieldActive && settings.ddShieldEnabled) minOf(2, settings.maxSameDir) else settings.maxSameDir
+            val btc1d = AppRuntime.api.fetchKlines("BTCUSDT", "1d", 70, exchange = scanExchange)
+            val liveBtcPx = AppRuntime.getTicker("BTCUSDT")?.lastPrice ?: closedBtcForRegime.lastOrNull()?.close ?: 0.0
+            if (btc1d.size >= 35) {
+                val sb = AppRuntime.brain.computeSpotBarbellStatus(btc1d, liveBtcPx, nowScanMs)
+                AppRuntime.spotBarbell = sb
+                val prevBull = lastSpotBarbellBull
+                if (prevBull != null && prevBull != sb.btcDailyBull) {
+                    AppRuntime.ioExecutor.execute {
+                        AppRuntime.telegram.sendHtml(
+                            settings,
+                            "<b>📊 ЗМІНА РЕЖИМУ СПОТ-ШТАНГИ (BTC 1D):</b>\n${sb.labelUk}"
+                        )
+                    }
+                }
+                lastSpotBarbellBull = sb.btcDailyBull
+            }
+
+            val ddBrake = AppRuntime.journal.getDdBrakeStatus(settings)
+            val engineStates = AppRuntime.journal.getEngineLearningStates()
+            val effMaxSlots = settings.maxSlots.coerceIn(1, 10)
+            val effMaxPerEngine = settings.maxSameDir.coerceIn(1, 5)
 
             val rawWatchlist = settings.watchlistCsv
                 .split(",")
@@ -895,15 +851,15 @@ class MonitorService : Service() {
                 .filter { it.endsWith("USDT") }
                 .distinct()
 
-            var skippedMajors = 0
-            val baseWatchlist = if (settings.excludeMajorsAndTradFi) {
+            var skippedTradFi = 0
+            val baseWatchlist = if (settings.excludeTradFi) {
                 rawWatchlist.filter { sym ->
                     val excl = AssetFilter.isExcluded(sym)
-                    if (excl) skippedMajors++
+                    if (excl) skippedTradFi++
                     !excl
                 }
             } else {
-                rawWatchlist
+                rawWatchlist.filter { it != "BTCUSDT" }
             }
 
             var hotAddedCount = 0
@@ -914,7 +870,7 @@ class MonitorService : Service() {
                     .filter { t ->
                         t.symbol.endsWith("USDT") &&
                             !baseSet.contains(t.symbol) &&
-                            (!settings.excludeMajorsAndTradFi || !AssetFilter.isExcluded(t.symbol)) &&
+                            (!settings.excludeTradFi || !AssetFilter.isExcluded(t.symbol)) &&
                             t.volume24h >= settings.minVolume24hUsd
                     }
                     .sortedByDescending { it.volume24h }
@@ -934,22 +890,16 @@ class MonitorService : Service() {
                         sem.withPermit {
                             if (!AppRuntime.scannerRunning.get() || AppRuntime.activeExchange() != scanExchange) return@withPermit null
                             if (AppRuntime.journal.hasRecentSignal(sym)) return@withPermit null
-
                             if (AssetFilter.isDelisted(sym)) return@withPermit null
-                            val preTick = tickersSnap[sym] ?: tickersSnap[ExchangeConfig.toLinearContractSymbol(sym)]
-                            if (tickersSnap.size >= 40 && (preTick == null || preTick.lastPrice <= 0.0)) {
-                                return@withPermit null
-                            }
-                            if (preTick != null && preTick.volume24h > 0.0 && preTick.volume24h < settings.minVolume24hUsd) {
-                                return@withPermit null
-                            }
 
-                            // v28.0 Fast 250-Coin Scan: fetch 1H+4H first (2m/10m cached), fetch OB/OI ONLY on triggered breakouts!
-                            val c1h = if (sym == "BTCUSDT") btc1h else AppRuntime.api.fetchKlines(sym, "1h", 210, exchange = scanExchange)
+                            val preTick = tickersSnap[sym] ?: tickersSnap[ExchangeConfig.toLinearContractSymbol(sym)]
+                            if (tickersSnap.size >= 40 && (preTick == null || preTick.lastPrice <= 0.0)) return@withPermit null
+                            if (preTick != null && preTick.volume24h > 0.0 && preTick.volume24h < settings.minVolume24hUsd) return@withPermit null
+
+                            val c1h = AppRuntime.api.fetchKlines(sym, "1h", 210, exchange = scanExchange)
                             if (c1h.size < 60) return@withPermit null
                             val c4h = AppRuntime.api.fetchKlines(sym, "4h", 60, exchange = scanExchange)
-                            val tick = tickersSnap[sym] ?: tickersSnap[ExchangeConfig.toLinearContractSymbol(sym)]
-                            val mexcSym = tick?.mexcSymbol ?: AppRuntime.api.toExchangePair(sym, settings.exchange)
+                            val mexcSym = preTick?.mexcSymbol ?: AppRuntime.api.toExchangePair(sym, settings.exchange)
 
                             val preCand = AppRuntime.brain.evaluateSymbol(
                                 symbol = sym,
@@ -957,38 +907,25 @@ class MonitorService : Service() {
                                 candles1h = c1h,
                                 candles4h = c4h,
                                 btc1h = btc1h,
-                                ticker = tick,
-                                obImbalance = 0.0,
-                                altBreadth = altBreadth,
+                                ticker = preTick,
                                 settings = settings,
-                                fundingHistoryBps = emptyList(),
-                                ddShieldActive = ddShieldActive,
-                                openSlots = AppRuntime.journal.countOpenSlots(),
+                                ddBrake = ddBrake,
+                                engineStates = engineStates,
                                 macroRegime = macroRegime,
-                                obSnapshot = null,
-                                oiDeltaPct = 0.0,
-                                btcLivePrice = AppRuntime.getTicker("BTCUSDT")?.lastPrice ?: 0.0
+                                btcLivePrice = liveBtcPx
                             )
                             delay(10L)
-                            if (preCand != null && AppRuntime.brain.passesThreshold(preCand, settings, ddShieldActive, macroRegime.thresholdBoost)) {
-                                // Only now fetch live L2 Order Book spread + OI delta for actual breakout candidates!
+                            if (preCand != null) {
                                 val obSnap = AppRuntime.api.fetchOrderBookSnapshot(sym, scanExchange)
                                 if (obSnap.spreadPct > 0.0 && obSnap.spreadPct > settings.maxSpreadPct) {
                                     return@withPermit null
                                 }
                                 val oiDelta = AppRuntime.api.fetchOiDelta1hPct(sym, scanExchange)
-                                val enriched = preCand.copy(
+                                preCand.copy(
                                     obImbalance = obSnap.imbalance,
                                     spreadPct = obSnap.spreadPct,
                                     oiDeltaPct = oiDelta
                                 )
-                                if (settings.m15KnifeGuardEnabled) {
-                                    val c15 = AppRuntime.api.fetchKlines(sym, "15m", 24, exchange = scanExchange)
-                                    if (!AppRuntime.brain.passes15mAntiKnife(c15, enriched.direction)) {
-                                        return@withPermit null
-                                    }
-                                }
-                                enriched
                             } else null
                         }
                     }
@@ -998,96 +935,61 @@ class MonitorService : Service() {
             if (AppRuntime.activeExchange() != scanExchange) return
             candidates.sortByDescending { AppRuntime.brain.rankScore(it) }
 
-            var openSlots = AppRuntime.journal.countOpenSlots()
-            var openLongs = AppRuntime.journal.countOpenByDirection("LONG")
-            var openShorts = AppRuntime.journal.countOpenByDirection("SHORT")
-            var openLongBeta = AppRuntime.journal.sumOpenBtcBetaByDirection("LONG")
-            var openShortBeta = AppRuntime.journal.sumOpenBtcBetaByDirection("SHORT")
-            val effMaxDirBeta = if (ddShieldActive && settings.ddShieldEnabled) minOf(1.85, settings.maxDirBtcBeta) else settings.maxDirBtcBeta
+            val hardCap = effMaxSlots + (if (settings.beSlotUnlockEnabled) 3 else 0)
+            var openTotal = AppRuntime.journal.countOpenTotal()
+            var openRiskSlots = AppRuntime.journal.countOpenRiskSlots(settings.beSlotUnlockEnabled)
             val dailyFilled = AppRuntime.journal.countFilledOrConfirmedLast24h()
-            var sniperBypassUsed = AppRuntime.journal.countSniperBypassLast24h()
-            val maxSniperBypassPer24h = 3
+            var dailyUsed = dailyFilled
             var admittedCount = 0
-            var sniperAdmitted = 0
+
             val dailyLossState = AppRuntime.journal.getDailyLossState(settings.depositUsdt, settings.dailyLossCapR, settings.dailyLossCapPct)
             val dailyCapBlocked = settings.dailyLossCapEnabled && dailyLossState.active
             val macroStatus = MacroNewsGuard.evaluate()
             val macroBlocked = settings.macroNewsGuardEnabled && macroStatus.inBlackout
-
-            val openSymbolsSet = AppRuntime.journal.getOpenForTracking().map { it.symbol }.toHashSet()
             val localHour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
             val sleepBlocked = settings.sleepGuardEnabled && (localHour in 0..7)
+            val openSymbolsSet = AppRuntime.journal.getOpenForTracking().map { it.symbol }.toHashSet()
 
             for (cand in candidates) {
                 if (dailyCapBlocked || macroBlocked || sleepBlocked) break
-                if (AppRuntime.journal.checkV269EntryBlockReason(cand) != null) continue
-                if (!cand.passesMinGrade(settings.minSignalGrade)) continue
                 if (openSymbolsSet.contains(cand.symbol)) continue
-                if (openSlots >= effMaxSlots) break
-                if (cand.direction == "LONG" && openLongs >= effMaxSameDir) continue
-                if (cand.direction == "SHORT" && openShorts >= effMaxSameDir) continue
+                if (openTotal >= hardCap || openRiskSlots >= effMaxSlots) break
+                if (dailyUsed >= settings.dailyTarget) break
 
-                // Portfolio Net BTC-Beta Cap: prevents 3 simultaneous 2x-beta correlated bets in one direction!
-                val candBetaExp = cand.btcPortfolioExposure()
-                if (settings.btcCorrGuardEnabled && !cand.isOpenTrailStrategy()) {
-                    if (cand.direction == "LONG" && openLongs > 0 && openLongBeta + candBetaExp > effMaxDirBeta) continue
-                    if (cand.direction == "SHORT" && openShorts > 0 && openShortBeta + candBetaExp > effMaxDirBeta) continue
-                }
+                val engRiskCnt = AppRuntime.journal.countOpenRiskByEngine(cand.strategy, settings.beSlotUnlockEnabled)
+                if (engRiskCnt >= effMaxPerEngine) continue
 
-                val overDailyCap = dailyFilled >= settings.dailyTarget
-                var finalCand = cand
-                if (overDailyCap) {
-                    val canSniperBypass = settings.sniperBypassEnabled &&
-                        cand.isSniperBypassEligible() &&
-                        sniperBypassUsed < maxSniperBypassPer24h
-                    if (!canSniperBypass) {
-                        continue
-                    }
-                    finalCand = cand.copy(
-                        sniperBypass = true,
-                        note = "🎯 A+ SNIPER NY_PM Bypass (поверх ліміту)"
-                    )
-                    sniperBypassUsed++
-                    sniperAdmitted++
-                }
-
-                AppRuntime.journal.addOrUpdateSignal(finalCand)
-                openSymbolsSet.add(finalCand.symbol)
-                AppRuntime.selectedOverlaySignalId = finalCand.id
+                AppRuntime.journal.addOrUpdateSignal(cand)
+                openSymbolsSet.add(cand.symbol)
+                AppRuntime.selectedOverlaySignalId = cand.id
                 admittedCount++
-                openSlots++
-                if (finalCand.direction == "LONG") {
-                    openLongs++
-                    openLongBeta += candBetaExp
-                } else {
-                    openShorts++
-                    openShortBeta += candBetaExp
-                }
+                openTotal++
+                openRiskSlots++
+                dailyUsed++
 
-                AppRuntime.telegram.sendNewSignal(settings, finalCand)
-                pushSignalNotification(finalCand)
+                AppRuntime.telegram.sendNewSignal(settings, cand)
+                pushSignalNotification(cand)
                 AppRuntime.notifyListeners()
             }
 
-            // Immediately subscribe WebSocket high-freq stream to any newly admitted signals!
             syncWsSubscriptions()
-
             AppRuntime.api.clearExpiredCache()
             val durMs = System.currentTimeMillis() - startMs
             AppRuntime.lastScanTime = System.currentTimeMillis()
             AppRuntime.lastScanDurationMs = durMs
             val sess = AppRuntime.brain.detectCurrentSession()
-            val ddReason = if (consLosses >= 3 && ddR > -3.5) "${consLosses}L" else "${String.format(Locale.US, "%.1f", ddR)}R"
-            val shieldTag = if (ddShieldActive && settings.ddShieldEnabled) " • 🛡 DD($ddReason)" else ""
+            val brakeTag = if (settings.ddBrakeEnabled && ddBrake.brakeMult < 0.99) " • 🛡 ${ddBrake.brakeLabel}" else ""
             val dCapTag = if (dailyCapBlocked) " • 🛑 ДЕНЬ СТОП (${String.format(Locale.US, "%.1f", dailyLossState.sumR24h)}R)" else ""
             val macroTag = if (macroBlocked) " • 📰 МАКРО-ПАУЗА (${macroStatus.activeEventName})" else ""
-            val sniperTag = if (sniperAdmitted > 0) " (+${sniperAdmitted}🎯)" else ""
+            val sleepTag = if (sleepBlocked) " • 🌙 СОН 00–08" else ""
             val secTxt = String.format(Locale.US, "%.1fс", durMs / 1000.0)
-            val skipTag = if (skippedMajors > 0) " • Відсіяно: $skippedMajors" else ""
+            val skipTag = if (skippedTradFi > 0) " • Блок TradFi: $skippedTradFi" else ""
             val hotTag = if (hotAddedCount > 0) " (+${hotAddedCount}🔥)" else ""
             val wsTag = if (AppRuntime.wsConnected) "⚡WS" else "REST"
-            AppRuntime.lastScanStatus = "OK ($exLabel $wsTag • $sess • ${macroRegime.labelUk} • $secTxt) • Пул: ${watchlist.size}$hotTag • Канд: ${candidates.size} • Відібрано: $admittedCount$sniperTag$skipTag$shieldTag$dCapTag$macroTag"
-            updateForegroundNotification("$wsTag • ${macroRegime.labelUk} ($sess) • Слоти $openSlots/$effMaxSlots • Fill24h $dailyFilled/${settings.dailyTarget}")
+            val beUnlocked = AppRuntime.journal.countOpenBeUnlocked()
+            val beTag = if (beUnlocked > 0 && settings.beSlotUnlockEnabled) " (+${beUnlocked}🔓БУ)" else ""
+            AppRuntime.lastScanStatus = "OK ($exLabel $wsTag • $sess • $secTxt) • Пул: ${watchlist.size}$hotTag • Канд: ${candidates.size} • Відібрано: $admittedCount$skipTag$brakeTag$dCapTag$macroTag$sleepTag"
+            updateForegroundNotification("$wsTag • Ризик-слоти $openRiskSlots/$effMaxSlots$beTag • 24h $dailyUsed/${settings.dailyTarget}")
             AppRuntime.notifyListeners()
         } finally {
             scanInProgress.set(false)
@@ -1144,7 +1046,7 @@ class MonitorService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CH_FOREGROUND)
-            .setContentTitle("${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI Trader v28.0 P4 PRO")
+            .setContentTitle("${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI Trader v28.1 3-Engine PRO")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setOngoing(true)
@@ -1163,15 +1065,12 @@ class MonitorService : Service() {
             this, s.id.hashCode(), openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val probStr = String.format(Locale.US, "%.1f%%", s.aiProb * 100.0)
         val marginStr = String.format(Locale.US, "%.1f", s.marginUsdt)
         val sizeStr = String.format(Locale.US, "%.0f", s.positionSizeUsdt)
-        val rrTag = if (s.targetRr >= 2.0) "1:${String.format(Locale.US, "%.1f", s.targetRr).replace(".0", "")} SWING" else "P_S86"
-        val isPriority = s.riskGrade.startsWith("A") || s.sniperBypass
-        val chanId = if (isPriority) CH_SIGNALS else CH_SIGNALS_STD
-        val notif = NotificationCompat.Builder(this, chanId)
-            .setContentTitle("${if (s.sniperBypass) "🎯 SNIPER " else "⚡ "}${s.symbol} ${s.direction} ${s.aiLeverage}x • $rrTag ($probStr)")
-            .setContentText("${if (s.entryTimingStatus == "PLACE_NOW") "🎯 РОЗМІСТИ ОРДЕР ЗАРАЗ! " else ""}Ціль: ${s.tpReason} | Маржа $$marginStr | Поз $$sizeStr")
+        val engTag = RiskManager.engineShortTag(s.strategy)
+        val notif = NotificationCompat.Builder(this, CH_SIGNALS)
+            .setContentTitle("⚡ ${s.symbol} ${s.direction} ${s.aiLeverage}x • $engTag (${String.format(Locale.US, "%.2f", s.riskPct)}%)")
+            .setContentText("${if (s.entryTimingStatus == "PLACE_NOW") "🎯 РОЗМІСТИ ОРДЕР ЗАРАЗ! " else ""}Вихід: ${s.tpReason} | Маржа $$marginStr | Поз $$sizeStr")
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -1189,7 +1088,7 @@ class MonitorService : Service() {
         )
         val notif = NotificationCompat.Builder(this, CH_SIGNALS)
             .setContentTitle(title)
-            .setContentText("${s.strategy} | ${s.tradeAdvisory}")
+            .setContentText("${s.canonicalEngine()} | ${s.tradeAdvisory}")
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)

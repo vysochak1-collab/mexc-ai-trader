@@ -188,7 +188,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        AppRuntime.ioExecutor.execute { AppRuntime.checkAndApplyWeeklyAutoCompound() }
+        AppRuntime.ioExecutor.execute { AppRuntime.checkAndApplyMonthlyHwmCompound() }
         val sym = AppRuntime.activeChartSymbol
         if (chartTabVisible && sym.isNotBlank()) {
             chartLiveStream?.subscribe(sym, AppRuntime.activeExchange())
@@ -278,7 +278,7 @@ class MainActivity : AppCompatActivity() {
                         } catch (_: Exception) {}
                     }
                     if (chartTabVisible) {
-                        val curSym = AppRuntime.activeChartSymbol.ifBlank { "ZECUSDT" }
+                        val curSym = AppRuntime.activeChartSymbol.ifBlank { "ETHUSDT" }
                         chartLiveStream?.subscribe(curSym, updated.exchange)
                     }
                 }
@@ -304,7 +304,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun resetMidCapWatchlist() {
-            val updated = AppRuntime.prefs.resetToMidCapWatchlist()
+            val updated = AppRuntime.prefs.resetToDefaultWatchlist()
             val exName = ExchangeConfig.displayName(updated.exchange)
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
@@ -322,7 +322,7 @@ class MainActivity : AppCompatActivity() {
                     if (!isFinishing && !isDestroyed) {
                         Toast.makeText(
                             this@MainActivity,
-                            "🧹 Очищено $cnt записів журналу (Telegram, депозит і ваги ШІ збережено)",
+                            "🧹 Очищено $cnt записів журналу (Telegram, депозит і Сейф збережено)",
                             Toast.LENGTH_LONG
                         ).show()
                         pushStateToJs()
@@ -362,17 +362,47 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun setMinSignalGrade(grade: String) {
+        fun setReinvestShare(sharePct: Double) {
             AppRuntime.ioExecutor.execute {
-                val updated = AppRuntime.prefs.updateMinSignalGrade(grade)
+                val updated = AppRuntime.updateReinvestShare(sharePct)
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
-                        val lbl = when (updated.minSignalGrade) {
-                            "A_ONLY" -> "Лише A / A+"
-                            "B_PLUS" -> "B+ (без C)"
-                            else -> "Усі грейди"
-                        }
-                        Toast.makeText(this@MainActivity, "⭐ Фільтр грейду: $lbl", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            this@MainActivity,
+                            "💎 Реінвест HWM: ${updated.weeklyCompoundSharePct.toInt()}% у роботу / ${100 - updated.weeklyCompoundSharePct.toInt()}% у Сейф",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        pushStateToJs()
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun setVaultUsdt(amountUsdt: Double) {
+            AppRuntime.ioExecutor.execute {
+                val updated = AppRuntime.updateVaultUsdt(amountUsdt)
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "🏦 Сейф оновлено: $${String.format(Locale.US, "%.2f", updated.vaultUsdt)}",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        pushStateToJs()
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun toggleEngine(engine: String, enabled: Boolean) {
+            AppRuntime.ioExecutor.execute {
+                AppRuntime.updateEngineToggle(engine, enabled)
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        val st = if (enabled) "УВІМКНЕНО" else "ВИМКНЕНО"
+                        Toast.makeText(this@MainActivity, "⚙️ $engine: $st", Toast.LENGTH_SHORT).show()
                         pushStateToJs()
                     }
                 }
@@ -382,7 +412,7 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun applyWeeklyProfit(amountUsdt: Double, mode: String) {
             AppRuntime.ioExecutor.execute {
-                val (_, msg) = AppRuntime.applyEditableWeeklyProfit(amountUsdt, mode)
+                val (_, msg) = AppRuntime.applyEditableMonthlyProfit(amountUsdt, mode)
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
                         Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
@@ -395,27 +425,14 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun resetDdShield() {
             AppRuntime.ioExecutor.execute {
-                AppRuntime.resetDrawdownShield()
+                AppRuntime.resetDrawdownAndGuards()
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
                         Toast.makeText(
                             this@MainActivity,
-                            "🛡 Drawdown Shield скинуто! Поріг та слоти відновлено.",
+                            "🛡 DD-Brake, 3-SL Guard та HWM скинуто!",
                             Toast.LENGTH_SHORT
                         ).show()
-                        pushStateToJs()
-                    }
-                }
-            }
-        }
-
-        @JavascriptInterface
-        fun retrainGbdtNow() {
-            AppRuntime.ioExecutor.execute {
-                val msg = AppRuntime.brain.retrainGbdtNow(AppRuntime.journal)
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) {
-                        Toast.makeText(this@MainActivity, "🌳 $msg", Toast.LENGTH_LONG).show()
                         pushStateToJs()
                     }
                 }
@@ -442,7 +459,6 @@ class MainActivity : AppCompatActivity() {
                     val c1h = if (interval == "1h" && candles.size >= 200) candles else AppRuntime.api.fetchKlines(norm, "1h", 210, exchange = chartEx)
                     val c4h = if (interval == "4h") candles else AppRuntime.api.fetchKlines(norm, "4h", 60, exchange = chartEx)
                     val btc1h = if (norm == "BTCUSDT") c1h else AppRuntime.api.fetchKlines("BTCUSDT", "1h", 200, exchange = chartEx)
-                    val fHist = AppRuntime.api.fetchFundingHistoryBps(norm, chartEx)
                     if (AppRuntime.latestTickers.isEmpty()) {
                         AppRuntime.replaceTickersAtomic(AppRuntime.api.fetchAllTickers(chartEx))
                     }
@@ -459,10 +475,11 @@ class MainActivity : AppCompatActivity() {
                     val breadth = if (tickersSnap.isNotEmpty()) green.toDouble() / tickersSnap.size else 0.5
 
                     val settings = AppRuntime.prefs.load()
-                    val (ddActive, _, _) = AppRuntime.journal.getDrawdownShieldState()
+                    val ddBrake = AppRuntime.journal.getDdBrakeStatus(settings)
+                    val engineStates = AppRuntime.journal.getEngineLearningStates()
                     val nowChartMs = System.currentTimeMillis()
                     val closedBtcChart = if (btc1h.size >= 3 && btc1h.last().time + 3_600_000L > nowChartMs - 5_000L) btc1h.dropLast(1) else btc1h
-                    val macroRegime = MarketRegimeEngine.detectMacroRegime(closedBtcChart, breadth, settings.s2TargetRr)
+                    val macroRegime = MarketRegimeEngine.detectMacroRegime(closedBtcChart, breadth, 3.0)
                     AppRuntime.currentRegime = macroRegime
 
                     val evalSig = AppRuntime.brain.evaluateSymbol(
@@ -472,17 +489,12 @@ class MainActivity : AppCompatActivity() {
                         candles4h = c4h,
                         btc1h = btc1h,
                         ticker = tick,
-                        obImbalance = obImb,
-                        altBreadth = breadth,
                         settings = settings,
-                        fundingHistoryBps = fHist,
-                        ddShieldActive = ddActive,
-                        openSlots = AppRuntime.journal.countOpenSlots(),
+                        ddBrake = ddBrake,
+                        engineStates = engineStates,
                         macroRegime = macroRegime,
-                        obSnapshot = obSnap,
-                        oiDeltaPct = oiDelta,
                         btcLivePrice = AppRuntime.getTicker("BTCUSDT")?.lastPrice ?: 0.0
-                    )
+                    )?.copy(obImbalance = obImb, spreadPct = obSnap.spreadPct, oiDeltaPct = oiDelta)
 
                     val activeUserSig = AppRuntime.journal.getActiveUserTrades().firstOrNull { it.symbol == norm }
                     val cArr = JSONArray()
@@ -501,7 +513,7 @@ class MainActivity : AppCompatActivity() {
                         put("obImbalance", obImb)
                         put("assetExclusionTag", AssetFilter.exclusionTag(norm))
                         put("currentSession", AppRuntime.brain.detectCurrentSession())
-                        put("effectiveThreshold", AppRuntime.brain.effectiveThreshold(AppRuntime.brain.detectCurrentSession(), settings, ddActive, macroRegime.thresholdBoost))
+                        put("effectiveThreshold", 0.62)
                         put("marketRegime", macroRegime.toJson())
                         val closed1hChart = if (c1h.size >= 3 && c1h.last().time + 3_600_000L > nowChartMs - 5_000L) c1h.dropLast(1) else c1h
                         val closed4hChart = if (c4h.size >= 3 && c4h.last().time + 14_400_000L > nowChartMs - 5_000L) c4h.dropLast(1) else c4h
@@ -521,7 +533,7 @@ class MainActivity : AppCompatActivity() {
                         }
                         if (evalSig != null) {
                             put("evaluatedSignal", evalSig.toJson())
-                            put("passesAllFilters", AppRuntime.brain.passesThreshold(evalSig, settings, ddActive, macroRegime.thresholdBoost))
+                            put("passesAllFilters", true)
                         }
                         if (activeUserSig != null) put("activeTrade", activeUserSig.toJson())
                     }
@@ -705,12 +717,12 @@ class MainActivity : AppCompatActivity() {
         fun exportAiBundle() {
             AppRuntime.ioExecutor.execute {
                 try {
-                    val bundleJson = AppRuntime.brain.exportExperienceBundle(AppRuntime.journal)
+                    val bundleJson = AppRuntime.brain.exportExperienceBundle(AppRuntime.journal, AppRuntime.prefs.load())
                     val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
                     val expDir = File(cacheDir, "exports").apply { mkdirs() }
-                    val outFile = File(expDir, "mexc_ai_v25_experience_$stamp.json")
+                    val outFile = File(expDir, "mexc_ai_v28_1_journal_$stamp.json")
                     outFile.writeText(bundleJson)
-                    shareFile(outFile, "Експорт 4-Core досвіду ШІ (Передача на інший телефон)")
+                    shareFile(outFile, "Експорт журналу v28.1 (Передача на інший телефон)")
                 } catch (e: Exception) {
                     runOnUiThread {
                         Toast.makeText(this@MainActivity, "Помилка експорту: ${e.message}", Toast.LENGTH_LONG).show()
@@ -751,23 +763,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun exportBrainForGithub() {
-            AppRuntime.ioExecutor.execute {
-                try {
-                    val brainJson = AppRuntime.brain.toBrainJson().toString(2)
-                    val expDir = File(cacheDir, "exports").apply { mkdirs() }
-                    val outFile = File(expDir, "v22_android_core_brain.json")
-                    outFile.writeText(brainJson)
-                    shareFile(outFile, "v22_android_core_brain.json (Для GitHub assets/)")
-                } catch (e: Exception) {
-                    runOnUiThread {
-                        Toast.makeText(this@MainActivity, "Помилка експорту: ${e.message}", Toast.LENGTH_LONG).show()
-                    }
-                }
-            }
-        }
-
-        @JavascriptInterface
         fun importAiBundle(merge: Boolean) {
             runOnUiThread {
                 pendingImportMerge = merge
@@ -786,7 +781,7 @@ class MainActivity : AppCompatActivity() {
                 AppRuntime.wsTicksCount.set(0L)
             }
             AppRuntime.ioExecutor.execute {
-                AppRuntime.journal.recalculateOpenRiskPlans(savedSettings, AppRuntime.brain.toBrainJson())
+                AppRuntime.journal.recalculateOpenRiskPlans(savedSettings)
                 AppRuntime.notifyListeners()
             }
             runOnUiThread {
@@ -819,7 +814,7 @@ class MainActivity : AppCompatActivity() {
                 val ramStr = String.format(Locale.US, "%.0f/%.0f MB", ram.optDouble("usedMb", 0.0), ram.optDouble("maxMb", 0.0))
                 val (ok, detail) = AppRuntime.telegram.sendHtmlDetailed(
                     testSettings,
-                    "<b>✅ ${ExchangeConfig.displayName(testSettings.exchange)} AI Trader v${BuildConfig.VERSION_NAME} підключено!</b>\n🕒 Сесія: ${AppRuntime.brain.detectCurrentSession()}\n🧠 4-Core AI | RAM: $ramStr\n💻 PC Bridge: ${AppRuntime.pcServerUrl.ifBlank { "Запустіть сканер" }}",
+                    "<b>✅ ${ExchangeConfig.displayName(testSettings.exchange)} AI Trader v${BuildConfig.VERSION_NAME} підключено!</b>\n🕒 Сесія: ${AppRuntime.brain.detectCurrentSession()}\n⚡ 3-Engine PRO (2.5% + DD-Brake + 3-SL Guard • 50% HWM) | RAM: $ramStr\n💻 PC Bridge: ${AppRuntime.pcServerUrl.ifBlank { "Запустіть сканер" }}",
                     force = true
                 )
                 if (ok && (effToken != saved.telegramBotToken || effChat != saved.telegramChatId)) {

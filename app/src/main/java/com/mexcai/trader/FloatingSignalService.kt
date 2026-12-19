@@ -132,7 +132,7 @@ class FloatingSignalService : Service() {
         }
 
         titleText = TextView(this).apply {
-            text = "⚡ ${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI v28.0 P4"
+            text = "⚡ ${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI v28.1 3-Engine"
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
@@ -466,12 +466,13 @@ class FloatingSignalService : Service() {
         val evTxt = "$evSign${String.format(Locale.US, "%.2f", sig.expectedEvR)}R"
         val settings = AppRuntime.prefs.load()
         val sized = if (sig.positionSizeUsdt <= 0.0) {
-            val dd = AppRuntime.journal.getDrawdownShieldState().first
-            sig.withRiskPlan(RiskManager.calculateForSignal(sig, settings, dd, AppRuntime.journal.countOpenSlots(), AppRuntime.buildAiRiskProfile(sig.strategy, sig.session, sig.exchange, settings)))
+            val dd = AppRuntime.journal.getDdBrakeStatus(settings)
+            val es = AppRuntime.journal.getEngineState(sig.strategy)
+            sig.withRiskPlan(RiskManager.calculateForSignal(sig, settings, dd, es))
         } else sig
         currentSignal = sized
 
-        titleText?.text = "${if (sized.sniperBypass) "🎯 " else ""}${sized.symbol} $dirTag ${sized.aiLeverage}x ($aiPct)"
+        titleText?.text = "${sized.symbol} $dirTag ${sized.aiLeverage}x (${sized.canonicalEngine()})"
 
         val statusBadge = when {
             sized.userEntered -> "✅ В УГОДІ"
@@ -479,7 +480,7 @@ class FloatingSignalService : Service() {
             else -> sized.status
         }
         val rTxt = String.format(Locale.US, "%.2f", sized.effectiveBtcCorr()) + "/β-" + String.format(Locale.US, "%.1f", sized.btcBetaDown)
-        val rrBadge = if (sized.targetRr >= 2.0) "🔥1:${String.format(Locale.US, "%.1f", sized.targetRr).replace(".0", "")}" else "P_S86"
+        val rrBadge = if (sized.isFlush24hStrategy()) "🌊 24H" else if (sized.isInBreakeven()) "🔓 БУ" else "📈 Трейл"
         val regBadge = MarketRegimeSnapshot.shortBadge(sized.marketRegime)
         val advPart = if (sized.tradeAdvisory.isNotBlank()) "\n${sized.tradeAdvisory}" else ""
         val exTag = ExchangeConfig.displayName(sized.exchange)

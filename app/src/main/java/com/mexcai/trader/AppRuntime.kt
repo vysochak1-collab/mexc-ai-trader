@@ -3,6 +3,7 @@ package com.mexcai.trader
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.ExecutorService
@@ -23,12 +24,8 @@ object AppRuntime {
     val api = MarketApiClient()
     val telegram = TelegramNotifier()
 
-    // Bounded background thread pool prevents unbounded Thread creation and memory churn
     val ioExecutor: ExecutorService = Executors.newFixedThreadPool(4)
-
     val scannerRunning = AtomicBoolean(false)
-
-    // Lock-free ConcurrentHashMap (NEVER cleared -> zero empty-map race AND zero GC churn on high-freq WS ticks!)
     val latestTickers = ConcurrentHashMap<String, TickerSnapshot>()
 
     val listeners = CopyOnWriteArrayList<() -> Unit>()
@@ -41,9 +38,9 @@ object AppRuntime {
     @Volatile var selectedOverlaySignalId: String = ""
     @Volatile var pinnedOverlayPreview: SignalRecord? = null
     @Volatile var currentRegime: MarketRegimeSnapshot = MarketRegimeSnapshot.defaultWaiting()
+    @Volatile var spotBarbell: SpotBarbellStatus = SpotBarbellStatus()
 
-    // Real-Time WebSocket Telemetry
-    @Volatile var wsState: String = "OFF" // OFF, CONNECTING, WS_MEXC, WS_BINANCE, REST_FALLBACK
+    @Volatile var wsState: String = "OFF"
     @Volatile var wsConnected: Boolean = false
     @Volatile var wsLastMsgMs: Long = 0L
     @Volatile var wsSubscribedCount: Int = 0
@@ -73,8 +70,9 @@ object AppRuntime {
             api.clearAllCaches()
             latestTickers.clear()
             wsTicksCount.set(0L)
-            wsLastMsgMs = 0L
-            lastScanStatus = "Біржа перемкнута на ${ExchangeConfig.displayName(updated.exchange)} • Готово до скану"
+            wsState = "SWITCHING"
+            wsConnected = false
+            lastScanStatus = "Перемикання на ${ExchangeConfig.displayName(updated.exchange)}..."
         }
         notifyListeners()
         return updated
@@ -82,124 +80,117 @@ object AppRuntime {
 
     fun replaceTickersAtomic(freshMap: Map<String, TickerSnapshot>) {
         if (freshMap.isEmpty()) return
-        latestTickers.putAll(freshMap)
+        for ((k, v) in freshMap) {
+            latestTickers[k] = v
+        }
     }
 
-    /**
-     * Merges REST fundingRate, nextFundingTime, volume24h & openInterest without overwriting fresher WS lastPrice.
-     */
     fun mergeRestMetadata(restMap: Map<String, TickerSnapshot>, preserveWsPrice: Boolean) {
         if (restMap.isEmpty()) return
-        for ((sym, rest) in restMap) {
-            val cur = latestTickers[sym]
-            if (preserveWsPrice && cur != null && cur.lastPrice > 0.0) {
-                latestTickers[sym] = rest.copy(
-                    lastPrice = cur.lastPrice,
-                    openInterest = if (rest.openInterest > 0.0) rest.openInterest else cur.openInterest,
-                    volume24h = if (rest.volume24h > 0.0) rest.volume24h else cur.volume24h
+        for ((k, rest) in restMap) {
+            val prev = latestTickers[k]
+            if (preserveWsPrice && prev != null && prev.lastPrice > 0.0) {
+                latestTickers[k] = rest.copy(
+                    lastPrice = prev.lastPrice,
+                    change24hPct = if (prev.change24hPct != 0.0) prev.change24hPct else rest.change24hPct
                 )
             } else {
-                latestTickers[sym] = rest
+                latestTickers[k] = rest
             }
         }
     }
 
     fun updateSingleTicker(symbol: String, snap: TickerSnapshot) {
-        latestTickers[symbol] = snap
-        if (snap.openInterest > 0.0) {
-            api.recordOiSample(symbol, snap.openInterest, System.currentTimeMillis())
-        }
-        if (symbol == activeChartSymbol && chartTickListeners.isNotEmpty()) {
-            for (cb in chartTickListeners) {
-                try { cb.invoke(snap) } catch (_: Exception) {}
-            }
-        }
+        val norm = symbol.trim().uppercase(Locale.US).replace("_", "")
+        val prev = latestTickers[norm]
+        latestTickers[norm] = if (prev != null) {
+            snap.copy(
+                fundingRate = if (snap.fundingRate != 0.0) snap.fundingRate else prev.fundingRate,
+                nextFundingTime = if (snap.nextFundingTime > 0L) snap.nextFundingTime else prev.nextFundingTime,
+                openInterest = if (snap.openInterest > 0.0) snap.openInterest else prev.openInterest,
+                volume24h = if (snap.volume24h > 0.0) snap.volume24h else prev.volume24h
+            )
+        } else snap
     }
 
     fun updateTickersFromWs(batch: List<TickerSnapshot>) {
+        if (batch.isEmpty()) return
         val now = System.currentTimeMillis()
-        val chartSym = activeChartSymbol
-        var chartSnap: TickerSnapshot? = null
-        for (snap in batch) {
-            latestTickers[snap.symbol] = snap
-            if (snap.openInterest > 0.0) {
-                api.recordOiSample(snap.symbol, snap.openInterest, now)
-            }
-            if (chartSym.isNotBlank() && snap.symbol == chartSym) {
-                chartSnap = snap
-            }
-        }
+        wsLastMsgMs = now
         wsTicksCount.addAndGet(batch.size.toLong())
-        if (chartSnap != null && chartTickListeners.isNotEmpty()) {
-            for (cb in chartTickListeners) {
-                try { cb.invoke(chartSnap) } catch (_: Exception) {}
+        val chartSym = activeChartSymbol
+        for (snap in batch) {
+            val prev = latestTickers[snap.symbol]
+            val merged = if (prev != null) {
+                snap.copy(
+                    fundingRate = if (snap.fundingRate != 0.0) snap.fundingRate else prev.fundingRate,
+                    nextFundingTime = if (snap.nextFundingTime > 0L) snap.nextFundingTime else prev.nextFundingTime,
+                    openInterest = if (snap.openInterest > 0.0) snap.openInterest else prev.openInterest,
+                    volume24h = if (snap.volume24h > 0.0) snap.volume24h else prev.volume24h
+                )
+            } else snap
+            latestTickers[snap.symbol] = merged
+            if (merged.openInterest > 0.0) {
+                api.recordOiSample(merged.symbol, merged.openInterest, now)
             }
-        }
-    }
-
-    fun getTicker(symbol: String): TickerSnapshot? = latestTickers[symbol] ?: latestTickers[ExchangeConfig.toLinearContractSymbol(symbol)]
-
-    fun getRamTelemetry(): JSONObject {
-        val rt = Runtime.getRuntime()
-        val maxMb = rt.maxMemory() / (1024.0 * 1024.0)
-        val usedMb = (rt.totalMemory() - rt.freeMemory()) / (1024.0 * 1024.0)
-        val pct = if (maxMb > 0.0) (usedMb * 100.0 / maxMb) else 0.0
-        return JSONObject().apply {
-            put("usedMb", usedMb)
-            put("maxMb", maxMb)
-            put("usagePct", pct)
-            put("cacheEntries", api.cacheSize())
-            put("largeHeap", maxMb >= 256.0)
-        }
-    }
-
-    fun getWsTelemetry(): JSONObject {
-        val now = System.currentTimeMillis()
-        val ageMs = if (wsLastMsgMs > 0L) (now - wsLastMsgMs).coerceAtLeast(0L) else -1L
-        return JSONObject().apply {
-            put("state", wsState)
-            put("connected", wsConnected)
-            put("ticks", wsTicksCount.get())
-            put("subscribed", wsSubscribedCount)
-            put("lastMsgAgeMs", ageMs)
-        }
-    }
-
-    fun notifyListeners() {
-        lastUiNotifyMs.set(System.currentTimeMillis())
-        for (cb in listeners) {
-            try {
-                cb.invoke()
-            } catch (_: Exception) {
-            }
-        }
-    }
-
-    /**
-     * Battery-friendly throttled UI repaint for high-frequency WebSocket ticks (at most once per 1.5s).
-     * Critical state transitions (Maker Fill, TP1, WIN/LOSS, Early Exit) still call notifyListeners() immediately!
-     */
-    fun notifyListenersThrottled(minIntervalMs: Long = 1500L) {
-        val now = System.currentTimeMillis()
-        val prev = lastUiNotifyMs.get()
-        if (now - prev >= minIntervalMs && lastUiNotifyMs.compareAndSet(prev, now)) {
-            for (cb in listeners) {
-                try {
-                    cb.invoke()
-                } catch (_: Exception) {
+            if (chartSym.isNotBlank() && merged.symbol == chartSym) {
+                for (cl in chartTickListeners) {
+                    try { cl(merged) } catch (_: Exception) {}
                 }
             }
         }
     }
 
+    fun getTicker(symbol: String): TickerSnapshot? =
+        latestTickers[symbol] ?: latestTickers[ExchangeConfig.toLinearContractSymbol(symbol)]
+
+    fun getRamTelemetry(): JSONObject {
+        val rt = Runtime.getRuntime()
+        val usedMb = (rt.totalMemory() - rt.freeMemory()) / (1024.0 * 1024.0)
+        val maxMb = rt.maxMemory() / (1024.0 * 1024.0)
+        return JSONObject().apply {
+            put("usedMb", usedMb)
+            put("maxMb", maxMb)
+            put("usagePct", if (maxMb > 0.0) (usedMb / maxMb) * 100.0 else 0.0)
+            put("tickerPool", latestTickers.size)
+            put("apiCacheEntries", api.cacheSize())
+        }
+    }
+
+    fun getWsTelemetry(): JSONObject {
+        val ageSec = if (wsLastMsgMs > 0L) ((System.currentTimeMillis() - wsLastMsgMs) / 1000L).coerceAtLeast(0L) else -1L
+        return JSONObject().apply {
+            put("state", wsState)
+            put("connected", wsConnected)
+            put("ticks", wsTicksCount.get())
+            put("subscribed", wsSubscribedCount)
+            put("lastAgeSec", ageSec)
+        }
+    }
+
+    fun notifyListeners() {
+        lastUiNotifyMs.set(System.currentTimeMillis())
+        for (l in listeners) {
+            try { l() } catch (_: Exception) {}
+        }
+    }
+
+    fun notifyListenersThrottled(minIntervalMs: Long = 1500L) {
+        val now = System.currentTimeMillis()
+        val prev = lastUiNotifyMs.get()
+        if (now - prev >= minIntervalMs && lastUiNotifyMs.compareAndSet(prev, now)) {
+            for (l in listeners) {
+                try { l() } catch (_: Exception) {}
+            }
+        }
+    }
+
     fun getOverlaySignalList(): List<SignalRecord> {
+        if (!initialized) return emptyList()
         val list = ArrayList<SignalRecord>()
         val seen = HashSet<String>()
-        for (s in journal.getActiveUserTrades()) {
+        for (s in journal.getOpenForTracking().sortedByDescending { it.createdAt }) {
             if (seen.add(s.id)) list.add(s)
-        }
-        for (s in journal.getRecentSignals(20)) {
-            if (s.status == "TRACKING" && seen.add(s.id)) list.add(s)
         }
         pinnedOverlayPreview?.let { prev ->
             if (seen.add(prev.id)) list.add(0, prev)
@@ -213,58 +204,45 @@ object AppRuntime {
     fun getOverlayPositionInfo(): Pair<Int, Int> {
         val list = getOverlaySignalList()
         if (list.isEmpty()) return Pair(0, 0)
-        val cur = getTopSignalForOverlay() ?: return Pair(1, list.size)
-        val idx = list.indexOfFirst { it.id == cur.id }
-        return Pair(if (idx >= 0) idx + 1 else 1, list.size)
+        val idx = list.indexOfFirst { it.id == selectedOverlaySignalId }.let { if (it >= 0) it else 0 }
+        return Pair(idx + 1, list.size)
     }
 
     fun cycleOverlaySignal(delta: Int): SignalRecord? {
         val list = getOverlaySignalList()
         if (list.isEmpty()) return null
-        val cur = getTopSignalForOverlay()
-        val curIdx = if (cur != null) list.indexOfFirst { it.id == cur.id }.coerceAtLeast(0) else 0
+        val curIdx = list.indexOfFirst { it.id == selectedOverlaySignalId }.let { if (it >= 0) it else 0 }
         val nextIdx = ((curIdx + delta) % list.size + list.size) % list.size
         val picked = list[nextIdx]
         selectedOverlaySignalId = picked.id
+        notifyListeners()
         return picked
     }
 
     fun getTopSignalForOverlay(): SignalRecord? {
-        if (selectedOverlaySignalId.isNotBlank()) {
-            journal.findById(selectedOverlaySignalId)?.let { return it }
-            pinnedOverlayPreview?.takeIf { it.id == selectedOverlaySignalId }?.let { return it }
-        }
-        val activeUser = journal.getActiveUserTrades().firstOrNull()
-        if (activeUser != null) return activeUser
-        return journal.getRecentSignals(10).firstOrNull { it.status == "TRACKING" }
-            ?: pinnedOverlayPreview
-            ?: journal.getRecentSignals(1).firstOrNull()
+        if (!initialized) return null
+        val list = getOverlaySignalList()
+        if (list.isEmpty()) return null
+        return list.firstOrNull { it.id == selectedOverlaySignalId }
+            ?: list.firstOrNull { it.status == "ACTIVE_USER" }
+            ?: list.firstOrNull { it.status == "TRACKING" }
+            ?: list.firstOrNull()
     }
 
     fun clearJournalPreserveSettings(): Int {
-        val removed = journal.clearJournalPreserveAi()
+        val removed = journal.clearJournalPreserveSettings()
         selectedOverlaySignalId = ""
         pinnedOverlayPreview = null
-        lastScanStatus = "Журнал очищено ($removed записів) • Налаштування та ШІ збережено"
+        lastScanStatus = "Журнал очищено ($removed записів) • Налаштування, Депозит і Сейф збережено"
         notifyListeners()
         return removed
     }
 
-    fun buildAiRiskProfile(
-        strategy: String = "S1_4H_SQUEEZE",
-        session: String = "NY_PM",
-        exchange: String = activeExchange(),
-        settings: AppSettings = prefs.load()
-    ): AiRiskProfile {
-        if (!initialized) return AiRiskProfile()
-        return journal.buildAiRiskProfile(strategy, session, exchange, settings, brain.toBrainJson())
-    }
-
-    fun resetDrawdownShield() {
-        journal.resetDrawdownShield()
-        val settings = prefs.load()
-        journal.recalculateOpenRiskPlans(settings, brain.toBrainJson())
-        lastScanStatus = "🛡 Drawdown Shield та Денний ліміт скинуто"
+    fun resetDrawdownAndGuards() {
+        journal.resetDrawdownAndGuards()
+        val settings = prefs.resetHwmToCurrentDeposit()
+        journal.recalculateOpenRiskPlans(settings)
+        lastScanStatus = "🛡 DD-Brake, 3-SL Guard та Денний ліміт скинуто (HWM = $${String.format(Locale.US, "%.0f", settings.depositUsdt)})"
         notifyListeners()
     }
 
@@ -279,101 +257,147 @@ object AppRuntime {
         val settings = prefs.load()
         ioExecutor.execute {
             val stepLbl = if (step >= 2) "TP2" else "TP1"
-            val slHint = if (step >= 2) "SL підтягнуто під TP1" else "SL переведено у БУ"
+            val slHint = if (step >= 2) "SL підтягнуто під TP1" else "SL переведено у БУ (слот ризику звільнено 🔓)"
             telegram.sendTradeAdvisory(
                 settings, updated,
                 "✅ ЗАФІКСОВАНО $stepLbl: ${updated.symbol} (${updated.direction})",
-                "Записано часткову фіксацію ($stepLbl) у журнал. $slHint — фінальний PnL та навчання ШІ будуть зваженими!"
+                "Записано часткову фіксацію ($stepLbl) у журнал. $slHint"
             )
         }
         notifyListeners()
         return updated
     }
 
-    /**
-     * Automatic weekly profit compounding: runs on startup, resume & housekeeping.
-     * When a new ISO week begins and previous week's user trades finished in profit,
-     * automatically adds (profit * weeklyCompoundSharePct / 100) to depositUsdt ONCE per week.
-     */
-    fun checkAndApplyWeeklyAutoCompound(): Pair<Boolean, String> {
+    fun checkAndApplyMonthlyHwmCompound(): Pair<Boolean, String> {
         if (!initialized) return Pair(false, "")
         val settings = prefs.load()
         if (!settings.weeklyAutoCompoundEnabled) return Pair(false, "")
-        val summary = journal.getWeeklyProfitSummary()
-        if (summary.prevWeekKey == settings.lastWeeklyCompoundKey) return Pair(false, "")
-        if (summary.prevWeekUserTrades <= 0 || kotlin.math.abs(summary.prevWeekUserUsdt) <= 0.01) return Pair(false, "")
+        val summary = journal.getMonthlyProfitSummary()
+        if (summary.prevMonthKey == settings.lastWeeklyCompoundKey) return Pair(false, "")
+        if (summary.prevMonthUserTrades <= 0 || kotlin.math.abs(summary.prevMonthUserUsdt) <= 0.01) return Pair(false, "")
 
-        val share = settings.weeklyCompoundSharePct.coerceIn(10.0, 100.0) / 100.0
-        // Clean Monthly Recalculation (Round 6 #1 mode): adjusts base deposit to true equity on 1st of month
-        val deltaUsdt = if (summary.prevWeekUserUsdt >= 0.0) summary.prevWeekUserUsdt * share else summary.prevWeekUserUsdt
-        val newDep = (settings.depositUsdt + deltaUsdt).coerceIn(10.0, 10_000_000.0)
-        val updated = prefs.recordWeeklyCompound(summary.prevWeekKey, deltaUsdt, newDep)
-        journal.recalculateOpenRiskPlans(updated, brain.toBrainJson())
-        val sign = if (deltaUsdt >= 0.0) "+" else "-"
-        val msg = "📅 Місячний перерахунок (${summary.prevWeekKey}): $sign$${String.format(java.util.Locale.US, "%.2f", kotlin.math.abs(deltaUsdt))} → Депозит $${String.format(java.util.Locale.US, "%.2f", updated.depositUsdt)}"
+        val share = settings.weeklyCompoundSharePct.coerceIn(25.0, 100.0) / 100.0
+        val tentativeEq = (settings.depositUsdt + summary.prevMonthUserUsdt).coerceIn(10.0, 10_000_000.0)
+        val hwm = maxOf(settings.hwmDepositUsdt, 10.0)
+
+        val toVault: Double
+        val newDep: Double
+        val newHwm: Double
+        if (tentativeEq > hwm) {
+            val newProfitAboveHwm = tentativeEq - hwm
+            toVault = newProfitAboveHwm * (1.0 - share)
+            newDep = (tentativeEq - toVault).coerceIn(10.0, 10_000_000.0)
+            newHwm = newDep
+        } else {
+            toVault = 0.0
+            newDep = tentativeEq
+            newHwm = hwm
+        }
+        val addedToDep = newDep - settings.depositUsdt
+        val newVault = settings.vaultUsdt + toVault
+
+        val updated = prefs.recordMonthlyHwmCompound(
+            monthKey = summary.prevMonthKey,
+            addedToDepositUsdt = addedToDep,
+            addedToVaultUsdt = toVault,
+            newDepositUsdt = newDep,
+            newVaultUsdt = newVault,
+            newHwmUsdt = newHwm
+        )
+        journal.recalculateOpenRiskPlans(updated)
+        val msg = "📅 HWM-перерахунок (${summary.prevMonthKey}, реінвест ${updated.weeklyCompoundSharePct.toInt()}%): у роботу ${if (addedToDep >= 0) "+" else ""}$${String.format(Locale.US, "%.2f", addedToDep)} → $${String.format(Locale.US, "%.2f", updated.depositUsdt)} | у Сейф +$${String.format(Locale.US, "%.2f", toVault)} (Сейф: $${String.format(Locale.US, "%.2f", updated.vaultUsdt)})"
         lastScanStatus = msg
         ioExecutor.execute {
-            telegram.sendHtml(updated, "<b>$msg</b>\nОновлено базу ризику (${String.format(java.util.Locale.US, "%.2f", updated.maxRiskPct)}%) на новий місяць.")
+            telegram.sendHtml(updated, "<b>$msg</b>\nОновлено базу ризику (${String.format(Locale.US, "%.2f", updated.maxRiskPct)}%) на новий місяць.")
         }
         notifyListeners()
         return Pair(true, msg)
     }
 
-    /**
-     * Allows the user to manually add/edit the weekly profit added to deposit:
-     * - mode = "EDIT_LAST": adjusts deposit by (editedUsdt - lastWeeklyAddedUsdt) without double-adding!
-     * - mode = "ADD_CURRENT": adds user-edited current-week profit to deposit and marks current week settled.
-     */
-    fun applyEditableWeeklyProfit(amountUsdt: Double, mode: String): Pair<AppSettings, String> {
+    fun applyEditableMonthlyProfit(amountUsdt: Double, mode: String): Pair<AppSettings, String> {
         val cur = prefs.load()
         val safeAmt = if (amountUsdt.isFinite()) amountUsdt.coerceIn(-1_000_000.0, 1_000_000.0) else 0.0
-        val summary = journal.getWeeklyProfitSummary()
+        val summary = journal.getMonthlyProfitSummary()
+        val share = cur.weeklyCompoundSharePct.coerceIn(25.0, 100.0) / 100.0
 
-        val (targetKey, delta, newAddedVal) = if (mode.uppercase(java.util.Locale.US) == "EDIT_LAST" && cur.lastWeeklyCompoundKey.isNotBlank()) {
-            val diff = safeAmt - cur.lastWeeklyAddedUsdt
-            Triple(cur.lastWeeklyCompoundKey, diff, safeAmt)
+        val isEditLast = mode.uppercase(Locale.US) == "EDIT_LAST" && cur.lastWeeklyCompoundKey.isNotBlank()
+        val targetKey = if (isEditLast) cur.lastWeeklyCompoundKey else summary.currentMonthKey
+
+        val baseDepBefore = if (isEditLast || cur.lastWeeklyCompoundKey == targetKey) {
+            (cur.depositUsdt - cur.lastWeeklyAddedUsdt).coerceAtLeast(10.0)
+        } else cur.depositUsdt
+        val baseVaultBefore = if (isEditLast || cur.lastWeeklyCompoundKey == targetKey) {
+            (cur.vaultUsdt - cur.lastWeeklyVaultAddedUsdt).coerceAtLeast(0.0)
+        } else cur.vaultUsdt
+        val baseHwmBefore = if (isEditLast || cur.lastWeeklyCompoundKey == targetKey) {
+            maxOf(baseDepBefore, cur.hwmDepositUsdt - cur.lastWeeklyAddedUsdt.coerceAtLeast(0.0))
+        } else cur.hwmDepositUsdt
+
+        val tentativeEq = (baseDepBefore + safeAmt).coerceIn(10.0, 10_000_000.0)
+        val toVault: Double
+        val newDep: Double
+        val newHwm: Double
+        if (tentativeEq > baseHwmBefore) {
+            val aboveHwm = tentativeEq - baseHwmBefore
+            toVault = aboveHwm * (1.0 - share)
+            newDep = (tentativeEq - toVault).coerceIn(10.0, 10_000_000.0)
+            newHwm = newDep
         } else {
-            val prevAlready = if (cur.lastWeeklyCompoundKey == summary.currentWeekKey) cur.lastWeeklyAddedUsdt else 0.0
-            val diff = safeAmt - prevAlready
-            Triple(summary.currentWeekKey, diff, safeAmt)
+            toVault = 0.0
+            newDep = tentativeEq
+            newHwm = baseHwmBefore
         }
+        val addedDep = newDep - baseDepBefore
+        val newVault = baseVaultBefore + toVault
 
-        val newDep = (cur.depositUsdt + delta).coerceIn(10.0, 10_000_000.0)
-        val updated = prefs.recordWeeklyCompound(targetKey, newAddedVal, newDep)
-        journal.recalculateOpenRiskPlans(updated, brain.toBrainJson())
-        val sign = if (delta >= 0.0) "+" else ""
-        val msg = "📅 Місяць $targetKey: профіт $${String.format(java.util.Locale.US, "%.2f", newAddedVal)} ($sign$${String.format(java.util.Locale.US, "%.2f", delta)}) → Депозит $${String.format(java.util.Locale.US, "%.2f", updated.depositUsdt)}"
+        val updated = prefs.recordMonthlyHwmCompound(targetKey, addedDep, toVault, newDep, newVault, newHwm)
+        journal.recalculateOpenRiskPlans(updated)
+        val msg = "📅 Місяць $targetKey (${updated.weeklyCompoundSharePct.toInt()}% реінвест): у роботу ${if (addedDep >= 0) "+" else ""}$${String.format(Locale.US, "%.2f", addedDep)} → $${String.format(Locale.US, "%.2f", updated.depositUsdt)} | у Сейф +$${String.format(Locale.US, "%.2f", toVault)}"
         notifyListeners()
         return Pair(updated, msg)
     }
 
     fun updateDeposit(amountUsdt: Double): AppSettings {
         val updated = prefs.updateDeposit(amountUsdt)
-        journal.recalculateOpenRiskPlans(updated, brain.toBrainJson())
+        journal.recalculateOpenRiskPlans(updated)
         pinnedOverlayPreview?.let { prev ->
-            val (ddActive, _, _) = journal.getDrawdownShieldState()
-            val prof = buildAiRiskProfile(prev.strategy, prev.session, prev.exchange, updated)
-            val plan = RiskManager.calculateForSignal(prev, updated, ddActive, journal.countOpenSlots(), prof)
-            pinnedOverlayPreview = prev.withRiskPlan(plan)
+            val dd = journal.getDdBrakeStatus(updated)
+            val es = journal.getEngineState(prev.strategy)
+            pinnedOverlayPreview = prev.withRiskPlan(RiskManager.calculateForSignal(prev, updated, dd, es))
         }
+        notifyListeners()
+        return updated
+    }
+
+    fun updateReinvestShare(sharePct: Double): AppSettings {
+        val updated = prefs.updateReinvestShare(sharePct)
+        notifyListeners()
+        return updated
+    }
+
+    fun updateVaultUsdt(vaultUsdt: Double): AppSettings {
+        val updated = prefs.updateVaultUsdt(vaultUsdt)
+        notifyListeners()
+        return updated
+    }
+
+    fun updateEngineToggle(engine: String, enabled: Boolean): AppSettings {
+        val updated = prefs.updateEngineToggle(engine, enabled)
         notifyListeners()
         return updated
     }
 
     fun pinPreviewForOverlay(signal: SignalRecord) {
         val settings = prefs.load()
-        val (ddActive, _, _) = journal.getDrawdownShieldState()
-        val prof = buildAiRiskProfile(signal.strategy, signal.session, signal.exchange, settings)
-        val plan = RiskManager.calculateForSignal(signal, settings, ddActive, journal.countOpenSlots(), prof)
+        val dd = journal.getDdBrakeStatus(settings)
+        val es = journal.getEngineState(signal.strategy)
+        val plan = RiskManager.calculateForSignal(signal, settings, dd, es)
         pinnedOverlayPreview = signal.withRiskPlan(plan)
         selectedOverlaySignalId = signal.id
         notifyListeners()
     }
 
     fun validateUserEntry(signal: SignalRecord, actualEntryPrice: Double): String? {
-        if (!signal.setupValid) {
-            return "🛑 Вхід заблоковано: невалідний сетап (${signal.rejectReason.ifBlank { "setupValid=false" }})"
-        }
         val livePrice = getTicker(signal.symbol)?.lastPrice ?: signal.entryPrice
         val entryPx = if (actualEntryPrice.isFinite() && actualEntryPrice > 0.0) actualEntryPrice else livePrice
         if (!entryPx.isFinite() || entryPx <= 0.0) {
@@ -383,9 +407,6 @@ object AppRuntime {
         if (signal.slPrice > 0.0 && ((isL && entryPx <= signal.slPrice) || (!isL && entryPx >= signal.slPrice))) {
             return "🛑 Вхід заблоковано: ціна ($entryPx) вже за рівнем SL (${signal.slPrice})"
         }
-        if (signal.tpPrice > 0.0 && ((isL && entryPx >= signal.tpPrice) || (!isL && entryPx <= signal.tpPrice))) {
-            return "🛑 Вхід заблоковано: ціна ($entryPx) вже за рівнем TP (${signal.tpPrice})"
-        }
         return null
     }
 
@@ -393,10 +414,10 @@ object AppRuntime {
         val settingsNow = prefs.load()
         val livePrice = getTicker(signal.symbol)?.lastPrice ?: signal.entryPrice
         val entryPx = if (actualEntryPrice > 0.0) actualEntryPrice else livePrice
-        val (ddActive, _, _) = journal.getDrawdownShieldState()
+        val dd = journal.getDdBrakeStatus(settingsNow)
+        val es = journal.getEngineState(signal.strategy)
         val sizedSig = if (signal.positionSizeUsdt <= 0.0) {
-            val prof = buildAiRiskProfile(signal.strategy, signal.session, signal.exchange, settingsNow)
-            signal.withRiskPlan(RiskManager.calculateForSignal(signal, settingsNow, ddActive, journal.countOpenSlots(), prof))
+            signal.withRiskPlan(RiskManager.calculateForSignal(signal, settingsNow, dd, es))
         } else signal
         val updated = journal.markUserEntry(sizedSig, entryPx)
         selectedOverlaySignalId = updated.id
@@ -426,12 +447,7 @@ object AppRuntime {
             includeFunding = exitSettings.fundingInPnlEnabled,
             exitTsMs = nowExitMs
         )
-        val newStatus = if (wPct > 0.0) "WIN" else "LOSS"
-        val partTag = when {
-            sig.tp2HitRecorded -> " [з TP1+TP2]"
-            sig.tp1HitRecorded -> " [з TP1+БУ]"
-            else -> ""
-        }
+        val newStatus = if (wR > 0.0) "WIN" else "LOSS"
         val updated = journal.markOutcome(
             id = sig.id,
             newStatus = newStatus,
@@ -439,20 +455,20 @@ object AppRuntime {
             pnlPct = wPct,
             pnlR = wR,
             markLearned = true,
-            note = "Manual Exit$partTag (${sig.strategy} | ${sig.session})",
+            note = "Manual Exit (${sig.canonicalEngine()} | ${sig.session})",
             pnlUsdt = wUsdt,
             accruedFundingPct = accFund
         ) ?: return null
 
-        if (updated.learned) brain.learnFromOutcome(updated.copy(learned = false), journal)
-        val stats = journal.getSummaryStats()
-        val settings = prefs.load()
+        journal.recalculateOpenRiskPlans(exitSettings)
+        val stats = journal.getSummaryStats(exitSettings)
+        val engState = journal.getEngineState(updated.strategy)
         ioExecutor.execute {
             telegram.sendOutcome(
-                settings = settings,
+                settings = exitSettings,
                 s = updated,
                 wrPct = stats.optDouble("winrate", 0.0),
-                learnedCount = brain.toBrainJson().optInt("learnedTrades", 0)
+                engState = engState
             )
         }
         notifyListeners()
@@ -463,11 +479,13 @@ object AppRuntime {
         val settings = prefs.load()
         val signals = journal.getRecentSignals(50)
         val sigArr = JSONArray()
-        val ddActiveState = journal.getDrawdownShieldState().first
-        val openCntState = journal.countOpenSlots()
+        val ddBrake = journal.getDdBrakeStatus(settings)
+        val engStates = journal.getEngineLearningStates()
+
         for (s in signals) {
+            val es = engStates[s.canonicalEngine()] ?: EngineRiskState(s.canonicalEngine())
             val sized = if ((s.status == "TRACKING" || s.status == "ACTIVE_USER") && s.positionSizeUsdt <= 0.0) {
-                s.withRiskPlan(RiskManager.calculateForSignal(s, settings, ddActiveState, openCntState, buildAiRiskProfile(s.strategy, s.session, s.exchange, settings)))
+                s.withRiskPlan(RiskManager.calculateForSignal(s, settings, ddBrake, es))
             } else s
             val o = sized.toJson()
             val liveTk = getTicker(s.symbol)
@@ -499,11 +517,13 @@ object AppRuntime {
             sigArr.put(o)
         }
 
-        val stats = journal.getSummaryStats()
-        val ddActive = stats.optBoolean("ddShieldActive", false)
+        val stats = journal.getSummaryStats(settings)
         val sess = brain.detectCurrentSession()
-        val regSnap = currentRegime
-        val effThr = brain.effectiveThreshold(sess, settings, ddActive, regSnap.thresholdBoost)
+        val dailyLoss = journal.getDailyLossState(settings.depositUsdt, settings.dailyLossCapR, settings.dailyLossCapPct)
+        val monthlySum = journal.getMonthlyProfitSummary()
+        val openMargin = stats.optDouble("openMarginUsdt", 0.0)
+        val openRisk = stats.optDouble("openRiskUsdt", 0.0)
+        val freeDeposit = (settings.depositUsdt - openMargin).coerceAtLeast(0.0)
 
         return JSONObject().apply {
             put("appVersion", BuildConfig.VERSION_NAME)
@@ -511,8 +531,8 @@ object AppRuntime {
             put("exchangeLabel", ExchangeConfig.displayName(settings.exchange))
             put("scannerRunning", scannerRunning.get())
             put("currentSession", sess)
-            put("effectiveThreshold", effThr)
-            put("marketRegime", regSnap.toJson())
+            put("marketRegime", currentRegime.toJson())
+            put("spotBarbell", spotBarbell.toJson())
             put("ws", getWsTelemetry())
             put("pcServerUrl", pcServerUrl)
             put("lastScanTime", lastScanTime)
@@ -521,27 +541,22 @@ object AppRuntime {
             put("selectedOverlaySignalId", selectedOverlaySignalId)
             put("ram", getRamTelemetry())
             put("signals", sigArr)
-            val openMargin = stats.optDouble("openMarginUsdt", 0.0)
-            val openRisk = stats.optDouble("openRiskUsdt", 0.0)
-            val freeDeposit = (settings.depositUsdt - openMargin).coerceAtLeast(0.0)
             put("riskSummary", JSONObject().apply {
                 put("depositUsdt", settings.depositUsdt)
+                put("vaultUsdt", settings.vaultUsdt)
+                put("hwmDepositUsdt", settings.hwmDepositUsdt)
+                put("totalWealthUsdt", settings.depositUsdt + settings.vaultUsdt)
                 put("freeDepositUsdt", freeDeposit)
                 put("usedMarginUsdt", openMargin)
                 put("openRiskUsdt", openRisk)
                 put("maxRiskPct", settings.maxRiskPct)
                 put("maxLeverage", settings.maxLeverage)
             })
-            val brainJson = brain.toBrainJson()
-            val aiRiskProf = journal.buildAiRiskProfile("S1_4H_SQUEEZE", sess, settings.exchange, settings, brainJson)
-            val dailyLoss = journal.getDailyLossState(settings.depositUsdt, settings.dailyLossCapR, settings.dailyLossCapPct)
-            val weeklySum = journal.getWeeklyProfitSummary()
-            put("aiRiskAuto", aiRiskProf.toJson(settings))
+            put("ddBrake", ddBrake.toJson(settings.ddBrakeEnabled))
             put("dailyLoss", dailyLoss.toJson(settings))
-            put("weeklyCompound", weeklySum.toJson(settings))
+            put("weeklyCompound", monthlySum.toJson(settings))
             put("macroNews", MacroNewsGuard.evaluate().toJson(settings.macroNewsGuardEnabled))
             put("journalStats", stats)
-            put("brain", brainJson)
             put("settings", settings.toJson())
         }
     }

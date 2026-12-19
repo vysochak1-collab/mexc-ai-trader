@@ -289,7 +289,7 @@ class PcBridgeServer(private val context: Context) {
                 "apply_weekly_profit" -> {
                     val amt = if (req.has("amount")) req.optDouble("amount", 0.0) else (queryParams["amount"]?.toDoubleOrNull() ?: 0.0)
                     val mode = req.optString("mode", queryParams["mode"] ?: "ADD_CURRENT")
-                    val (updSet, msg) = AppRuntime.applyEditableWeeklyProfit(amt, mode)
+                    val (updSet, msg) = AppRuntime.applyEditableMonthlyProfit(amt, mode)
                     JSONObject()
                         .put("ok", true)
                         .put("action", "apply_weekly_profit")

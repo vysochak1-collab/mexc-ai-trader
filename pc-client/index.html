@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>MEXC AI Trader v28.0 P4 PRO — PC Bridge & Mini-Widget</title>
+<title>MEXC AI Trader v28.1 3-Engine PRO — PC Bridge & Mini-Widget</title>
 <style>
   :root {
     --bg: #0B0E14; --card: #131722; --card2: #1E222D; --surface: rgba(11,14,20,0.88);
@@ -89,7 +89,7 @@
 <div id="fullView">
   <div class="header">
     <div>
-      <h2 style="margin:0;font-size:19px" id="pcHeaderTitle">⚡ MEXC AI Trader v28.0 P4 PRO — PC Bridge</h2>
+      <h2 style="margin:0;font-size:19px" id="pcHeaderTitle">⚡ MEXC AI Trader v28.1 3-Engine PRO — PC Bridge</h2>
       <div style="color:var(--muted);font-size:12px;margin-top:2px" id="connStatus">Підключення до телефону...</div>
     </div>
     <div class="row">
@@ -125,7 +125,7 @@
 
 <div id="miniOnlyView" style="display:none">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border)">
-    <b style="font-size:13px;color:var(--blue)" id="miniHeaderBrand">⚡ MEXC AI v28.0 P4 PRO</b>
+    <b style="font-size:13px;color:var(--blue)" id="miniHeaderBrand">⚡ MEXC AI v28.1 3-Engine PRO</b>
     <span id="miniConnDot" style="font-size:11px;color:var(--green)">● LIVE</span>
   </div>
   <div id="miniOnlyBody"></div>
@@ -504,8 +504,8 @@ function renderDashboard(force = false) {
   document.getElementById("pcSess").textContent = "Сесія: " + (state.currentSession || "--");
   document.getElementById("pcWr").textContent = "Live WR: " + Number(st.winrate || 0).toFixed(1) + "%";
   document.getElementById("pcPf").textContent = "PF: " + Number(st.profitFactor || 0).toFixed(2);
-  document.getElementById("pcSlots").textContent = `Слоти: ${st.openSlots || 0}/${set.maxSlots || 6} • β ${Number(st.openLongBeta||0).toFixed(1)}L/${Number(st.openShortBeta||0).toFixed(1)}S ≤${Number(set.maxDirBtcBeta||2.65).toFixed(1)} (Fill24h: ${st.dailyCount24h || 0}/${set.dailyTarget || 7}` + (st.sniperBypass24h ? ` +${st.sniperBypass24h}🎯)` : ")");
-  document.getElementById("pcShield").textContent = st.ddShieldActive ? "🛡 DD-SHIELD ON" : "🛡 Shield OK";
+  document.getElementById("pcSlots").textContent = `Ризик-слоти: ${st.openSlots || 0}/${set.maxSlots || 4}` + (st.openBeUnlocked ? ` (+${st.openBeUnlocked}🔓БУ)` : "") + ` • 24h: ${st.dailyCount24h || 0}/${set.dailyTarget || 6}`;
+  const ddbPc = state.ddBrake || st.ddBrake || {}; document.getElementById("pcShield").textContent = `🛡 DD-Brake: ${ddbPc.brakeLabel || "OK (1.0×)"}`;
   const macPc = state.macroNews || {};
   const pcMacEl = document.getElementById("pcMacro");
   if (pcMacEl) {
@@ -547,22 +547,20 @@ function renderDashboard(force = false) {
     pcWsEl.style.color = "var(--amber)";
   }
   const ram = state.ram || {};
-  document.getElementById("pcRam").textContent = `RAM: ${Number(ram.usedMb||0).toFixed(0)}/${Number(ram.maxMb||0).toFixed(0)}MB • 🌳${(state.brain && state.brain.gbdtTreeCount) || 0}`;
+  document.getElementById("pcRam").textContent = `RAM: ${Number(ram.usedMb||0).toFixed(0)}/${Number(ram.maxMb||0).toFixed(0)}MB • Ризик ${Number(set.maxRiskPct||2.5).toFixed(2)}%`;
   const rs = state.riskSummary || {};
   const dep = Number(rs.depositUsdt ?? set.depositUsdt ?? 500);
-  const regPc = state.marketRegime || {};
-  const modePc = set.rrMode || "AUTO";
-  const rLblPc = regPc.labelUk || "📦 БОКОВИК";
-  const rProfPc = regPc.autoProfileLabel || "P_S86";
-  document.getElementById("pcRrMode").textContent = modePc === "AUTO"
-    ? `🤖 AUTO: ${rLblPc} → ${rProfPc}`
-    : (modePc === "HYBRID" ? `🔥 ГІБРИД (1:${Number(set.s2TargetRr||3.0).toFixed(1).replace(".0","")}) • ${rLblPc}` : `🛡️ P_S86 • ${rLblPc}`);
-  document.getElementById("pcDepositBadge").textContent = `💵 Деп: $${dep.toFixed(0)} (Вільно $${Number(rs.freeDepositUsdt ?? dep).toFixed(0)})`;
+  const sbPc = state.spotBarbell || {};
+  document.getElementById("pcRrMode").textContent = sbPc.btcDailyBull
+    ? `📊 Спот-штанга: 🟢 БИК (BTC +${Number(sbPc.distPct||0).toFixed(1)}% до EMA50 1D)`
+    : `📊 Спот-штанга: 🛡️ EARN (BTC ${Number(sbPc.distPct||0).toFixed(1)}% до EMA50 1D)`;
+  const vltPc = Number(rs.vaultUsdt ?? set.vaultUsdt ?? 0);
+  document.getElementById("pcDepositBadge").textContent = `💵 У роботі: $${dep.toFixed(0)} • 🏦 Сейф: $${vltPc.toFixed(0)} (${Math.round(Number(set.weeklyCompoundSharePct||50))}% HWM)`;
   const exCodePc = getActiveExchange();
   const exNamePc = getExchangeName(exCodePc);
-  const hdrT = document.getElementById("pcHeaderTitle"); if (hdrT) hdrT.textContent = `⚡ ${exNamePc} AI Trader v28.0 P4 PRO — PC Bridge`;
+  const hdrT = document.getElementById("pcHeaderTitle"); if (hdrT) hdrT.textContent = `⚡ ${exNamePc} AI Trader v28.1 3-Engine PRO — PC Bridge`;
   const hdrBtn = document.getElementById("btnHeaderMexc"); if (hdrBtn) hdrBtn.textContent = `🚀 Перейти в ${exNamePc}`;
-  const miniBrand = document.getElementById("miniHeaderBrand"); if (miniBrand) miniBrand.textContent = `⚡ ${exNamePc} AI v28.0 P4 PRO`;
+  const miniBrand = document.getElementById("miniHeaderBrand"); if (miniBrand) miniBrand.textContent = `⚡ ${exNamePc} AI v28.1 3-Engine PRO`;
   const exSel = document.getElementById("pcExchangeSelect"); if (exSel && document.activeElement !== exSel) exSel.value = exCodePc;
   const depInp = document.getElementById("pcDepositInput");
   if (depInp && document.activeElement !== depInp) depInp.value = Math.round(dep * 100) / 100;
@@ -587,7 +585,7 @@ function renderDashboard(force = false) {
             <div>
               <b style="font-size:16px">${s.symbol}</b>
               <span class="badge ${s.direction}">${s.direction}</span>
-              ${s.sniperBypass ? '<span class="badge" style="background:#00E676;color:#041E11;border:none">🎯 SNIPER</span>' : ""}${s.pyramidTriggered ? '<span class="badge" style="background:#F59E0B;color:#1C1202;border:none">🔥 ПІР +0.5R</span>' : ""}
+              ${(s.inBreakeven || s.slMovedToBe) ? '<span class="badge" style="background:#00E676;color:#041E11;border:none">🔓 БУ</span>' : ""}${s.pyramidTriggered ? '<span class="badge" style="background:#F59E0B;color:#1C1202;border:none">🔥 ПІР +0.5R</span>' : ""}
               <span class="badge ${s.status}">${s.status === "ACTIVE_USER" ? "✅ В УГОДІ" : (s.makerFilled ? "⚡ FILL" : s.status)}</span>
             </div>
             <div style="text-align:right">
@@ -597,7 +595,7 @@ function renderDashboard(force = false) {
           </div>
           <div class="row" style="margin-top:8px">
             <span class="badge">🎯 ${s.strategy}</span>
-            ${s.rrProfile==="DEF_P_S86" ? '<span class="badge LOSS">⛈️ ЗАХИСТ</span>' : (Number(s.targetRr||0.35)>=2.4 ? `<span class="badge" style="color:#A78BFA;border-color:rgba(167,139,250,0.5)">🔥 1:${Number(s.targetRr).toFixed(1).replace(".0","")} (${s.maxHoldHours||120}h)</span>` : (Number(s.targetRr||0.35)>=1.9 ? `<span class="badge" style="color:#38BDF8;border-color:rgba(56,189,248,0.5)">🍃 1:${Number(s.targetRr).toFixed(1)} (${s.maxHoldHours||72}h)</span>` : '<span class="badge">P_S86</span>'))}
+            ${s.strategy==="B2_FLUSH_TOP60" ? '<span class="badge LOSS">⛈️ ЗАХИСТ</span>' : (Number(s.targetRr||0.35)>=2.4 ? `<span class="badge" style="color:#A78BFA;border-color:rgba(167,139,250,0.5)">🔥 1:${Number(s.targetRr).toFixed(1).replace(".0","")} (${s.maxHoldHours||120}h)</span>` : (Number(s.targetRr||0.35)>=1.9 ? `<span class="badge" style="color:#38BDF8;border-color:rgba(56,189,248,0.5)">🍃 1:${Number(s.targetRr).toFixed(1)} (${s.maxHoldHours||72}h)</span>` : '<span class="badge">3-Engine</span>'))}
             <span class="badge SESS">🕒 ${s.session}</span>
             <span class="badge">🔗 BTC r=${Math.max(Number(s.btcCorr24 || 0), Number(s.btcCorr72 || 0)).toFixed(2)} • β-${Number(s.btcBetaDown || s.btcBeta24 || 1).toFixed(1)}</span>
             <span class="badge">OI ${Number(s.oiDeltaPct || 0) >= 0 ? "+" : ""}${Number(s.oiDeltaPct || 0).toFixed(1)}%</span>
