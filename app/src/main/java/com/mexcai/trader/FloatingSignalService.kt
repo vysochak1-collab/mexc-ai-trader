@@ -132,7 +132,7 @@ class FloatingSignalService : Service() {
         }
 
         titleText = TextView(this).apply {
-            text = "⚡ ${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI v28.1 3-Engine"
+            text = "⚡ ${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI v28.3 S1+Q2"
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
@@ -476,7 +476,7 @@ class FloatingSignalService : Service() {
 
         val statusBadge = when {
             sized.userEntered -> "✅ В УГОДІ"
-            sized.makerFilled -> if (sized.isMarketEntryStrategy()) "⚡ РИНКОВИЙ ВХІД" else "⚡ MAKER FILL"
+            sized.makerFilled -> "⚡ MAKER FILL"
             else -> sized.status
         }
         val rTxt = String.format(Locale.US, "%.2f", sized.effectiveBtcCorr()) + "/β-" + String.format(Locale.US, "%.1f", sized.btcBetaDown)
@@ -499,7 +499,7 @@ class FloatingSignalService : Service() {
         val sStr = String.format(Locale.US, "%.1f", sized.positionSizeUsdt)
         val rkStr = String.format(Locale.US, "%.1f", sized.riskUsdt)
         riskRow?.text = "⚖️ ${sized.aiLeverage}x | Маржа $$mStr | Поз $$sStr | Ризик -$$rkStr 📋"
-        entryRow?.text = "${if (sized.isMarketEntryStrategy()) "Ринковий вхід" else "Maker Вхід"}: ${fmtPrice(sized.makerEntryPrice)}  📋"
+        entryRow?.text = "${if (sized.marketEntry) "⚡ Ринок Вхід" else "Maker Вхід"}: ${fmtPrice(sized.makerEntryPrice)}  📋"
         val totalQty = sized.positionQty.coerceAtLeast(0.0)
         fun fmtQ(q: Double): String = when {
             q >= 1000.0 -> String.format(Locale.US, "%.1f", q)

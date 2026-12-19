@@ -23,8 +23,6 @@ object AppRuntime {
         private set
     val api = MarketApiClient()
     val telegram = TelegramNotifier()
-    /** Q2* (пробій 4H): планувальник «раз на закриту 4H-свічку»; дані лише з MEXC. */
-    val q2Scanner = Q2Scanner(MexcQ2Source(api))
 
     val ioExecutor: ExecutorService = Executors.newFixedThreadPool(4)
     val scannerRunning = AtomicBoolean(false)
@@ -41,6 +39,9 @@ object AppRuntime {
     @Volatile var pinnedOverlayPreview: SignalRecord? = null
     @Volatile var currentRegime: MarketRegimeSnapshot = MarketRegimeSnapshot.defaultWaiting()
     @Volatile var spotBarbell: SpotBarbellStatus = SpotBarbellStatus()
+    // Strictly causal 4-hour rolling S1_SHORT breakout breadth tracker (symbol -> last raw trigger tsMs)
+    val recentS1Breakouts = ConcurrentHashMap<String, Long>()
+    @Volatile var lastS1Breadth4h: Int = 0
 
     @Volatile var wsState: String = "OFF"
     @Volatile var wsConnected: Boolean = false
@@ -383,6 +384,36 @@ object AppRuntime {
         return updated
     }
 
+
+    fun recordS1Breakout(symbol: String, nowMs: Long = System.currentTimeMillis()) {
+        val norm = symbol.trim().uppercase(Locale.US).replace("_", "")
+        recentS1Breakouts[norm] = nowMs
+        pruneAndCountS1Breadth4h(nowMs)
+    }
+
+    fun pruneAndCountS1Breadth4h(nowMs: Long = System.currentTimeMillis()): Int {
+        val cutoff = nowMs - 4L * 3600L * 1000L
+        val it = recentS1Breakouts.entries.iterator()
+        while (it.hasNext()) {
+            if (it.next().value < cutoff) it.remove()
+        }
+        val cnt = recentS1Breakouts.size
+        lastS1Breadth4h = cnt
+        return cnt
+    }
+
+    fun setPcBroadcastEnabled(enabled: Boolean): AppSettings {
+        val updated = prefs.setPcBroadcastEnabled(enabled)
+        notifyListeners()
+        return updated
+    }
+
+    fun regeneratePcAuthToken(): AppSettings {
+        val updated = prefs.regeneratePcAuthToken()
+        notifyListeners()
+        return updated
+    }
+
     fun updateEngineToggle(engine: String, enabled: Boolean): AppSettings {
         val updated = prefs.updateEngineToggle(engine, enabled)
         notifyListeners()
@@ -477,7 +508,7 @@ object AppRuntime {
         return updated
     }
 
-    fun buildFullStateJson(): JSONObject {
+    fun buildFullStateJson(includeSecrets: Boolean = true): JSONObject {
         val settings = prefs.load()
         val signals = journal.getRecentSignals(50)
         val sigArr = JSONArray()
@@ -535,6 +566,8 @@ object AppRuntime {
             put("currentSession", sess)
             put("marketRegime", currentRegime.toJson())
             put("spotBarbell", spotBarbell.toJson())
+            put("s1Breadth4h", pruneAndCountS1Breadth4h())
+            put("dynamicTradFiCount", AssetFilter.dynamicTradFiCount())
             put("ws", getWsTelemetry())
             put("pcServerUrl", pcServerUrl)
             put("lastScanTime", lastScanTime)
@@ -559,7 +592,7 @@ object AppRuntime {
             put("weeklyCompound", monthlySum.toJson(settings))
             put("macroNews", MacroNewsGuard.evaluate().toJson(settings.macroNewsGuardEnabled))
             put("journalStats", stats)
-            put("settings", settings.toJson())
+            put("settings", settings.toJson(includeSecrets = includeSecrets))
         }
     }
 }

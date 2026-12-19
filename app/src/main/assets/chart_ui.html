@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>MEXC AI Trader v28.1 — 3-Engine PRO</title>
+<title>MEXC AI Trader v28.3 — S1 G-Core</title>
 <style>
   :root {
     /* Theme 1 Dark: Carbon TradingView */
@@ -528,7 +528,7 @@
   }
 
   .engine-strip {
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(98px, 1fr)); gap: 7px; margin-bottom: 10px;
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px; margin-bottom: 10px;
   }
   .eng-card {
     background: var(--card); border: 1px solid var(--border); border-radius: 12px;
@@ -564,7 +564,7 @@
   <div class="brand">
     <div class="brand-logo">⚡</div>
     <span id="brandTitleTxt">MEXC AI</span>
-    <span class="ver-chip" id="verLbl">v28.1</span>
+    <span class="ver-chip" id="verLbl">v28.3</span>
   </div>
   <div class="row" style="gap:5px">
     <button class="theme-toggle-btn" id="themeQuickBtn" onclick="toggleBothThemes()" title="Темна / Світла тема">🌙</button>
@@ -578,7 +578,7 @@
   <div class="card">
     <div class="between" style="margin-bottom:8px">
       <div style="min-width:0;flex:1;padding-right:6px">
-        <div class="card-title" style="margin-bottom:2px">⚡ 3-Engine PRO v28.1 (0% Maker MEXC Web/App • Пул 250)</div>
+        <div class="card-title" style="margin-bottom:2px">⚡ S1 G-Core + Q2 v28.3 (Ринок 0.02% • ≥$10M • Шир4h≥3)</div>
         <div class="muted" id="scanStatusTxt">Готовий до запуску</div>
       </div>
       <span class="pill" id="thrPill">2.50%</span>
@@ -621,25 +621,15 @@
     <span class="badge FILL" id="spotBarbellPill">1D</span>
   </div>
 
-  <!-- 3-Engine Core & Self-Learning 3-SL Guard Strip -->
+  <!-- Dual-Phase Core & Self-Learning 3-SL Guard Strip (S1_SHORT ON + Q2_LONG_BO optional OFF) -->
   <div class="engine-strip" id="engineStrip">
     <div class="eng-card" id="engCard_S1_SHORT" onclick="toggleEngineUi('S1_SHORT')">
-      <div class="ec-top"><span>📉 S1 SHORT</span><span style="color:var(--blue)">×1.15</span></div>
+      <div class="ec-top"><span>📉 S1 SHORT (G-Core)</span><span style="color:var(--blue)">×1.15</span></div>
       <div class="ec-sub" id="engStat_S1_SHORT">0 уг. • +0.0R</div>
       <div class="ec-streak" id="engStreak_S1_SHORT">SL 0/3 • ON</div>
     </div>
-    <div class="eng-card" id="engCard_FLAG_CONT_4H" onclick="toggleEngineUi('FLAG_CONT_4H')">
-      <div class="ec-top"><span>🚩 FLAG 4H</span><span style="color:var(--green)">×0.85</span></div>
-      <div class="ec-sub" id="engStat_FLAG_CONT_4H">0 уг. • +0.0R</div>
-      <div class="ec-streak" id="engStreak_FLAG_CONT_4H">SL 0/3 • ON</div>
-    </div>
-    <div class="eng-card" id="engCard_B2_FLUSH_TOP60" onclick="toggleEngineUi('B2_FLUSH_TOP60')">
-      <div class="ec-top"><span>🌊 FLUSH 24H</span><span style="color:var(--amber)">×0.85</span></div>
-      <div class="ec-sub" id="engStat_B2_FLUSH_TOP60">0 уг. • +0.0R</div>
-      <div class="ec-streak" id="engStreak_B2_FLUSH_TOP60">SL 0/3 • ON</div>
-    </div>
     <div class="eng-card off" id="engCard_Q2_LONG_BO" onclick="toggleEngineUi('Q2_LONG_BO')">
-      <div class="ec-top"><span>🔭 Q2 4H</span><span style="color:var(--blue)">×0.85</span></div>
+      <div class="ec-top"><span>🔭 Q2 LONG 4H (Топ-10)</span><span style="color:var(--green)">×0.85</span></div>
       <div class="ec-sub" id="engStat_Q2_LONG_BO">0 уг. • +0.0R</div>
       <div class="ec-streak" id="engStreak_Q2_LONG_BO">ВИМКН</div>
     </div>
@@ -707,6 +697,7 @@
   <!-- Clean v28.1 Risk Telemetry Strip -->
   <div class="risk-strip">
     <div class="risk-chip">🎯 Ризик-слоти: <b id="rkSlots" style="color:var(--blue)">0/4</b></div>
+    <div class="risk-chip">🌊 Шир4h: <b id="rkBreadth" style="color:var(--amber)">0/3</b></div>
     <div class="risk-chip">⚖️ L/S: <b id="rkLS" style="color:var(--text)">0L / 0S</b></div>
     <div class="risk-chip">📅 24h: <b id="rkDaily" style="color:var(--amber)">0/6</b></div>
     <div class="risk-chip" id="rkShieldChip">🛡 DD-Brake: <b id="rkShield" style="color:var(--green)">OK (1.0×)</b></div>
@@ -859,7 +850,7 @@
 <!-- TAB 3: AI BRAIN & JOURNAL -->
 <div id="tab-ai" class="tab-page">
   <div class="card">
-    <div class="card-title">🧠 3-Engine PRO + Самонавчання на помилках (Engine 3-SL Guard)</div>
+    <div class="card-title">🧠 S1 G-Core + Q2 + Самонавчання (Engine 3-SL Guard)</div>
     <div class="muted" id="aiSummaryTxt" style="line-height:1.5">Завантаження статистики...</div>
     <div class="eq-wrap"><canvas id="equityChart"></canvas></div>
     <div class="lvl-row" style="margin-top:8px;font-size:11px">
@@ -884,7 +875,7 @@
   </div>
 
   <div class="card">
-    <div class="card-title">🎯 Ефективність 3 Двигунів та Серії Стопів (3-SL Guard)</div>
+    <div class="card-title">🎯 Ефективність Двигунів та Серії Стопів (3-SL Guard)</div>
     <div id="aiBreakdown"></div>
   </div>
 
@@ -922,17 +913,28 @@
   </div>
 
   <div class="card">
-    <div class="card-title">💻 Трансляція на ПК + Міні-вікно (0% Maker Web)</div>
-    <div class="muted">Відкрийте адресу в Chrome на ПК (та сама Wi-Fi мережа) і натисніть «🪟 Міні-вікно»:</div>
+    <div class="card-title">💻 Захищений PC Bridge (лише домашній Wi-Fi + Токен)</div>
+    <div class="muted" style="margin-bottom:6px">Вимкнений за замовчуванням для безпеки. Не вмикайте в публічних Wi-Fi! Токени Telegram/GitHub ніколи не передаються на ПК.</div>
+    <div class="switch-row">
+      <span style="font-weight:800">🔒 Увімкнути PC Bridge (LAN + X-Bridge-Token)</span>
+      <input type="checkbox" id="setPcBridgeOn" onchange="togglePcBridgeUi(this.checked)" />
+    </div>
     <div class="lvl-row" style="margin-top:7px">
-      <b id="pcUrlTxt" style="color:var(--green)">Запустіть сканер...</b>
-      <button class="btn-blue btn-sm" onclick="copyPcUrl()">📋 Копія</button>
+      <b id="pcUrlTxt" style="color:var(--muted)">Вимкнено (безпечний режим)</b>
+      <button class="btn-blue btn-sm" onclick="copyPcUrl()">📋 URL</button>
+    </div>
+    <div class="lvl-row" style="margin-top:6px">
+      <span class="mono" style="font-size:11px;overflow:hidden;text-overflow:ellipsis">🔑 <b id="pcTokenTxt" style="color:var(--amber)">••••••••</b></span>
+      <div class="row" style="gap:4px">
+        <button class="btn-green btn-sm" onclick="copyPcToken()">📋 Токен</button>
+        <button class="btn-ghost btn-sm" onclick="regeneratePcTokenUi()">🔄</button>
+      </div>
     </div>
   </div>
 
   <div class="card">
     <div class="card-title">🔄 Оновлення з телефону (GitHub Releases OTA)</div>
-    <div class="muted" id="otaStatusTxt">Поточна версія: v28.1</div>
+    <div class="muted" id="otaStatusTxt">Поточна версія: v28.3</div>
     <div class="row" style="margin-top:8px">
       <button class="btn-blue" style="flex:1" onclick="checkOta()">🔄 Перевірити оновлення</button>
       <button class="btn-green" id="otaInstallBtn" style="display:none;flex:1" onclick="installOta()">⬇ Завантажити APK</button>
@@ -941,7 +943,7 @@
   </div>
 
   <div class="card">
-    <div class="card-title">⚙️ Налаштування 3-Engine PRO v28.1, Ризик і Telegram</div>
+    <div class="card-title">⚙️ Налаштування S1 G-Core v28.3, Ризик і Telegram</div>
     <label>🏛 Активна біржа (перемикає API, WebSocket, монети і віджет)</label>
     <select id="setExchange" onchange="selectExchange(this.value)">
       <option value="MEXC">MEXC Futures (Web/App 0% Maker)</option>
@@ -977,21 +979,19 @@
 
     <!-- 3-Engine Core Switches -->
     <div style="margin-top:10px;padding:9px;background:rgba(56,189,248,0.06);border:1px solid rgba(56,189,248,0.28);border-radius:11px">
-      <div style="font-weight:800;font-size:12px;color:var(--blue);margin-bottom:4px">🎯 3-Двигунне Крипто-Ядро (3 роки, 5.1M свічок)</div>
+      <div style="font-weight:800;font-size:12px;color:var(--blue);margin-bottom:4px">🎯 Ядро стратегій (Конфігурація G — форвард-тест)</div>
       <div class="switch-row">
         <span style="font-weight:700">📉 S1_SHORT (×1.15 • 4H стиснення вниз • трейл 2.6 ATR)</span>
         <input type="checkbox" id="setEngS1" checked />
       </div>
       <div class="switch-row">
-        <span style="font-weight:700">🚩 FLAG_CONT_4H (×0.85 • ТОП-30 прапор LONG • трейл 2.8 ATR)</span>
-        <input type="checkbox" id="setEngFlag" checked />
+        <span style="font-weight:700">⚡ Ринковий вхід (0.02% Taker — усуває пропуски ліміток)</span>
+        <input type="checkbox" id="setMarketEntry" checked />
       </div>
+      <label>🌊 Мін. каузальна ширина S1 за 4h (скільки монет ламається одночасно, рек. 3)</label>
+      <input id="setMinBreadth4h" type="number" step="1" min="1" max="10" value="3" />
       <div class="switch-row">
-        <span style="font-weight:700">🌊 B2_FLUSH_TOP60 (×0.85 • ТОП-60 капітуляція LONG • 24h)</span>
-        <input type="checkbox" id="setEngFlush" checked />
-      </div>
-      <div class="switch-row">
-        <span style="font-weight:700">🔭 Q2_LONG_BO (×0.85 • пробій 4H, топ-10 за оборотом • LONG • лише MEXC • ринковий вхід • трейл 2.6 ATR). Вимкнено за замовчуванням: історична перевага слабка, не гарантія</span>
+        <span style="font-weight:700">🔭 Q2_LONG_BO (×0.85 • пробій 4H 7д, динам. Топ-10 • LONG • без піраміди • опційно OFF)</span>
         <input type="checkbox" id="setEngQ2" />
       </div>
     </div>
@@ -1039,8 +1039,8 @@
       </div>
 
       <div class="switch-row">
-        <span style="font-weight:700">🛡 DD-Brake (−15% → ×0.75, −25% → ×0.50 від HWM)</span>
-        <input type="checkbox" id="setDdBrake" checked />
+        <span style="font-weight:700">🛡 DD-Brake (опція, вимкн. за замовч.; тривога −15R завжди ON)</span>
+        <input type="checkbox" id="setDdBrake" />
       </div>
       <div class="switch-row">
         <span style="font-weight:700">🧠 Самонавчання Engine 3-SL Guard (3 SL → ×0.50 до WIN)</span>
@@ -1051,7 +1051,7 @@
         <input type="checkbox" id="setBeSlotUnlock" checked />
       </div>
       <div class="switch-row">
-        <span style="font-weight:700">📈 Вільний Trailing Stop (S1: 2.6 • FLAG: 2.8 • FLUSH: 1.6 ATR)</span>
+        <span style="font-weight:700">📈 Вільний Trailing Stop (2.6 ATR для S1 і Q2)</span>
         <input type="checkbox" id="setTrailingSl" checked />
       </div>
       <div class="switch-row">
@@ -1094,8 +1094,8 @@
         <input type="checkbox" id="setMacroGuard" checked />
       </div>
       <div class="switch-row">
-        <span style="font-weight:700">🌙 Нічна пауза сну (00:00–08:00, без нових входів)</span>
-        <input type="checkbox" id="setSleepGuard" checked />
+        <span style="font-weight:700">🌙 Нічна пауза сну (00:00–08:00 за Києвом, опційно)</span>
+        <input type="checkbox" id="setSleepGuard" />
       </div>
       <div class="switch-row">
         <span style="font-weight:700">💸 Враховувати фандинг (8h) у чистому PnL угод</span>
@@ -1111,7 +1111,7 @@
     <div style="margin-top:10px;padding:9px;background:var(--surface-soft);border:1px solid var(--border);border-radius:11px">
       <div style="font-weight:800;font-size:12px;color:var(--green);margin-bottom:4px">🧹 Чистий Крипто-Пул (0 акцій / ETF / сировини)</div>
       <div class="switch-row">
-        <span style="font-weight:700">🚫 Блокувати ВСІ акції, ETF, індекси, нафту, газ та делістинг</span>
+        <span style="font-weight:700">🚫 Динамічний блок TradFi/акцій/ETF (MEXC contract/detail + список)</span>
         <input type="checkbox" id="setExclTradFi" checked />
       </div>
       <div class="switch-row">
@@ -1127,7 +1127,7 @@
         </div>
         <div>
           <label>Мін. обсяг 24h ($M)</label>
-          <input id="setMinVolM" type="number" step="1" min="1" max="200" value="2" />
+          <input id="setMinVolM" type="number" step="1" min="1" max="200" value="10" />
         </div>
       </div>
       <div class="grid2">
@@ -1425,7 +1425,7 @@ function regimeBadgeLabel(code) {
 function rrTagHtml(s) {
   const trr = Number(s.targetRr || 0.35);
   const prof = String(s.rrProfile || "");
-  if (s.strategy === "B2_FLUSH_TOP60") {
+  if (s.strategy === "Q2_LONG_BO") {
     return `<span class="badge">🎯 3-ENGINE</span>`;
   }
   if (prof.startsWith("LIQ_SWEEP")) {
@@ -1587,13 +1587,30 @@ function promptEditVault() {
   callBridge("setVaultUsdt", val);
 }
 
+function togglePcBridgeUi(enabled) {
+  callBridge("setPcBroadcastEnabled", !!enabled);
+}
+
+function copyPcToken() {
+  const tok = (appState && appState.settings && appState.settings.pcAuthToken) || "";
+  if (!tok) {
+    alert("Токен ще не згенеровано");
+    return;
+  }
+  callBridge("copyToClipboard", tok);
+}
+
+function regeneratePcTokenUi() {
+  if (confirm("Згенерувати новий токен PC Bridge? Поточні підключення ПК будуть скинуті.")) {
+    callBridge("regeneratePcToken");
+  }
+}
+
 function toggleEngineUi(engine) {
   const s = (appState && appState.settings) || {};
-  const curOn = engine === "S1_SHORT" ? s.engineS1ShortEnabled !== false
-    : (engine === "FLAG_CONT_4H" ? s.engineFlagLongEnabled !== false
-    : (engine === "Q2_LONG_BO" ? s.engineQ2LongEnabled === true : s.engineB2FlushEnabled !== false));
+  const curOn = engine === "S1_SHORT" ? s.engineS1ShortEnabled !== false : s.engineQ2LongEnabled === true;
   const nextOn = !curOn;
-  const elId = engine === "S1_SHORT" ? "setEngS1" : (engine === "FLAG_CONT_4H" ? "setEngFlag" : (engine === "Q2_LONG_BO" ? "setEngQ2" : "setEngFlush"));
+  const elId = engine === "S1_SHORT" ? "setEngS1" : "setEngQ2";
   const cb = document.getElementById(elId);
   if (cb) cb.checked = nextOn;
   callBridge("toggleEngine", engine, nextOn);
@@ -1700,7 +1717,7 @@ function renderState() {
   const st = appState.journalStats || {};
   const set = appState.settings || {};
 
-  document.getElementById("verLbl").textContent = "v" + (appState.appVersion || "28.1");
+  document.getElementById("verLbl").textContent = "v" + (appState.appVersion || "28.3");
   updateExchangeBrandingUi(appState.exchange || set.exchange || "MEXC");
   document.getElementById("sessPill").textContent = appState.currentSession || "--";
 
@@ -1765,10 +1782,8 @@ function renderState() {
 
   const engStats = st.engineStats || {};
   const engCfg = [
-    { key: "S1_SHORT",       on: set.engineS1ShortEnabled !== false },
-    { key: "FLAG_CONT_4H",   on: set.engineFlagLongEnabled !== false },
-    { key: "B2_FLUSH_TOP60", on: set.engineB2FlushEnabled !== false },
-    { key: "Q2_LONG_BO",     on: set.engineQ2LongEnabled === true }
+    { key: "S1_SHORT",   on: set.engineS1ShortEnabled !== false },
+    { key: "Q2_LONG_BO", on: set.engineQ2LongEnabled === true }
   ];
   engCfg.forEach(item => {
     const e = engStats[item.key] || { trades: 0, sumR: 0, consecLosses: 0, guard3SlActive: false };
@@ -1855,6 +1870,13 @@ function renderState() {
   const effSlots = Number(set.maxSlots || 4);
   const beFree = Number(st.openBeUnlocked || 0);
   document.getElementById("rkSlots").textContent = `${st.openSlots || 0}/${effSlots}` + (beFree > 0 && set.beSlotUnlockEnabled !== false ? ` (+${beFree}🔓)` : "");
+  const br4 = Number(appState.s1Breadth4h || 0);
+  const minBr4 = Number(set.minS1Breadth4h || 3);
+  const brEl = document.getElementById("rkBreadth");
+  if (brEl) {
+    brEl.textContent = `${br4}/${minBr4}`;
+    brEl.style.color = br4 >= minBr4 ? "var(--green)" : "var(--amber)";
+  }
   document.getElementById("rkLS").textContent = `${st.openLongs || 0}L / ${st.openShorts || 0}S`;
   document.getElementById("rkDaily").textContent = `${st.dailyCount24h || 0}/${set.dailyTarget || 6}`;
 
@@ -1910,7 +1932,8 @@ function renderState() {
 
   const tfEl = document.getElementById("rkTradFi");
   if (tfEl) {
-    tfEl.textContent = set.excludeTradFi !== false ? "БЛОК" : "УВІМКН";
+    const dynTf = Number(appState.dynamicTradFiCount || 0);
+    tfEl.textContent = set.excludeTradFi !== false ? (dynTf > 0 ? `БЛОК (+${dynTf})` : "БЛОК") : "УВІМКН";
     tfEl.style.color = set.excludeTradFi !== false ? "var(--green)" : "var(--red)";
   }
 
@@ -1922,8 +1945,20 @@ function renderState() {
   const sr = Number(st.sumR || 0);
   document.getElementById("kpiSumR").textContent = (sr >= 0 ? "+" : "") + sr.toFixed(1) + "R";
   document.getElementById("kpiTotal").textContent = st.totalSignals || 0;
-  document.getElementById("pcUrlTxt").textContent = appState.pcServerUrl || "Запустіть сканер для старту сервера";
-  document.getElementById("otaStatusTxt").textContent = "Поточна версія: v" + (appState.appVersion || "28.1");
+  const pcOn = !!set.pcBroadcastEnabled;
+  const pcCb = document.getElementById("setPcBridgeOn");
+  if (pcCb) pcCb.checked = pcOn;
+  const pcUrlEl = document.getElementById("pcUrlTxt");
+  if (pcUrlEl) {
+    pcUrlEl.textContent = pcOn ? (appState.pcServerUrl || "Запустіть сканер...") : "Вимкнено (безпечний режим)";
+    pcUrlEl.style.color = pcOn && appState.pcServerUrl ? "var(--green)" : "var(--muted)";
+  }
+  const pcTokEl = document.getElementById("pcTokenTxt");
+  if (pcTokEl) {
+    const tRaw = set.pcAuthToken || "";
+    pcTokEl.textContent = tRaw ? (tRaw.slice(0, 6) + "••••" + tRaw.slice(-4)) : "--";
+  }
+  document.getElementById("otaStatusTxt").textContent = "Поточна версія: v" + (appState.appVersion || "28.3");
 
   const sel = document.getElementById("chartSymbol");
   const wl = (set.watchlistCsv || "ETHUSDT,SOLUSDT,XRPUSDT,DOGEUSDT,SUIUSDT").split(",").filter(Boolean);
@@ -1945,7 +1980,7 @@ function renderState() {
   const sigs = (appState.signals || []).filter(s => s.status === "TRACKING" || s.status === "ACTIVE_USER");
   if (sigs.length === 0) {
     list.innerHTML = `<div class="card muted" style="text-align:center;padding:24px;line-height:1.6">
-      Активних сигналів 3-Engine PRO зараз немає.<br/>Натисніть <b>▶ Старт</b> або <b>🔎 Скан</b> — система шукає чисті крипто-сетапи по <b>S1_SHORT</b>, <b>FLAG_CONT_4H</b> та <b>B2_FLUSH_TOP60</b>.
+      Активних сигналів зараз немає.<br/>Натисніть <b>▶ Старт</b> або <b>🔎 Скан</b> — система шукає чисті крипто-пробої по <b>S1_SHORT (≥$10M, Шир4h≥3)</b> та опційному <b>Q2_LONG_BO</b>.
     </div>`;
   } else {
     list.innerHTML = sigs.map(s => {
@@ -1996,7 +2031,7 @@ function renderState() {
         </div>
         ${!s.userEntered && s.status === "TRACKING" ? `<div class="entry-timing-banner ${s.entryTimingStatus || "WAIT_PULLBACK"}"><span>${s.entryTimingLabel || "⏳ Чекай підходу до Maker"}</span><span style="font-family:ui-monospace,monospace;font-size:10.5px">${Number(s.entryTimingScore || 50)}%</span></div>` : ""}
         <div class="lvl-grid">
-          <div class="lvl-pill" onclick="callBridge('copyToClipboard','${fmtP(s.makerEntryPrice)}')"><div class="l-top"><span>Maker 0%</span><span>📋</span></div><div class="l-val" style="color:var(--blue)">${fmtP(s.makerEntryPrice)}</div></div>
+          <div class="lvl-pill" onclick="callBridge('copyToClipboard','${fmtP(s.makerEntryPrice)}')"><div class="l-top"><span>${s.marketEntry ? "⚡ Ринок 0.02%" : "Maker 0%"}</span><span>📋</span></div><div class="l-val" style="color:var(--blue)">${fmtP(s.makerEntryPrice)}</div></div>
           <div class="lvl-pill" onclick="callBridge('copyToClipboard','${fmtP(s.tpPrice)}')"><div class="l-top"><span>Орієнтир TP</span><span>📋</span></div><div class="l-val" style="color:var(--green)">${fmtP(s.tpPrice)}</div></div>
           <div class="lvl-pill" onclick="callBridge('copyToClipboard','${fmtP(activeSl)}')"><div class="l-top"><span>${slTitle}</span><span>📋</span></div><div class="l-val" style="color:var(--red)">${fmtP(activeSl)}</div></div>
         </div>
@@ -2019,7 +2054,7 @@ function renderState() {
           </div>
           <div class="between muted" style="margin-top:5px;font-family:ui-monospace,monospace">
             <span style="color:var(--red)">SL: -$${Number(s.riskUsdt || 0).toFixed(2)}</span>
-            <span style="color:var(--green)">${s.strategy === "Q2_LONG_BO" ? "Сер. очік.:" : "Ціль:"} +$${Number(s.estProfitUsdt || 0).toFixed(2)}</span>
+            <span style="color:var(--green)">Ціль: +$${Number(s.estProfitUsdt || 0).toFixed(2)}</span>
             <span>Лікв: ~${fmtP(s.estLiqPrice)}</span>
           </div>
         </div>
@@ -2052,7 +2087,7 @@ function renderState() {
   const bd = document.getElementById("aiBreakdown");
   if (bd) {
     let bdHtml = "";
-    ["S1_SHORT", "FLAG_CONT_4H", "B2_FLUSH_TOP60", "Q2_LONG_BO"].forEach(k => {
+    ["S1_SHORT", "Q2_LONG_BO"].forEach(k => {
       const e = engStats[k] || { trades: 0, wr: 0, pf: 0, sumR: 0, consecLosses: 0, guard3SlActive: false, asymMult: 1 };
       const col = Number(e.sumR || 0) >= 0 ? "var(--green)" : "var(--red)";
       const gTag = e.guard3SlActive ? `<span style="color:var(--red);font-weight:900">🛡 3-SL ×0.5</span>` : `SL ${e.consecLosses || 0}/3`;
@@ -2097,9 +2132,9 @@ function renderState() {
     document.getElementById("setTgChat").value = s.telegramChatId || "";
     document.getElementById("setTgOn").checked = !!s.telegramEnabled;
     document.getElementById("setEngS1").checked = s.engineS1ShortEnabled !== false;
-    document.getElementById("setEngFlag").checked = s.engineFlagLongEnabled !== false;
-    document.getElementById("setEngFlush").checked = s.engineB2FlushEnabled !== false;
     document.getElementById("setEngQ2").checked = s.engineQ2LongEnabled === true;
+    document.getElementById("setMarketEntry").checked = s.useMarketEntry !== false;
+    document.getElementById("setMinBreadth4h").value = s.minS1Breadth4h ?? 3;
     document.getElementById("setDeposit").value = s.depositUsdt ?? 1000;
     document.getElementById("setVault").value = s.vaultUsdt ?? 0;
     document.getElementById("setMaxRisk").value = s.maxRiskPct ?? 2.5;
@@ -2108,7 +2143,7 @@ function renderState() {
     document.getElementById("setDaily").value = s.dailyTarget ?? 6;
     document.getElementById("setSlots").value = s.maxSlots ?? 4;
     document.getElementById("setSameDir").value = s.maxSameDir ?? 2;
-    document.getElementById("setDdBrake").checked = s.ddBrakeEnabled !== false;
+    document.getElementById("setDdBrake").checked = !!s.ddBrakeEnabled;
     document.getElementById("setEng3SlGuard").checked = s.engine3SlGuardEnabled !== false;
     document.getElementById("setBeSlotUnlock").checked = s.beSlotUnlockEnabled !== false;
     document.getElementById("setTrailingSl").checked = s.trailingStopEnabled !== false;
@@ -2120,14 +2155,14 @@ function renderState() {
     document.getElementById("setDailyLossPct").value = Number(s.dailyLossCapPct ?? 10.0).toFixed(1);
     document.getElementById("setStrictMaker").checked = s.strictMakerFill !== false;
     document.getElementById("setMacroGuard").checked = s.macroNewsGuardEnabled !== false;
-    document.getElementById("setSleepGuard").checked = s.sleepGuardEnabled !== false;
+    document.getElementById("setSleepGuard").checked = !!s.sleepGuardEnabled;
     document.getElementById("setFundingPnl").checked = s.fundingInPnlEnabled !== false;
     document.getElementById("setAutoBoot").checked = s.autoRestartOnBoot !== false;
     document.getElementById("setExclTradFi").checked = s.excludeTradFi !== false;
     document.getElementById("setHotCoins").checked = s.hotCoinsEnabled !== false;
     document.getElementById("setHotLimit").value = s.hotCoinsLimit ?? 150;
     document.getElementById("setMaxSpread").value = s.maxSpreadPct ?? 0.12;
-    document.getElementById("setMinVolM").value = Math.round((s.minVolume24hUsd ?? 2000000) / 1000000);
+    document.getElementById("setMinVolM").value = Math.round((s.minVolume24hUsd ?? 10000000) / 1000000);
     document.getElementById("setScanSec").value = s.scanIntervalSec ?? 60;
     document.getElementById("setPcPort").value = s.pcPort ?? 8765;
     document.getElementById("setWatchlist").value = s.watchlistCsv || "";
@@ -2399,8 +2434,8 @@ window.onChartData = function(jsonStr) {
       document.getElementById("csOiDelta").textContent = `OI ${oid >= 0 ? "+" : ""}${oid.toFixed(1)}% • Sp ${Number(sig.spreadPct || 0).toFixed(2)}%`;
       const trr = Number(sig.targetRr || 0.35);
       const rrEl = document.getElementById("csRrProfile");
-      if (sig.strategy === "B2_FLUSH_TOP60") {
-        rrEl.textContent = "🌊 FLUSH 24H";
+      if (sig.strategy === "Q2_LONG_BO") {
+        rrEl.textContent = "🔭 Q2 4H LONG";
         rrEl.className = "badge LOSS";
       } else if (trr >= 2.4) {
         rrEl.textContent = `🔥 SWING 1:${trr.toFixed(1).replace(".0", "")} (${sig.maxHoldHours || 120}h)`;
@@ -2409,7 +2444,7 @@ window.onChartData = function(jsonStr) {
         rrEl.textContent = `🍃 CALM 1:${trr.toFixed(1)} (${sig.maxHoldHours || 72}h)`;
         rrEl.className = "badge FILL";
       } else {
-        rrEl.textContent = sig.strategy === "B2_FLUSH_TOP60" ? "🌊 FLUSH 24H" : "📈 Вільний трейл";
+        rrEl.textContent = sig.strategy === "Q2_LONG_BO" ? "🔭 Q2 4H LONG" : "📈 Вільний трейл";
         rrEl.className = "badge";
       }
       const rbEl = document.getElementById("csRegimeBadge");
@@ -3377,9 +3412,9 @@ function saveSettingsForm() {
     telegramChatId: document.getElementById("setTgChat").value,
     telegramEnabled: document.getElementById("setTgOn").checked,
     engineS1ShortEnabled: document.getElementById("setEngS1").checked,
-    engineFlagLongEnabled: document.getElementById("setEngFlag").checked,
-    engineB2FlushEnabled: document.getElementById("setEngFlush").checked,
     engineQ2LongEnabled: document.getElementById("setEngQ2").checked,
+    useMarketEntry: document.getElementById("setMarketEntry").checked,
+    minS1Breadth4h: parseInt(document.getElementById("setMinBreadth4h").value, 10) || 3,
     depositUsdt: parseFloat(document.getElementById("setDeposit").value) || 1000,
     vaultUsdt: parseFloat(document.getElementById("setVault").value) || 0,
     maxRiskPct: parseFloat(document.getElementById("setMaxRisk").value) || 2.5,
@@ -3407,9 +3442,10 @@ function saveSettingsForm() {
     hotCoinsEnabled: document.getElementById("setHotCoins").checked,
     hotCoinsLimit: parseInt(document.getElementById("setHotLimit").value, 10) || 150,
     maxSpreadPct: parseFloat(document.getElementById("setMaxSpread").value) || 0.12,
-    minVolume24hUsd: (parseFloat(document.getElementById("setMinVolM").value) || 2) * 1000000,
+    minVolume24hUsd: (parseFloat(document.getElementById("setMinVolM").value) || 10) * 1000000,
     scanIntervalSec: parseInt(document.getElementById("setScanSec").value, 10) || 60,
     pcPort: parseInt(document.getElementById("setPcPort").value, 10) || 8765,
+    pcBroadcastEnabled: document.getElementById("setPcBridgeOn").checked,
     watchlistCsv: document.getElementById("setWatchlist").value
   };
   callBridge("saveSettings", JSON.stringify(payload));

@@ -52,7 +52,8 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
     private data class EngineCandidate(
         val strategy: String,
         val direction: String,
-        val makerEntry: Double,
+        val entryPx: Double,
+        val isMarket: Boolean,
         val slPrice: Double,
         val slDist: Double,
         val tpPrice: Double,
@@ -136,13 +137,19 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
         return BtcContext(bull = bull, bear = bear, r3 = r3, r24 = r24, regime = reg)
     }
 
+    /**
+     * PRIMARY ENGINE (ON by default): S1_SHORT (G-Core, ×1.15 risk)
+     * 4H BB-in-Keltner squeeze (>=4 bars) downward breakdown + VolZ >= 1.2 + !btcCtx.bull.
+     * Market entry default (0.02% Taker, eliminates limit adverse selection) + Run-Up Guard.
+     */
     private fun evaluateS1Short(
         closed4h: List<Candle>,
         close1h: Double,
         livePrice: Double,
         atrPct1h: Double,
         btcCtx: BtcContext,
-        nowMs: Long
+        nowMs: Long,
+        useMarketEntry: Boolean
     ): EngineCandidate? {
         if (closed4h.size < 25) return null
         if (btcCtx.bull) return null
@@ -212,17 +219,24 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
         if (!(c4 < o4 && c4 < donLo12 && c4 < e50)) return null
 
         val slDist = (a14 * 1.45).coerceIn(close1h * 0.0130, close1h * 0.0360)
-        val makerEntry = livePrice * 1.0008
-        val slPrice = makerEntry + slDist
-        val tpPrice = max(makerEntry * 0.05, makerEntry - slDist * 4.5)
+        // Run-Up Guard for market entry: skip if live price already dumped > 0.85 * slDist below 4H close or rallied above SL!
+        if (useMarketEntry) {
+            if (livePrice < c4 - slDist * 0.85) return null
+            if (livePrice >= c4 + slDist) return null
+        }
+
+        val entryPx = if (useMarketEntry) livePrice else livePrice * 1.0008
+        val slPrice = entryPx + slDist
+        val tpPrice = max(entryPx * 0.05, entryPx - slDist * 4.5)
         val rank = 100.0 + h4VolZ + sqzBeforeBreakout * 0.20
         val prob = (0.65 + (h4VolZ - 1.2) * 0.05 + sqzBeforeBreakout * 0.012).coerceIn(0.62, 0.92)
-        val evR = (0.28 + (h4VolZ - 1.2) * 0.08 + sqzBeforeBreakout * 0.02).coerceIn(0.22, 0.85)
+        val evR = (0.25 + (h4VolZ - 1.2) * 0.06 + sqzBeforeBreakout * 0.015).coerceIn(0.18, 0.75)
 
         return EngineCandidate(
             strategy = "S1_SHORT",
             direction = "SHORT",
-            makerEntry = makerEntry,
+            entryPx = entryPx,
+            isMarket = useMarketEntry,
             slPrice = slPrice,
             slDist = slDist,
             tpPrice = tpPrice,
@@ -235,112 +249,90 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
         )
     }
 
-    private fun evaluateFlagCont4h(
+    /**
+     * OPTIONAL BULL-MARKET ENGINE (OFF by default, cleanly ported from v28.1.41): Q2_LONG_BO (×0.85 risk)
+     * 4H Donchian-42 (7-day) upward breakout on Dynamic Top-10 liquid crypto pairs (no survivorship bias!),
+     * !btcCtx.bear, close > EMA50_4H, VolZ_4H >= 1.0, fresh 4H close (<= 90m), Run-Up Guard (<= 1.0 * slDist),
+     * Market Entry (0.02% Taker), SL = 1.45 * ATR14_4H clamped [1.3%, 3.6%], Free Trail 2.6 ATR, NO pyramid.
+     */
+    private fun evaluateQ2LongBo(
         symbol: String,
-        closed1h: List<Candle>,
+        closed4h: List<Candle>,
         livePrice: Double,
-        atr1h: Double,
-        atrPct1h: Double,
-        ema50: Double,
-        volZ20: Double,
-        btcCtx: BtcContext
+        btcCtx: BtcContext,
+        dynamicTop10: Set<String>,
+        nowMs: Long
     ): EngineCandidate? {
-        if (!AssetFilter.TOP30_FLAG_COINS.contains(symbol)) return null
-        if (btcCtx.bear || closed1h.size < 80) return null
-        if (atrPct1h > 0.035 || atrPct1h < 0.004) return null
+        if (!dynamicTop10.contains(symbol)) return null
+        if (btcCtx.bear || closed4h.size < 50) return null
 
-        val last = closed1h.last()
-        val c = last.close
-        val o = last.open
-        val rng = max(last.high - last.low, 1e-9)
-        if (!(c > o && volZ20 >= 1.0 && c > ema50 && ((c - o) / rng) >= 0.45)) return null
+        val last4 = closed4h.last()
+        val barCloseTs = last4.time + 14_400_000L
+        // Freshness window: <= 1.5 hours (5,400,000 ms) after 4H bar close, matching Q2Engine MAX_AGE_H = 1.5
+        if (nowMs - barCloseTs > 5_400_000L || nowMs < barCloseTs - 5_000L) return null
 
-        val n = closed1h.size
-        val flagSlice = closed1h.subList(n - 17, n - 1)
-        val impSlice = closed1h.subList(n - 41, n - 17)
-        val flagHi = flagSlice.maxOf { it.high }
-        val flagLo = flagSlice.minOf { it.low }
-        val impLo = impSlice.minOf { it.low }.coerceAtLeast(1e-9)
-        val impMove = (flagHi - impLo) / impLo
-        val pullbackFrac = (flagHi - flagLo) / max(flagHi - impLo, 1e-9)
+        val n4 = closed4h.size
+        val k50 = 2.0 / 51.0
+        var e50 = closed4h[0].close
+        var a14 = max(closed4h[0].high - closed4h[0].low, closed4h[0].close * 0.008)
+        for (idx in 1 until n4) {
+            val b = closed4h[idx]
+            val prevC = closed4h[idx - 1].close
+            e50 = b.close * k50 + e50 * (1.0 - k50)
+            val tr4 = max(b.high - b.low, max(abs(b.high - prevC), abs(b.low - prevC)))
+            a14 = (a14 * 13.0 + tr4) / 14.0
+        }
 
-        if (!(c > flagHi && impMove >= 0.09 && pullbackFrac in 0.08..0.42)) return null
+        // 42-bar (7-day) Donchian High on strictly preceding 4H bars
+        val donStart = max(0, n4 - 43)
+        var hi42 = Double.NEGATIVE_INFINITY
+        for (j in donStart until n4 - 1) {
+            if (closed4h[j].high > hi42) hi42 = closed4h[j].high
+        }
 
-        val slDist = ((c - flagLo) + atr1h * 0.35).coerceIn(c * 0.0130, c * 0.0360)
-        val makerEntry = livePrice * 0.9994
-        val slPrice = max(makerEntry * 0.05, makerEntry - slDist)
-        val tpPrice = makerEntry + slDist * 4.5
-        val rank = 50.0 + impMove * 30.0 + volZ20
-        val prob = (0.63 + impMove * 0.60 + (volZ20 - 1.0) * 0.04).coerceIn(0.60, 0.90)
-        val evR = (0.25 + impMove * 0.90).coerceIn(0.20, 0.85)
+        // 20-bar 4H volume Z-score (turnover proxy = volume * close)
+        val vStart = max(0, n4 - 21)
+        val vCnt = (n4 - 1 - vStart).coerceAtLeast(1)
+        var sumTv = 0.0
+        for (j in vStart until n4 - 1) sumTv += closed4h[j].volume * closed4h[j].close
+        val meanTv = sumTv / vCnt.toDouble()
+        var varTv = 0.0
+        for (j in vStart until n4 - 1) {
+            val d = closed4h[j].volume * closed4h[j].close - meanTv
+            varTv += d * d
+        }
+        val stdTv = max(sqrt(varTv / vCnt.toDouble()), 1e-9)
+        val curTv = last4.volume * last4.close
+        val vz4 = ((curTv - meanTv) / stdTv).coerceIn(-3.0, 6.0)
+
+        val c4 = last4.close
+        if (!(c4 > hi42 && c4 > e50 && vz4 >= 1.0)) return null
+
+        val distFrac = (1.45 * a14 / max(c4, 1e-9)).coerceIn(0.013, 0.036)
+        val slDist = c4 * distFrac
+        val refStop = c4 * (1.0 - distFrac) * 0.9992
+        // Run-Up & Below-Stop Guards (matching Q2Glue RUN_UP_DIST_MULT = 1.0)
+        if (livePrice > c4 + slDist) return null
+        if (livePrice <= refStop) return null
+
+        val slPrice = max(livePrice * 0.05, livePrice * (1.0 - distFrac) * 0.9992)
+        val tpPrice = livePrice + slDist * 4.5
+        val rank = 60.0 + vz4 + distFrac * 100.0
 
         return EngineCandidate(
-            strategy = "FLAG_CONT_4H",
+            strategy = "Q2_LONG_BO",
             direction = "LONG",
-            makerEntry = makerEntry,
+            entryPx = livePrice,
+            isMarket = true,
             slPrice = slPrice,
-            slDist = slDist,
+            slDist = abs(livePrice - slPrice).coerceAtLeast(livePrice * 0.013),
             tpPrice = tpPrice,
-            tpReason = "Вільний трейл 2.8 ATR (до 240h)",
-            slReason = "Дно прапора + 0.35 ATR (+${String.format(Locale.US, "%.0f", impMove * 100)}% імп.)",
+            tpReason = "Вільний трейл 2.6 ATR • без піраміди (до 240h)",
+            slReason = "Q2: 1.45×ATR14(4H) = ${String.format(Locale.US, "%.2f", distFrac * 100.0)}%",
             maxHoldHours = 240,
             rankScore = rank,
-            aiProb = prob,
-            expectedEvR = evR
-        )
-    }
-
-    private fun evaluateB2FlushTop60(
-        symbol: String,
-        closed1h: List<Candle>,
-        livePrice: Double,
-        atr1h: Double,
-        volZ20: Double,
-        volume24hUsd: Double
-    ): EngineCandidate? {
-        if (!AssetFilter.TOP60_FLUSH_COINS.contains(symbol)) return null
-        if (closed1h.size < 75) return null
-        if (volume24hUsd > 0.0 && volume24hUsd < 5_000_000.0) return null
-
-        val n = closed1h.size
-        val last = closed1h.last()
-        val c = last.close
-        val o = last.open
-        val h = last.high
-        val l = last.low
-        val c72 = closed1h[n - 73].close.coerceAtLeast(1e-9)
-        val c24 = closed1h[n - 25].close.coerceAtLeast(1e-9)
-        val drop72 = (c - c72) / c72
-        val drop24 = (c - c24) / c24
-        if (!(drop72 <= -0.16 || drop24 <= -0.10)) return null
-
-        val rng = max(h - l, 1e-9)
-        val wickLow = (min(o, c) - l) / rng
-        val closePos = (c - l) / rng
-        val barDropAtr = (h - l) / max(atr1h, 1e-9)
-        if (!(volZ20 >= 1.8 && barDropAtr >= 2.0 && (wickLow >= 0.25 || closePos >= 0.35))) return null
-
-        val slDist = (atr1h * 2.6).coerceIn(c * 0.045, c * 0.085)
-        val makerEntry = livePrice * 0.9994
-        val slPrice = max(makerEntry * 0.05, makerEntry - slDist)
-        val tpPrice = makerEntry + slDist * 2.2
-        val rank = 75.0 + abs(drop24) * 50.0 + volZ20
-        val prob = (0.64 + abs(drop24) * 0.8 + (volZ20 - 1.8) * 0.04).coerceIn(0.60, 0.90)
-        val evR = (0.24 + abs(drop24) * 0.7).coerceIn(0.18, 0.75)
-
-        return EngineCandidate(
-            strategy = "B2_FLUSH_TOP60",
-            direction = "LONG",
-            makerEntry = makerEntry,
-            slPrice = slPrice,
-            slDist = slDist,
-            tpPrice = tpPrice,
-            tpReason = "Вихід через 24h (або трейл 1.6 ATR від +1.8R)",
-            slReason = "Капітуляція SL (2.6 ATR • ${String.format(Locale.US, "%.0f", min(drop24, drop72) * 100)}%)",
-            maxHoldHours = 24,
-            rankScore = rank,
-            aiProb = prob,
-            expectedEvR = evR
+            aiProb = 0.62,
+            expectedEvR = 0.22
         )
     }
 
@@ -356,6 +348,7 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
         engineStates: Map<String, EngineRiskState>,
         macroRegime: MarketRegimeSnapshot? = null,
         btcLivePrice: Double = 0.0,
+        dynamicTop10Q2: Set<String> = emptySet(),
         nowMs: Long = System.currentTimeMillis()
     ): SignalRecord? {
         val normSym = symbol.trim().uppercase(Locale.US).replace("_", "")
@@ -369,26 +362,15 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
         val last = closed1h.last()
         val close = last.close
         if (!close.isFinite() || close <= 0.0) return null
-        val livePrice = ticker?.lastPrice?.takeIf { it > 0.0 } ?: candles1h.last().close
+        val livePrice = ticker?.lastPrice?.takeIf { it.isFinite() && it > 0.0 } ?: candles1h.last().close
 
         val atr1h = calcAtr(closed1h, 14).coerceAtLeast(close * 0.004)
         val altAtrPct = atr1h / max(close, 1e-6)
-        val ema50 = calcEma(closed1h, 50)
-
-        val vols = closed1h.takeLast(21).dropLast(1).map { it.volume }
-        val volMean = if (vols.isNotEmpty()) vols.average().coerceAtLeast(1e-6) else 1.0
-        val volStd = if (vols.isNotEmpty()) {
-            sqrt(vols.map { (it - volMean) * (it - volMean) }.average()).coerceAtLeast(volMean * 0.1)
-        } else 1.0
-        val volZ20 = ((last.volume - volMean) / volStd).coerceIn(-3.0, 5.0)
-
         val session = detectCurrentSession(nowMs)
         val btcCtx = detectBtcContext(closedBtc)
-        val vol24Usd = ticker?.volume24h ?: 0.0
 
-        val picked = (if (settings.engineS1ShortEnabled) evaluateS1Short(closed4h, close, livePrice, altAtrPct, btcCtx, nowMs) else null)
-            ?: (if (settings.engineB2FlushEnabled) evaluateB2FlushTop60(normSym, closed1h, livePrice, atr1h, volZ20, vol24Usd) else null)
-            ?: (if (settings.engineFlagLongEnabled) evaluateFlagCont4h(normSym, closed1h, livePrice, atr1h, altAtrPct, ema50, volZ20, btcCtx) else null)
+        val picked = (if (settings.engineS1ShortEnabled) evaluateS1Short(closed4h, close, livePrice, altAtrPct, btcCtx, nowMs, settings.useMarketEntry) else null)
+            ?: (if (settings.engineQ2LongEnabled) evaluateQ2LongBo(normSym, closed4h, livePrice, btcCtx, dynamicTop10Q2, nowMs) else null)
             ?: return null
 
         val btcClose = closedBtc.lastOrNull()?.close ?: 1.0
@@ -397,26 +379,27 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
         val btcMetrics = computeBtcCorrelationMetrics(closed1h, closedBtc, altAtrPct, btcLiveIntraRet)
 
         val engState = engineStates[picked.strategy] ?: EngineRiskState(picked.strategy)
+        val effSettingsForRisk = if (picked.strategy == "Q2_LONG_BO") settings.copy(useMarketEntry = true) else settings
         val riskPlan = RiskManager.calculate(
             direction = picked.direction,
-            entryPrice = picked.makerEntry,
+            entryPrice = picked.entryPx,
             tpPrice = picked.tpPrice,
             slPrice = picked.slPrice,
             aiProb = picked.aiProb,
             expectedEvR = picked.expectedEvR,
-            settings = settings,
+            settings = effSettingsForRisk,
             ddBrake = ddBrake,
             engineState = engState,
             strategy = picked.strategy
         )
 
         val isLong = picked.direction == "LONG"
-        val bePx = if (isLong) picked.makerEntry * 1.0006 else picked.makerEntry * 0.9994
+        val bePx = if (isLong) picked.entryPx * 1.0006 else picked.entryPx * 0.9994
         val activeRegime = macroRegime?.regime ?: btcCtx.regime
         val noteTxt = when {
-            picked.strategy == "B2_FLUSH_TOP60" -> "🌊 FLUSH 24H v28.1 • Вихід 24h / трейл 1.6 ATR"
-            settings.pyramidEnabled -> "🔥 3-Engine v28.1 • Піраміда +0.5R на +1.8R (SL у БУ)"
-            else -> "⚡ 3-Engine v28.1 • Вільний трейл"
+            picked.strategy == "Q2_LONG_BO" -> "🔭 Q2 v28.3 • 4H пробій ТОП-10 • ринок • трейл 2.6 ATR • без піраміди"
+            settings.pyramidEnabled -> "🔥 S1 G-Core v28.3 • Піраміда +0.5R на +1.8R (SL у БУ)"
+            else -> "⚡ S1 G-Core v28.3 • Вільний трейл 2.6 ATR"
         }
 
         return SignalRecord(
@@ -431,7 +414,7 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
             aiProb = picked.aiProb,
             expectedEvR = picked.expectedEvR,
             entryPrice = livePrice,
-            makerEntryPrice = picked.makerEntry,
+            makerEntryPrice = picked.entryPx,
             tpPrice = picked.tpPrice,
             slPrice = picked.slPrice,
             tpReason = picked.tpReason,
@@ -462,8 +445,14 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
             belowMinNotional = riskPlan.belowMinNotional,
             aiRiskMult = riskPlan.aiRiskMult,
             aiRiskReason = riskPlan.aiRiskReason,
-            targetRr = if (picked.strategy == "B2_FLUSH_TOP60") 2.2 else 4.5,
+            targetRr = 4.5,
             maxHoldHours = picked.maxHoldHours,
+            marketEntry = picked.isMarket,
+            makerFilled = picked.isMarket,
+            makerFilledAt = if (picked.isMarket) nowMs else 0L,
+            entryTimingStatus = if (picked.isMarket) "PLACE_NOW" else "WAIT_PULLBACK",
+            entryTimingLabel = if (picked.isMarket) "⚡ РИНКОВИЙ ВХІД ЗАРАЗ (0.02% Taker)" else "⏳ Чекай підходу до Maker",
+            entryTimingScore = if (picked.isMarket) 96 else 50,
             status = "TRACKING",
             note = noteTxt
         )
@@ -473,7 +462,7 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
 
     fun exportExperienceBundle(journal: SignalJournal, settings: AppSettings): String = synchronized(lock) {
         JSONObject().apply {
-            put("bundleVersion", "v28.1_3ENGINE_PRO")
+            put("bundleVersion", "v28.3_UNIFIED_PRO")
             put("exportedAt", System.currentTimeMillis())
             put("stats", journal.getSummaryStats(settings))
             put("journal", journal.toJsonArray())

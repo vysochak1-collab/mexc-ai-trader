@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>MEXC AI Trader v28.1 3-Engine PRO — PC Bridge & Mini-Widget</title>
+<title>MEXC AI Trader v28.3 S1+Q2 PRO — PC Bridge & Mini-Widget</title>
 <style>
   :root {
     --bg: #0B0E14; --card: #131722; --card2: #1E222D; --surface: rgba(11,14,20,0.88);
@@ -89,11 +89,12 @@
 <div id="fullView">
   <div class="header">
     <div>
-      <h2 style="margin:0;font-size:19px" id="pcHeaderTitle">⚡ MEXC AI Trader v28.1 3-Engine PRO — PC Bridge</h2>
+      <h2 style="margin:0;font-size:19px" id="pcHeaderTitle">⚡ MEXC AI Trader v28.3 S1+Q2 PRO — PC Bridge</h2>
       <div style="color:var(--muted);font-size:12px;margin-top:2px" id="connStatus">Підключення до телефону...</div>
     </div>
     <div class="row">
-      <input id="apiBaseInput" placeholder="http://192.168.1.x:8765" style="width:190px" />
+      <input id="apiBaseInput" placeholder="http://192.168.1.x:8765" style="width:175px" />
+      <input id="apiTokenInput" type="password" placeholder="🔑 X-Bridge-Token" style="width:140px" title="Скопіюйте токен із додатку на телефоні (ПК / OTA)" />
       <button id="btnConnect">🔌 Підкл.</button>
       <input id="pcDepositInput" type="number" step="10" min="10" placeholder="Депозит $" style="width:108px;color:var(--green);font-weight:800" />
       <button class="btn-green" id="btnSavePcDeposit">💵 Депозит</button>
@@ -125,7 +126,7 @@
 
 <div id="miniOnlyView" style="display:none">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border)">
-    <b style="font-size:13px;color:var(--blue)" id="miniHeaderBrand">⚡ MEXC AI v28.1 3-Engine PRO</b>
+    <b style="font-size:13px;color:var(--blue)" id="miniHeaderBrand">⚡ MEXC AI v28.3 S1+Q2 PRO</b>
     <span id="miniConnDot" style="font-size:11px;color:var(--green)">● LIVE</span>
   </div>
   <div id="miniOnlyBody"></div>
@@ -151,6 +152,15 @@ let apiBase = (location.protocol === "http:" || location.protocol === "https:") 
   : (localStorage.getItem("mexc_ai_pc_host") || "http://192.168.1.100:8765");
 if (urlParams.get("host")) apiBase = urlParams.get("host");
 document.getElementById("apiBaseInput").value = apiBase;
+let pcToken = localStorage.getItem("mexc_ai_pc_token") || "";
+const tokInpInit = document.getElementById("apiTokenInput");
+if (tokInpInit) tokInpInit.value = pcToken;
+function bridgeHeaders(withJson = false) {
+  const h = {};
+  if (pcToken) h["X-Bridge-Token"] = pcToken;
+  if (withJson) h["Content-Type"] = "application/json; charset=utf-8";
+  return h;
+}
 
 if (isMiniMode) {
   document.body.classList.add("mini-mode");
@@ -275,8 +285,9 @@ async function savePcExchange(exCode) {
   try {
     const resp = await fetch(`${apiBase}/api/action`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "set_exchange", exchange: exCode })
+      headers: bridgeHeaders(true),
+      body: JSON.stringify({ action: "set_exchange", exchange: exCode }),
+      cache: "no-store"
     });
     const res = await resp.json();
     if (res.ok) {
@@ -308,17 +319,17 @@ async function sendAction(action, signalId, price, extra = {}) {
   actionBusy = true;
   showToast(action === "enter" ? "⏳ Підтвердження входу..." : "⏳ Фіксація виходу...", "ok");
   const numPrice = Number(price || 0);
-  const qs = `action=${encodeURIComponent(action)}&signalId=${encodeURIComponent(signalId)}&price=${encodeURIComponent(numPrice)}`;
-
   try {
-    const r = await fetch(`${apiBase}/api/action?${qs}`, {
+    const r = await fetch(`${apiBase}/api/action`, {
       method: "POST",
-      headers: { "Content-Type": "text/plain;charset=UTF-8" },
-      body: JSON.stringify({ action, signalId, price: numPrice }),
+      headers: bridgeHeaders(true),
+      body: JSON.stringify(Object.assign({ action, signalId, price: numPrice }, extra || {})),
       cache: "no-store"
     });
     const data = await r.json();
-    if (data && data.ok) {
+    if (r.status === 401) {
+      showToast("🔑 Введіть X-Bridge-Token із додатку на телефоні", "err");
+    } else if (data && data.ok) {
       showToast("✅ " + (data.message || "Збережено на телефоні!"), "ok");
       lastGridHash = ""; lastMiniHash = "";
       await pollPhone(true);
@@ -326,19 +337,7 @@ async function sendAction(action, signalId, price, extra = {}) {
       showToast("❌ " + ((data && data.error) || "Помилка дії"), "err");
     }
   } catch (e1) {
-    try {
-      const r2 = await fetch(`${apiBase}/api/action?${qs}`, { cache: "no-store" });
-      const data2 = await r2.json();
-      if (data2 && data2.ok) {
-        showToast("✅ " + (data2.message || "Збережено!"), "ok");
-        lastGridHash = ""; lastMiniHash = "";
-        await pollPhone(true);
-      } else {
-        showToast("❌ " + ((data2 && data2.error) || "Помилка дії"), "err");
-      }
-    } catch (e2) {
-      showToast("❌ Немає зв'язку з телефоном: " + e2.message, "err");
-    }
+    showToast("❌ Немає зв'язку з телефоном: " + e1.message, "err");
   } finally {
     actionBusy = false;
   }
@@ -505,7 +504,7 @@ function renderDashboard(force = false) {
   document.getElementById("pcWr").textContent = "Live WR: " + Number(st.winrate || 0).toFixed(1) + "%";
   document.getElementById("pcPf").textContent = "PF: " + Number(st.profitFactor || 0).toFixed(2);
   document.getElementById("pcSlots").textContent = `Ризик-слоти: ${st.openSlots || 0}/${set.maxSlots || 4}` + (st.openBeUnlocked ? ` (+${st.openBeUnlocked}🔓БУ)` : "") + ` • 24h: ${st.dailyCount24h || 0}/${set.dailyTarget || 6}`;
-  const ddbPc = state.ddBrake || st.ddBrake || {}; document.getElementById("pcShield").textContent = `🛡 DD-Brake: ${ddbPc.brakeLabel || "OK (1.0×)"}`;
+  document.getElementById("pcShield").textContent = `🌊 Шир4h: ${state.s1Breadth4h || 0}/${set.minS1Breadth4h || 3} • ${set.useMarketEntry !== false ? "⚡Ринок" : "Ліміт"}`;
   const macPc = state.macroNews || {};
   const pcMacEl = document.getElementById("pcMacro");
   if (pcMacEl) {
@@ -558,9 +557,9 @@ function renderDashboard(force = false) {
   document.getElementById("pcDepositBadge").textContent = `💵 У роботі: $${dep.toFixed(0)} • 🏦 Сейф: $${vltPc.toFixed(0)} (${Math.round(Number(set.weeklyCompoundSharePct||50))}% HWM)`;
   const exCodePc = getActiveExchange();
   const exNamePc = getExchangeName(exCodePc);
-  const hdrT = document.getElementById("pcHeaderTitle"); if (hdrT) hdrT.textContent = `⚡ ${exNamePc} AI Trader v28.1 3-Engine PRO — PC Bridge`;
+  const hdrT = document.getElementById("pcHeaderTitle"); if (hdrT) hdrT.textContent = `⚡ ${exNamePc} AI Trader v28.3 S1+Q2 PRO — PC Bridge`;
   const hdrBtn = document.getElementById("btnHeaderMexc"); if (hdrBtn) hdrBtn.textContent = `🚀 Перейти в ${exNamePc}`;
-  const miniBrand = document.getElementById("miniHeaderBrand"); if (miniBrand) miniBrand.textContent = `⚡ ${exNamePc} AI v28.1 3-Engine PRO`;
+  const miniBrand = document.getElementById("miniHeaderBrand"); if (miniBrand) miniBrand.textContent = `⚡ ${exNamePc} AI v28.3 S1+Q2 PRO`;
   const exSel = document.getElementById("pcExchangeSelect"); if (exSel && document.activeElement !== exSel) exSel.value = exCodePc;
   const depInp = document.getElementById("pcDepositInput");
   if (depInp && document.activeElement !== depInp) depInp.value = Math.round(dep * 100) / 100;
@@ -595,7 +594,7 @@ function renderDashboard(force = false) {
           </div>
           <div class="row" style="margin-top:8px">
             <span class="badge">🎯 ${s.strategy}</span>
-            ${s.strategy==="B2_FLUSH_TOP60" ? '<span class="badge LOSS">⛈️ ЗАХИСТ</span>' : (Number(s.targetRr||0.35)>=2.4 ? `<span class="badge" style="color:#A78BFA;border-color:rgba(167,139,250,0.5)">🔥 1:${Number(s.targetRr).toFixed(1).replace(".0","")} (${s.maxHoldHours||120}h)</span>` : (Number(s.targetRr||0.35)>=1.9 ? `<span class="badge" style="color:#38BDF8;border-color:rgba(56,189,248,0.5)">🍃 1:${Number(s.targetRr).toFixed(1)} (${s.maxHoldHours||72}h)</span>` : '<span class="badge">3-Engine</span>'))}
+            ${s.strategy==="Q2_LONG_BO" ? '<span class="badge LOSS">⛈️ ЗАХИСТ</span>' : (Number(s.targetRr||0.35)>=2.4 ? `<span class="badge" style="color:#A78BFA;border-color:rgba(167,139,250,0.5)">🔥 1:${Number(s.targetRr).toFixed(1).replace(".0","")} (${s.maxHoldHours||120}h)</span>` : (Number(s.targetRr||0.35)>=1.9 ? `<span class="badge" style="color:#38BDF8;border-color:rgba(56,189,248,0.5)">🍃 1:${Number(s.targetRr).toFixed(1)} (${s.maxHoldHours||72}h)</span>` : '<span class="badge">3-Engine</span>'))}
             <span class="badge SESS">🕒 ${s.session}</span>
             <span class="badge">🔗 BTC r=${Math.max(Number(s.btcCorr24 || 0), Number(s.btcCorr72 || 0)).toFixed(2)} • β-${Number(s.btcBetaDown || s.btcBeta24 || 1).toFixed(1)}</span>
             <span class="badge">OI ${Number(s.oiDeltaPct || 0) >= 0 ? "+" : ""}${Number(s.oiDeltaPct || 0).toFixed(1)}%</span>
@@ -638,7 +637,17 @@ function renderDashboard(force = false) {
 
 async function pollPhone(force = false) {
   try {
-    const r = await fetch(apiBase + "/api/state", { cache: "no-store" });
+    const r = await fetch(apiBase + "/api/state", { headers: bridgeHeaders(false), cache: "no-store" });
+    if (r.status === 401) {
+      const msg401 = "🔑 Потрібен X-Bridge-Token (скопіюйте в додатку: ⚙️ ПК / OTA → 📋 Токен)";
+      if (isMiniMode) {
+        document.getElementById("miniConnDot").textContent = "🔑 TOKEN";
+        document.getElementById("miniConnDot").style.color = "#FBBF24";
+      } else {
+        document.getElementById("connStatus").innerHTML = `<span style="color:var(--amber)">${msg401}</span>`;
+      }
+      return;
+    }
     if (!r.ok) throw new Error("HTTP " + r.status);
     state = await r.json();
     if (isMiniMode) {
@@ -660,16 +669,18 @@ async function pollPhone(force = false) {
 
 document.getElementById("btnConnect").addEventListener("click", () => {
   apiBase = document.getElementById("apiBaseInput").value.trim().replace(/\/$/, "");
+  pcToken = (document.getElementById("apiTokenInput").value || "").trim();
   localStorage.setItem("mexc_ai_pc_host", apiBase);
+  localStorage.setItem("mexc_ai_pc_token", pcToken);
   pollPhone(true);
 });
 document.getElementById("btnSavePcDeposit").addEventListener("click", async () => {
   const v = parseFloat(document.getElementById("pcDepositInput").value);
   if (!isFinite(v) || v < 10) { showToast("❌ Мінімальний депозит — $10", "err"); return; }
   try {
-    const r = await fetch(`${apiBase}/api/action?action=set_deposit&deposit=${encodeURIComponent(v)}`, {
+    const r = await fetch(`${apiBase}/api/action`, {
       method: "POST",
-      headers: { "Content-Type": "text/plain;charset=UTF-8" },
+      headers: bridgeHeaders(true),
       body: JSON.stringify({ action: "set_deposit", deposit: v }),
       cache: "no-store"
     });

@@ -2,10 +2,33 @@ package com.mexcai.trader
 
 import android.content.Context
 import org.json.JSONObject
+import java.security.SecureRandom
 import java.util.Locale
 
 class PrefsManager(context: Context) {
     private val prefs = context.getSharedPreferences("mexc_ai_trader_prefs", Context.MODE_PRIVATE)
+
+    private fun generateSecureToken(): String {
+        val bytes = ByteArray(16)
+        SecureRandom().nextBytes(bytes)
+        val sb = StringBuilder(32)
+        for (b in bytes) sb.append(String.format(Locale.US, "%02x", b))
+        return sb.toString()
+    }
+
+    private fun ensurePcAuthToken(): String {
+        val existing = prefs.getString("pcAuthToken", "") ?: ""
+        if (existing.length >= 16) return existing
+        val fresh = generateSecureToken()
+        prefs.edit().putString("pcAuthToken", fresh).apply()
+        return fresh
+    }
+
+    fun regeneratePcAuthToken(): AppSettings {
+        val fresh = generateSecureToken()
+        prefs.edit().putString("pcAuthToken", fresh).apply()
+        return load()
+    }
 
     private fun watchlistKey(exchange: String): String = when (ExchangeConfig.normalize(exchange)) {
         ExchangeConfig.BYBIT -> "watchlistCsv_BYBIT"
@@ -23,38 +46,46 @@ class PrefsManager(context: Context) {
 
     fun load(): AppSettings {
         val exchange = ExchangeConfig.normalize(prefs.getString("exchange", ExchangeConfig.MEXC))
-        if (!prefs.getBoolean("migratedV281Clean3Engine", false)) {
+        if (!prefs.getBoolean("migratedV283UnifiedDualPhase", false)) {
             val wlKey = watchlistKey(exchange)
             val existingDep = prefs.getFloat("depositUsdt", 1000.0f).toDouble().coerceIn(10.0, 10_000_000.0)
             val existingHwm = prefs.getFloat("hwmDepositUsdt", existingDep.toFloat()).toDouble().coerceAtLeast(existingDep)
+            val tok = ensurePcAuthToken()
             prefs.edit()
                 .putFloat("maxRiskPct", 2.50f)
                 .putFloat("maxMarginPctPerTrade", 30.0f)
                 .putInt("maxSlots", 4)
                 .putInt("maxSameDir", 2)
                 .putInt("dailyTarget", 6)
+                // Config G defaults (independent 3-year audit): S1_SHORT only, Market Entry, >=$10M, roll_4h>=3
                 .putBoolean("engineS1ShortEnabled", true)
-                .putBoolean("engineFlagLongEnabled", true)
-                .putBoolean("engineB2FlushEnabled", true)
-                .putBoolean("ddBrakeEnabled", true)
+                .putBoolean("engineQ2LongEnabled", false)
+                .putBoolean("useMarketEntry", true)
+                .putInt("minS1Breadth4h", 3)
+                .putFloat("minVolume24hUsd", 10_000_000f)
+                // Guards: 3-SL Guard ON, DD-Brake OFF by default, Sleep Guard OFF by default
+                .putBoolean("ddBrakeEnabled", false)
                 .putBoolean("engine3SlGuardEnabled", true)
                 .putBoolean("beSlotUnlockEnabled", true)
                 .putBoolean("pyramidEnabled", true)
                 .putBoolean("trailingStopEnabled", true)
-                .putBoolean("sleepGuardEnabled", true)
+                .putBoolean("sleepGuardEnabled", false)
                 .putBoolean("macroNewsGuardEnabled", true)
                 .putBoolean("fundingInPnlEnabled", true)
                 .putBoolean("excludeTradFi", true)
                 .putBoolean("hotCoinsEnabled", true)
                 .putInt("hotCoinsLimit", 150)
-                .putFloat("minVolume24hUsd", 2_000_000f)
+                // Security: PC Bridge OFF by default + random auth token!
+                .putBoolean("pcBroadcastEnabled", false)
+                .putString("pcAuthToken", tok)
+                // Capital: 50% HWM reinvest standard
                 .putBoolean("weeklyAutoCompoundEnabled", true)
                 .putFloat("weeklyCompoundSharePct", 50.0f)
                 .putFloat("hwmDepositUsdt", existingHwm.toFloat())
                 .putFloat("dailyLossCapR", 4.0f)
                 .putFloat("dailyLossCapPct", 10.0f)
                 .putString(wlKey, ExchangeConfig.defaultWatchlist(exchange))
-                .putBoolean("migratedV281Clean3Engine", true)
+                .putBoolean("migratedV283UnifiedDualPhase", true)
                 .apply()
         }
         val savedWl = loadWatchlistForExchange(exchange)
@@ -66,6 +97,7 @@ class PrefsManager(context: Context) {
             shareRaw <= 75.0 -> 50.0
             else -> 100.0
         }
+        val pcTok = ensurePcAuthToken()
 
         return AppSettings(
             exchange = exchange,
@@ -82,10 +114,10 @@ class PrefsManager(context: Context) {
             maxLeverage = prefs.getInt("maxLeverage", 20).coerceIn(1, 50),
             maxMarginPctPerTrade = prefs.getFloat("maxMarginPctPerTrade", 30.0f).toDouble().coerceIn(5.0, 50.0),
             engineS1ShortEnabled = prefs.getBoolean("engineS1ShortEnabled", true),
-            engineFlagLongEnabled = prefs.getBoolean("engineFlagLongEnabled", true),
-            engineB2FlushEnabled = prefs.getBoolean("engineB2FlushEnabled", true),
             engineQ2LongEnabled = prefs.getBoolean("engineQ2LongEnabled", false),
-            ddBrakeEnabled = prefs.getBoolean("ddBrakeEnabled", true),
+            useMarketEntry = prefs.getBoolean("useMarketEntry", true),
+            minS1Breadth4h = prefs.getInt("minS1Breadth4h", 3).coerceIn(1, 10),
+            ddBrakeEnabled = prefs.getBoolean("ddBrakeEnabled", false),
             engine3SlGuardEnabled = prefs.getBoolean("engine3SlGuardEnabled", true),
             beSlotUnlockEnabled = prefs.getBoolean("beSlotUnlockEnabled", true),
             pyramidEnabled = prefs.getBoolean("pyramidEnabled", true),
@@ -97,7 +129,7 @@ class PrefsManager(context: Context) {
             hotCoinsEnabled = prefs.getBoolean("hotCoinsEnabled", true),
             hotCoinsLimit = prefs.getInt("hotCoinsLimit", 150).coerceIn(0, 200),
             maxSpreadPct = prefs.getFloat("maxSpreadPct", 0.12f).toDouble().coerceIn(0.03, 0.50),
-            minVolume24hUsd = prefs.getFloat("minVolume24hUsd", 2_000_000f).toDouble().coerceIn(1_000_000.0, 200_000_000.0),
+            minVolume24hUsd = prefs.getFloat("minVolume24hUsd", 10_000_000f).toDouble().coerceIn(1_000_000.0, 200_000_000.0),
             excludeTradFi = prefs.getBoolean("excludeTradFi", true),
             dailyLossCapEnabled = prefs.getBoolean("dailyLossCapEnabled", true),
             dailyLossCapR = prefs.getFloat("dailyLossCapR", 4.0f).toDouble().coerceIn(1.0, 12.0),
@@ -109,12 +141,13 @@ class PrefsManager(context: Context) {
             lastWeeklyVaultAddedUsdt = prefs.getFloat("lastWeeklyVaultAddedUsdt", 0.0f).toDouble(),
             lastWeeklyCompoundAt = prefs.getLong("lastWeeklyCompoundAt", 0L),
             macroNewsGuardEnabled = prefs.getBoolean("macroNewsGuardEnabled", true),
-            sleepGuardEnabled = prefs.getBoolean("sleepGuardEnabled", true),
+            sleepGuardEnabled = prefs.getBoolean("sleepGuardEnabled", false),
             fundingInPnlEnabled = prefs.getBoolean("fundingInPnlEnabled", true),
             autoRestartOnBoot = prefs.getBoolean("autoRestartOnBoot", true),
             scanIntervalSec = prefs.getInt("scanIntervalSec", 60).coerceIn(20, 600),
             pcPort = prefs.getInt("pcPort", 8765).coerceIn(1024, 65000),
-            pcBroadcastEnabled = prefs.getBoolean("pcBroadcastEnabled", true),
+            pcBroadcastEnabled = prefs.getBoolean("pcBroadcastEnabled", false),
+            pcAuthToken = pcTok,
             watchlistCsv = savedWl
         )
     }
@@ -161,12 +194,15 @@ class PrefsManager(context: Context) {
     fun updateEngineToggle(engine: String, enabled: Boolean): AppSettings {
         val key = when (engine.uppercase(Locale.US)) {
             "S1_SHORT" -> "engineS1ShortEnabled"
-            "FLAG_CONT_4H" -> "engineFlagLongEnabled"
-            "B2_FLUSH_TOP60" -> "engineB2FlushEnabled"
             "Q2_LONG_BO" -> "engineQ2LongEnabled"
             else -> return load()
         }
         prefs.edit().putBoolean(key, enabled).apply()
+        return load()
+    }
+
+    fun setPcBroadcastEnabled(enabled: Boolean): AppSettings {
+        prefs.edit().putBoolean("pcBroadcastEnabled", enabled).apply()
         return load()
     }
 
@@ -246,9 +282,9 @@ class PrefsManager(context: Context) {
             maxLeverage = o.optInt("maxLeverage", cur.maxLeverage).coerceIn(1, 50),
             maxMarginPctPerTrade = o.optDouble("maxMarginPctPerTrade", cur.maxMarginPctPerTrade).coerceIn(5.0, 50.0),
             engineS1ShortEnabled = o.optBoolean("engineS1ShortEnabled", cur.engineS1ShortEnabled),
-            engineFlagLongEnabled = o.optBoolean("engineFlagLongEnabled", cur.engineFlagLongEnabled),
-            engineB2FlushEnabled = o.optBoolean("engineB2FlushEnabled", cur.engineB2FlushEnabled),
             engineQ2LongEnabled = o.optBoolean("engineQ2LongEnabled", cur.engineQ2LongEnabled),
+            useMarketEntry = o.optBoolean("useMarketEntry", cur.useMarketEntry),
+            minS1Breadth4h = o.optInt("minS1Breadth4h", cur.minS1Breadth4h).coerceIn(1, 10),
             ddBrakeEnabled = o.optBoolean("ddBrakeEnabled", cur.ddBrakeEnabled),
             engine3SlGuardEnabled = o.optBoolean("engine3SlGuardEnabled", cur.engine3SlGuardEnabled),
             beSlotUnlockEnabled = o.optBoolean("beSlotUnlockEnabled", cur.beSlotUnlockEnabled),
@@ -279,6 +315,7 @@ class PrefsManager(context: Context) {
             scanIntervalSec = o.optInt("scanIntervalSec", cur.scanIntervalSec).coerceIn(20, 600),
             pcPort = o.optInt("pcPort", cur.pcPort).coerceIn(1024, 65000),
             pcBroadcastEnabled = o.optBoolean("pcBroadcastEnabled", cur.pcBroadcastEnabled),
+            pcAuthToken = cur.pcAuthToken,
             watchlistCsv = resolvedWl
         )
 
@@ -297,9 +334,9 @@ class PrefsManager(context: Context) {
             .putInt("maxLeverage", updated.maxLeverage)
             .putFloat("maxMarginPctPerTrade", updated.maxMarginPctPerTrade.toFloat())
             .putBoolean("engineS1ShortEnabled", updated.engineS1ShortEnabled)
-            .putBoolean("engineFlagLongEnabled", updated.engineFlagLongEnabled)
-            .putBoolean("engineB2FlushEnabled", updated.engineB2FlushEnabled)
             .putBoolean("engineQ2LongEnabled", updated.engineQ2LongEnabled)
+            .putBoolean("useMarketEntry", updated.useMarketEntry)
+            .putInt("minS1Breadth4h", updated.minS1Breadth4h)
             .putBoolean("ddBrakeEnabled", updated.ddBrakeEnabled)
             .putBoolean("engine3SlGuardEnabled", updated.engine3SlGuardEnabled)
             .putBoolean("beSlotUnlockEnabled", updated.beSlotUnlockEnabled)

@@ -92,43 +92,35 @@ object ExchangeConfig {
 }
 
 object AssetFilter {
-    val TOP30_FLAG_COINS = setOf(
-        "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT", "ADAUSDT",
-        "AVAXUSDT", "LINKUSDT", "SUIUSDT", "TONUSDT", "LTCUSDT", "BCHUSDT",
-        "DOTUSDT", "AAVEUSDT", "UNIUSDT", "NEARUSDT", "APTUSDT", "HYPEUSDT",
-        "TAOUSDT", "PEPEUSDT", "SHIBUSDT", "ARBUSDT", "OPUSDT", "INJUSDT",
-        "RENDERUSDT", "FETUSDT", "WIFUSDT", "TRXUSDT", "XLMUSDT", "HBARUSDT"
-    )
-
-    val TOP60_FLUSH_COINS = TOP30_FLAG_COINS + setOf(
-        "SEIUSDT", "TIAUSDT", "ENAUSDT", "ONDOUSDT", "PENDLEUSDT", "JUPUSDT",
-        "WLDUSDT", "FILUSDT", "ATOMUSDT", "ETCUSDT", "ICPUSDT", "ALGOUSDT",
-        "VETUSDT", "CRVUSDT", "LDOUSDT", "STXUSDT", "IMXUSDT", "GRTUSDT",
-        "SANDUSDT", "GALAUSDT", "APEUSDT", "ZECUSDT", "DASHUSDT", "XMRUSDT",
-        "BONKUSDT", "FLOKIUSDT", "ORDIUSDT", "JTOUSDT", "EIGENUSDT", "STRKUSDT",
-        "ZKUSDT", "ZROUSDT", "PYTHUSDT", "DYDXUSDT", "GMXUSDT"
-    )
-
+    // Note: SPXUSDT (SPX6900 crypto token) is intentionally NOT blocked! SPX500USDT / US500USDT are blocked.
     val EXCLUDED_TRADFI = setOf(
         "PAXGUSDT", "XAUTUSDT", "USDCUSDT", "FDUSDUSDT", "TUSDUSDT", "USDPUSDT",
         "DAIUSDT", "EURUSDT", "GBPUSDT", "AUDUSDT", "JPYUSDT", "XAGUSDT", "USTCUSDT",
-        "SPXUSDT", "SPX500USDT", "US500USDT", "US30USDT", "NDXUSDT", "NAS100USDT",
-        "UK100USDT", "GER40USDT", "JPN225USDT", "DXYUSDT",
+        "SPX500USDT", "US500USDT", "US30USDT", "US100USDT", "US2000USDT", "NDXUSDT", "NAS100USDT",
+        "UK100USDT", "GER40USDT", "EU50USDT", "FRA40USDT", "JPN225USDT", "HK50USDT", "CN50USDT",
+        "KOSPIUSDT", "AU200USDT", "TW50USDT", "DXYUSDT",
         "USOILUSDT", "UKOILUSDT", "WTIUSDT", "BRENTUSDT", "CLUSDT", "BZUSDT",
         "NATGASUSDT", "NGASUSDT", "NGUSDT", "GASUSDT",
-        "XPTUSDT", "XPDUSDT", "GOLDUSDT", "SILVERUSDT", "COPPERUSDT",
+        "XPTUSDT", "XPDUSDT", "GOLDUSDT", "SILVERUSDT", "COPPERUSDT", "ALUMINUMUSDT",
+        "NICKELUSDT", "ZINCUSDT", "LEADUSDT", "TINUSDT", "PLATINUMUSDT", "PALLADIUMUSDT",
         "BTCSTUSDT", "BTCDOMUSDT", "DEFIUSDT",
-        "NVIDIAUSDT", "NVDAUSDT", "NVDLUSDT", "TSLAUSDT", "TESLAUSDT", "AAPLUSDT", "MSFTUSDT", "AMZNUSDT",
-        "METAUSDT", "GOOGLUSDT", "GOOGUSDT", "COINUSDT", "MSTRUSDT", "NFLXUSDT",
-        "AMDUSDT", "PLTRUSDT", "QQQUSDT", "SPYUSDT", "INTCUSDT", "HOODUSDT",
+        // Tokenized US/Asia Equities, ETFs & Pre-IPO Perps
+        "NVIDIAUSDT", "NVDAUSDT", "NVDUSDT", "NVDLUSDT", "TSLAUSDT", "TESLAUSDT", "AAPLUSDT", "MSFTUSDT", "AMZNUSDT",
+        "METAUSDT", "GOOGLUSDT", "GOOGUSDT", "COINUSDT", "COINBASEUSDT", "MSTRUSDT", "NFLXUSDT",
+        "AMDUSDT", "PLTRUSDT", "QQQUSDT", "SPYUSDT", "IVVUSDT", "VOOUSDT", "TLTUSDT", "DIAUSDT", "IWMUSDT",
+        "GLDUSDT", "SLVUSDT", "ARKKUSDT", "SOXXUSDT", "SMHUSDT", "XLFUSDT", "XLEUSDT", "XLKUSDT", "EEMUSDT", "FXIUSDT", "EWJUSDT",
+        "INTCUSDT", "HOODUSDT", "ROBINHOODUSDT",
         "KORUUSDT", "SOXLUSDT", "SOXSUSDT", "TQQQUSDT", "SQQQUSDT", "UVXYUSDT", "EWYUSDT",
         "ANTHROPICUSDT", "OPENAIUSDT", "SPACEXUSDT", "SPCXUSDT", "STRIPEUSDT", "CRCLUSDT", "FIGMAUSDT",
         "SNDKUSDT", "SNXXUSDT", "CRWVUSDT", "RKLBUSDT", "LITEUSDT", "BEUSDT", "MINIMAXUSDT",
         "MRVLUSDT", "NBISUSDT", "SKHYUSDT", "SKHYNIXUSDT", "ANTUSDT", "AAOIUSDT", "ARMUSDT",
         "AVGOUSDT", "AXTIUSDT", "CBRSUSDT", "CXMTUSDT", "DELLUSDT", "DRAMUSDT", "IRENUSDT",
-        "MRNAUSDT", "MUUSDT", "ORCLUSDT", "QCOMUSDT", "SAMSUNGUSDT", "TSMUSDT", "UNITREEUSDT",
+        "MRNAUSDT", "MUUSDT", "ORCLUSDT", "QCOMUSDT", "SAMSUNGUSDT", "SAMSUNGSUSDT", "TSMUSDT", "UNITREEUSDT",
         "WDCUSDT", "ASMLUSDT", "BABAUSDT", "UBERUSDT", "JPMUSDT", "DISUSDT", "LMTUSDT",
-        "UNHUSDT", "SNOWUSDT", "PFEUSDT", "BAUSDT", "GSUSDT", "VUSDT", "MAUSDT",
+        "UNHUSDT", "SNOWUSDT", "PFEUSDT", "BAUSDT", "GSUSDT", "VUSDT", "MAUSDT", "BRKBUSDT", "LLYUSDT",
+        "XOMUSDT", "CVXUSDT", "NKEUSDT", "MCDUSDT", "SBUXUSDT", "SHOPUSDT", "SQUSDT", "ABNBUSDT",
+        "SNAPUSDT", "PINSUSDT", "RBLXUSDT", "SPOTUSDT", "DKNGUSDT", "ROKUUSDT", "ZMUSDT", "DOCUUSDT",
+        "OKTAUSDT", "DDOGUSDT", "NETUSDT", "MDBUSDT", "ZSUSDT",
         "COSTUSDT", "WMTUSDT", "KOUSDT", "PEPUSDT", "CRWDUSDT", "PANWUSDT", "TXNUSDT",
         "IBMUSDT", "CSCOUSDT", "ADBEUSDT", "CRMUSDT", "PYPLUSDT", "SMCIUSDT", "HPEUSDT",
         "RIVNUSDT", "LCIDUSDT", "NIOUSDT", "XPEVUSDT", "LIUSDT", "BIDUUSDT", "JDUSDT"
@@ -138,9 +130,22 @@ object AssetFilter {
         "MKRUSDT", "EOSUSDT", "FTMUSDT", "OCEANUSDT", "AGIXUSDT", "RNDRUSDT", "OMGUSDT", "LUNAUSDT"
     )
 
+    @Volatile
+    private var dynamicTradFi: Set<String> = emptySet()
+
+    fun updateDynamicTradFi(symbols: Set<String>) {
+        if (symbols.isNotEmpty()) {
+            dynamicTradFi = symbols.map { it.trim().uppercase(Locale.US).replace("_", "") }.toHashSet()
+        }
+    }
+
+    fun dynamicTradFiCount(): Int = dynamicTradFi.size
+
     fun isTradFi(symbol: String): Boolean {
         val norm = symbol.trim().uppercase(Locale.US).replace("_", "")
-        return EXCLUDED_TRADFI.contains(norm) ||
+        if (norm == "SPXUSDT") return false // SPX6900 is a crypto token
+        return dynamicTradFi.contains(norm) ||
+            EXCLUDED_TRADFI.contains(norm) ||
             norm.endsWith("STOCKUSDT") || norm.endsWith("ETFUSDT") ||
             norm.endsWith("OILUSDT") || norm.endsWith("GASUSDT") ||
             norm.startsWith("XAU") || norm.startsWith("XAG") || norm.startsWith("USD") ||
@@ -259,14 +264,15 @@ data class SignalRecord(
     val maxHoldHours: Int = 240,
     val createdAt: Long = System.currentTimeMillis(),
     val ttlExpiresAt: Long = System.currentTimeMillis() + 60L * 60L * 1000L,
+    val marketEntry: Boolean = true,
     var makerFilled: Boolean = false,
     var makerFilledAt: Long = 0L,
     var userEntered: Boolean = false,
     var userEntryPrice: Double = 0.0,
     var userEnteredAt: Long = 0L,
-    var entryTimingStatus: String = "WAIT_PULLBACK",
-    var entryTimingLabel: String = "⏳ Чекай підходу до Maker",
-    var entryTimingScore: Int = 50,
+    var entryTimingStatus: String = "PLACE_NOW",
+    var entryTimingLabel: String = "⚡ Ринковий вхід (0.02% Taker)",
+    var entryTimingScore: Int = 95,
     var entryAlertSent: Boolean = false,
     var tp1AlertSent: Boolean = false,
     var tp2AlertSent: Boolean = false,
@@ -289,21 +295,17 @@ data class SignalRecord(
 
     fun canonicalEngine(): String = when (strategy) {
         "S1_SHORT", "S1_4H_SQUEEZE" -> "S1_SHORT"
-        "FLAG_CONT_4H" -> "FLAG_CONT_4H"
-        "B2_FLUSH_TOP60" -> "B2_FLUSH_TOP60"
+        "Q2_LONG_BO" -> "Q2_LONG_BO"
         else -> strategy
     }
 
     fun isOpenTrailStrategy(): Boolean =
-        strategy == "S1_SHORT" || strategy == "S1_4H_SQUEEZE" || strategy == "FLAG_CONT_4H" || strategy == "Q2_LONG_BO"
+        strategy == "S1_SHORT" || strategy == "S1_4H_SQUEEZE" || strategy == "Q2_LONG_BO"
 
-    /** Q2*: вхід ринковий одразу після закриття 4H — без лімітки Maker, TTL і підказки «розмісти ордер». */
-    fun isMarketEntryStrategy(): Boolean = strategy == "Q2_LONG_BO"
+    fun isPyramidEligible(): Boolean =
+        strategy == "S1_SHORT" || strategy == "S1_4H_SQUEEZE"
 
-    /** Піраміда +0.5R не входила в тестований Q2*, тому для нього вимкнена. */
-    fun pyramidAllowed(): Boolean = !isMarketEntryStrategy()
-
-    fun isFlush24hStrategy(): Boolean = strategy == "B2_FLUSH_TOP60"
+    fun isFlush24hStrategy(): Boolean = false
 
     fun isInBreakeven(): Boolean {
         if (slMovedToBe) return true
@@ -357,15 +359,18 @@ data class SignalRecord(
             makerEntryPrice > 0.0 -> makerEntryPrice
             else -> entryPrice
         }
-        if (!baseEntry.isFinite() || baseEntry <= 0.0) return Triple(0.0, 0.0, 0.0)
+        if (!baseEntry.isFinite() || baseEntry <= 0.0 || !finalExitPrice.isFinite() || finalExitPrice <= 0.0) {
+            return Triple(0.0, 0.0, 0.0)
+        }
         val origRiskDist = kotlin.math.abs(baseEntry - slPrice).coerceAtLeast(baseEntry * 0.005)
         val slFrac = (origRiskDist / baseEntry).coerceAtLeast(0.005)
         val isLong = direction == "LONG"
 
         val mkFee = ExchangeConfig.makerFeeFrac(exchange)
         val tkFee = ExchangeConfig.takerFeeFrac(exchange)
-        val makerExitFeeFrac = 2.0 * mkFee
-        val takerExitFeeFrac = mkFee + tkFee
+        val inFee = if (marketEntry) tkFee else mkFee
+        val makerExitFeeFrac = inFee + mkFee
+        val takerExitFeeFrac = inFee + tkFee
 
         fun legNetPct(px: Double, isTaker: Boolean): Double {
             val gross = if (isLong) ((px - baseEntry) / baseEntry) * 100.0 else ((baseEntry - px) / baseEntry) * 100.0
@@ -509,6 +514,7 @@ data class SignalRecord(
         put("maxHoldHours", maxHoldHours)
         put("createdAt", createdAt)
         put("ttlExpiresAt", ttlExpiresAt)
+        put("marketEntry", marketEntry)
         put("makerFilled", makerFilled)
         put("makerFilledAt", makerFilledAt)
         put("userEntered", userEntered)
@@ -606,6 +612,7 @@ data class SignalRecord(
                 maxHoldHours = o.optInt("maxHoldHours", 240),
                 createdAt = o.optLong("createdAt", System.currentTimeMillis()),
                 ttlExpiresAt = o.optLong("ttlExpiresAt", System.currentTimeMillis() + 60L * 60L * 1000L),
+                marketEntry = o.optBoolean("marketEntry", false),
                 makerFilled = o.optBoolean("makerFilled", false),
                 makerFilledAt = o.optLong("makerFilledAt", 0L),
                 userEntered = o.optBoolean("userEntered", false),
@@ -643,18 +650,20 @@ data class AppSettings(
     val telegramBotToken: String = "",
     val telegramChatId: String = "",
     val telegramEnabled: Boolean = false,
+    // Capital, Vault & 50% HWM Reinvest
     val depositUsdt: Double = 1000.0,
     val vaultUsdt: Double = 0.0,
     val hwmDepositUsdt: Double = 1000.0,
     val maxRiskPct: Double = 2.5,
     val maxLeverage: Int = 20,
     val maxMarginPctPerTrade: Double = 30.0,
+    // Dual-Phase Core: S1_SHORT (G-Core) ON by default; Q2_LONG_BO optional OFF by default
     val engineS1ShortEnabled: Boolean = true,
-    val engineFlagLongEnabled: Boolean = true,
-    val engineB2FlushEnabled: Boolean = true,
-    /** Q2* (пробій 4H, топ-10 за оборотом): вимкнено за замовчуванням — статистична перевага слабка, лише MEXC. */
     val engineQ2LongEnabled: Boolean = false,
-    val ddBrakeEnabled: Boolean = true,
+    val useMarketEntry: Boolean = true,
+    val minS1Breadth4h: Int = 3,
+    // Risk Guards: 3-SL Guard ON, DD-Brake OFF by default (-15R alarm always active!)
+    val ddBrakeEnabled: Boolean = false,
     val engine3SlGuardEnabled: Boolean = true,
     val beSlotUnlockEnabled: Boolean = true,
     val pyramidEnabled: Boolean = true,
@@ -663,11 +672,13 @@ data class AppSettings(
     val maxSlots: Int = 4,
     val maxSameDir: Int = 2,
     val strictMakerFill: Boolean = true,
+    // Clean High-Liquidity Crypto Universe (>= $10M/24h default in Config G)
     val hotCoinsEnabled: Boolean = true,
     val hotCoinsLimit: Int = 150,
     val maxSpreadPct: Double = 0.12,
-    val minVolume24hUsd: Double = 2_000_000.0,
+    val minVolume24hUsd: Double = 10_000_000.0,
     val excludeTradFi: Boolean = true,
+    // Daily Loss Cap, Monthly 50% HWM Reinvest & Safety Guards
     val dailyLossCapEnabled: Boolean = true,
     val dailyLossCapR: Double = 4.0,
     val dailyLossCapPct: Double = 10.0,
@@ -678,22 +689,27 @@ data class AppSettings(
     val lastWeeklyVaultAddedUsdt: Double = 0.0,
     val lastWeeklyCompoundAt: Long = 0L,
     val macroNewsGuardEnabled: Boolean = true,
-    val sleepGuardEnabled: Boolean = true,
+    val sleepGuardEnabled: Boolean = false,
     val fundingInPnlEnabled: Boolean = true,
     val autoRestartOnBoot: Boolean = true,
+    // Scanner & Security-Hardened PC Bridge (OFF by default + random auth token!)
     val scanIntervalSec: Int = 60,
     val pcPort: Int = 8765,
-    val pcBroadcastEnabled: Boolean = true,
+    val pcBroadcastEnabled: Boolean = false,
+    val pcAuthToken: String = "",
     val watchlistCsv: String = DEFAULT_WATCHLIST
 ) {
-    fun toJson(): JSONObject = JSONObject().apply {
+    fun toJson(includeSecrets: Boolean = true): JSONObject = JSONObject().apply {
         put("exchange", ExchangeConfig.normalize(exchange))
         put("exchangeLabel", ExchangeConfig.displayName(exchange))
         put("githubOwner", githubOwner)
         put("githubRepo", githubRepo)
-        put("githubToken", githubToken)
-        put("telegramBotToken", telegramBotToken)
-        put("telegramChatId", telegramChatId)
+        if (includeSecrets) {
+            put("githubToken", githubToken)
+            put("telegramBotToken", telegramBotToken)
+            put("telegramChatId", telegramChatId)
+            put("pcAuthToken", pcAuthToken)
+        }
         put("telegramEnabled", telegramEnabled)
         put("depositUsdt", depositUsdt)
         put("vaultUsdt", vaultUsdt)
@@ -702,9 +718,9 @@ data class AppSettings(
         put("maxLeverage", maxLeverage)
         put("maxMarginPctPerTrade", maxMarginPctPerTrade)
         put("engineS1ShortEnabled", engineS1ShortEnabled)
-        put("engineFlagLongEnabled", engineFlagLongEnabled)
-        put("engineB2FlushEnabled", engineB2FlushEnabled)
         put("engineQ2LongEnabled", engineQ2LongEnabled)
+        put("useMarketEntry", useMarketEntry)
+        put("minS1Breadth4h", minS1Breadth4h)
         put("ddBrakeEnabled", ddBrakeEnabled)
         put("engine3SlGuardEnabled", engine3SlGuardEnabled)
         put("beSlotUnlockEnabled", beSlotUnlockEnabled)

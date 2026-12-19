@@ -191,6 +191,56 @@ class MarketApiClient {
         return null
     }
 
+
+    @Volatile private var lastTradFiCatalogSyncMs: Long = 0L
+
+    /**
+     * Dynamically fetches MEXC Futures contract/detail catalog (cached 6h) and extracts every
+     * TradFi / Stock / ETF / Commodity / Index / Forex contract via conceptPlate so new listings
+     * are automatically blocked without relying on a stale static list!
+     */
+    fun syncMexcTradFiCatalog(force: Boolean = false): Int {
+        val now = System.currentTimeMillis()
+        if (!force && lastTradFiCatalogSyncMs > 0L && (now - lastTradFiCatalogSyncMs) < 6L * 3600L * 1000L) {
+            return AssetFilter.dynamicTradFiCount()
+        }
+        val raw = httpGet("https://contract.mexc.com/api/v1/contract/detail", 12_000, 1)
+            ?: return AssetFilter.dynamicTradFiCount()
+        return try {
+            val root = JSONObject(raw)
+            val arr = root.optJSONArray("data") ?: return AssetFilter.dynamicTradFiCount()
+            val found = HashSet<String>()
+            val tradfiKeywords = listOf("tradfi", "stock", "equit", "etf", "commodit", "forex", "metal", "index", "pre-ipo", "pre_ipo")
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val mSym = item.optString("symbol", "")
+                if (!mSym.endsWith("_USDT")) continue
+                val normSym = mSym.replace("_", "").uppercase(Locale.US)
+                if (normSym == "SPXUSDT") continue // SPX6900 crypto token
+                val platesSb = StringBuilder()
+                val cpArr = item.optJSONArray("conceptPlate")
+                if (cpArr != null) {
+                    for (j in 0 until cpArr.length()) {
+                        platesSb.append(cpArr.optString(j, "")).append(' ')
+                    }
+                } else {
+                    platesSb.append(item.optString("conceptPlate", ""))
+                }
+                val plateLower = platesSb.toString().lowercase(Locale.US)
+                if (tradfiKeywords.any { plateLower.contains(it) }) {
+                    found.add(normSym)
+                }
+            }
+            if (found.isNotEmpty()) {
+                AssetFilter.updateDynamicTradFi(found)
+            }
+            lastTradFiCatalogSyncMs = now
+            AssetFilter.dynamicTradFiCount()
+        } catch (_: Exception) {
+            AssetFilter.dynamicTradFiCount()
+        }
+    }
+
     fun fetchAllTickers(exchange: String = AppRuntime.activeExchange()): Map<String, TickerSnapshot> {
         return when (ExchangeConfig.normalize(exchange)) {
             ExchangeConfig.BYBIT -> fetchAllBybitTickers()
@@ -466,29 +516,6 @@ class MarketApiClient {
             }
         }
         return emptyList()
-    }
-
-    /**
-     * Q2*: 1H-свічки MEXC USDT-perp РАЗОМ З ОБОРОТОМ (поле `amount`, USDT) на проміжку [startSec, endSec).
-     * Лише MEXC, без підміни іншою біржею (на відміну від fetchKlines): ранжування Q2* потребує саме оборот MEXC.
-     * Запити шматками до 1900 годин, як у Python-сканері. null — мережева помилка або відповідь не розібрана
-     * (спробувати пізніше); порожня серія — даних немає.
-     */
-    fun fetchMexcHourlyForQ2(mexcSymbol: String, startSec: Long, endSec: Long): Q2Series? {
-        val sym = toMexcSymbol(mexcSymbol)
-        val rows = java.util.TreeMap<Long, DoubleArray>()
-        var cur = startSec
-        while (cur < endSec) {
-            val nxt = minOf(cur + 1900L * 3600L, endSec)
-            val url = "https://contract.mexc.com/api/v1/contract/kline/$sym?interval=Min60&start=$cur&end=$nxt"
-            val raw = httpGet(url, 12_000, 2) ?: return null
-            val part = Q2Json.parseHourly(raw) ?: return null
-            for (i in 0 until part.size) {
-                rows[part.t[i]] = doubleArrayOf(part.o[i], part.h[i], part.l[i], part.c[i], part.amt[i])
-            }
-            cur = nxt
-        }
-        return Q2Series.fromRows(rows)
     }
 
     private fun fetchBybitKlines(normSym: String, interval: String, limit: Int): List<Candle> {

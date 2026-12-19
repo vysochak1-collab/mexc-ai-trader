@@ -94,18 +94,20 @@ data class RiskPlan(
 
 object RiskManager {
 
+    private fun safeFinite(v: Double, fallback: Double): Double =
+        if (v.isFinite()) v else fallback
+
+    private fun safePositive(v: Double, fallback: Double): Double =
+        if (v.isFinite() && v > 0.0) v else fallback
+
     fun engineAsymmetryMult(strategy: String): Double = when (strategy) {
         "S1_SHORT", "S1_4H_SQUEEZE" -> 1.15
-        "FLAG_CONT_4H" -> 0.85
-        "B2_FLUSH_TOP60" -> 0.85
         "Q2_LONG_BO" -> 0.85
         else -> 1.00
     }
 
     fun engineShortTag(strategy: String): String = when (strategy) {
         "S1_SHORT", "S1_4H_SQUEEZE" -> "S1"
-        "FLAG_CONT_4H" -> "FLAG"
-        "B2_FLUSH_TOP60" -> "FLUSH"
         "Q2_LONG_BO" -> "Q2"
         else -> strategy
     }
@@ -122,25 +124,28 @@ object RiskManager {
         engineState: EngineRiskState,
         strategy: String
     ): RiskPlan {
-        val deposit = settings.depositUsdt.coerceIn(10.0, 10_000_000.0)
-        val baseRiskPct = settings.maxRiskPct.coerceIn(0.25, 5.0)
+        val deposit = safePositive(settings.depositUsdt, 1000.0).coerceIn(10.0, 10_000_000.0)
+        val baseRiskPct = safePositive(settings.maxRiskPct, 2.5).coerceIn(0.25, 5.0)
         val maxLevCap = settings.maxLeverage.coerceIn(1, 50)
-        val maxMarginFrac = (settings.maxMarginPctPerTrade / 100.0).coerceIn(0.05, 0.50)
+        val maxMarginFrac = (safePositive(settings.maxMarginPctPerTrade, 30.0) / 100.0).coerceIn(0.05, 0.50)
 
-        val safeEntry = if (entryPrice.isFinite() && entryPrice > 0.0) entryPrice else 1.0
-        val slDistPct = (abs(safeEntry - slPrice) / safeEntry).coerceIn(0.005, 0.35)
-        val tpDistPct = (abs(tpPrice - safeEntry) / safeEntry).coerceIn(0.005, 0.50)
-        val rrRatio = (tpDistPct / slDistPct).coerceIn(0.5, 10.0)
+        val safeEntry = safePositive(entryPrice, 1.0)
+        val rawSl = if (slPrice.isFinite() && slPrice > 0.0) slPrice else (if (direction == "LONG") safeEntry * 0.975 else safeEntry * 1.025)
+        val rawTp = if (tpPrice.isFinite() && tpPrice > 0.0) tpPrice else (if (direction == "LONG") safeEntry * 1.08 else safeEntry * 0.92)
+        val slDistPct = safeFinite(abs(safeEntry - rawSl) / safeEntry, 0.025).coerceIn(0.005, 0.35)
+        val tpDistPct = safeFinite(abs(rawTp - safeEntry) / safeEntry, 0.08).coerceIn(0.005, 0.50)
+        val rrRatio = safeFinite(tpDistPct / slDistPct, 3.0).coerceIn(0.5, 10.0)
 
         val asymMult = engineAsymmetryMult(strategy)
-        val brakeMult = if (settings.ddBrakeEnabled) ddBrake.brakeMult.coerceIn(0.50, 1.0) else 1.0
+        val brakeMult = if (settings.ddBrakeEnabled) safeFinite(ddBrake.brakeMult, 1.0).coerceIn(0.50, 1.0) else 1.0
         val guardMult = if (settings.engine3SlGuardEnabled && engineState.guard3SlActive) 0.50 else 1.0
-        val totalMult = asymMult * brakeMult * guardMult
+        val totalMult = (asymMult * brakeMult * guardMult).coerceIn(0.20, 2.0)
 
         val targetRiskPct = (baseRiskPct * totalMult).coerceIn(0.25, 4.50)
         val mkFee = ExchangeConfig.makerFeeFrac(settings.exchange)
         val tkFee = ExchangeConfig.takerFeeFrac(settings.exchange)
-        val totalSlFrac = (slDistPct + mkFee + tkFee).coerceAtLeast(0.008)
+        val inFee = if (settings.useMarketEntry) tkFee else mkFee
+        val totalSlFrac = (slDistPct + inFee + tkFee).coerceAtLeast(0.008)
 
         var riskUsdt = deposit * (targetRiskPct / 100.0)
         val liqSafeLev = max(1, floor(0.62 / (slDistPct + 0.004)).toInt())
@@ -160,36 +165,32 @@ object RiskManager {
             riskUsdt = notionalUsdt * totalSlFrac
         }
 
-        val posQty = notionalUsdt / safeEntry
-        val realRiskPct = (riskUsdt / deposit) * 100.0
-        // Q2*: цілі немає (вільний трейл), тому показуємо історичне СЕРЕДНЄ очікування на угоду, а не бажану ціль
-        val estProfitUsdt = when (strategy) {
-            "B2_FLUSH_TOP60" -> riskUsdt * 1.8
-            "Q2_LONG_BO" -> riskUsdt * expectedEvR.coerceAtLeast(0.0)
-            else -> riskUsdt * 3.2
-        }
+        val posQty = safeFinite(notionalUsdt / safeEntry, 0.0).coerceAtLeast(0.0)
+        val realRiskPct = safeFinite((riskUsdt / deposit) * 100.0, targetRiskPct).coerceIn(0.0, 10.0)
+        val estProfitUsdt = if (strategy == "Q2_LONG_BO") riskUsdt * 2.2 else riskUsdt * 3.2
         val liqDist = max(slDistPct * 1.15, (0.94 / leverage.toDouble()) - 0.004)
         val estLiqPrice = if (direction == "LONG") max(0.0, safeEntry * (1.0 - liqDist)) else safeEntry * (1.0 + liqDist)
 
         val grade = when {
             engineState.guard3SlActive && settings.engine3SlGuardEnabled -> "🛡 3-SL ×0.5"
             strategy == "S1_SHORT" || strategy == "S1_4H_SQUEEZE" -> "A+ S1 SHORT"
-            strategy == "FLAG_CONT_4H" -> "A FLAG LONG"
-            strategy == "B2_FLUSH_TOP60" -> "A FLUSH 24H"
-            strategy == "Q2_LONG_BO" -> "B Q2 LONG"
+            strategy == "Q2_LONG_BO" -> "B+ Q2 LONG"
             else -> "A PRO"
         }
 
-        val reasonParts = ArrayList<String>(3)
+        val reasonParts = ArrayList<String>(4)
         reasonParts.add("${engineShortTag(strategy)} ×${String.format(Locale.US, "%.2f", asymMult)}")
+        reasonParts.add(if (settings.useMarketEntry) "Ринок" else "Ліміт")
         if (settings.ddBrakeEnabled && brakeMult < 0.99) {
             reasonParts.add("DD-Brake ×${String.format(Locale.US, "%.2f", brakeMult)}")
         }
         if (settings.engine3SlGuardEnabled && engineState.guard3SlActive) {
-            reasonParts.add("3-SL Guard ×0.50")
+            reasonParts.add("3-SL ×0.50")
         }
 
-        val quality = ((aiProb - 0.50) / 0.35 + (expectedEvR / 0.80) * 0.25).coerceIn(0.20, 1.0)
+        val safeProb = safeFinite(aiProb, 0.65).coerceIn(0.0, 1.0)
+        val safeEv = safeFinite(expectedEvR, 0.25).coerceIn(-2.0, 5.0)
+        val quality = ((safeProb - 0.50) / 0.35 + (safeEv / 0.80) * 0.25).coerceIn(0.20, 1.0)
         return RiskPlan(
             depositUsdt = deposit,
             riskGrade = grade,
@@ -197,17 +198,17 @@ object RiskManager {
             leverage = leverage,
             liqSafeMaxLev = liqSafeLev,
             riskPct = realRiskPct,
-            riskUsdt = riskUsdt,
-            positionSizeUsdt = notionalUsdt,
-            marginUsdt = marginUsdt,
+            riskUsdt = safeFinite(riskUsdt, 0.0),
+            positionSizeUsdt = safeFinite(notionalUsdt, 0.0),
+            marginUsdt = safeFinite(marginUsdt, 0.0),
             positionQty = posQty,
-            estProfitUsdt = estProfitUsdt,
-            estLiqPrice = estLiqPrice,
+            estProfitUsdt = safeFinite(estProfitUsdt, 0.0),
+            estLiqPrice = safeFinite(estLiqPrice, 0.0),
             slDistPct = slDistPct * 100.0,
             tpDistPct = tpDistPct * 100.0,
             rrRatio = rrRatio,
             belowMinNotional = notionalUsdt < 5.0,
-            aiRiskMult = totalMult.coerceIn(0.20, 2.0),
+            aiRiskMult = totalMult,
             aiRiskReason = reasonParts.joinToString(" • ")
         )
     }
@@ -218,7 +219,9 @@ object RiskManager {
         ddBrake: DdBrakeStatus,
         engineState: EngineRiskState
     ): RiskPlan {
-        val entry = if (sig.userEntryPrice > 0.0) sig.userEntryPrice else sig.makerEntryPrice
+        val entry = if (sig.userEntryPrice.isFinite() && sig.userEntryPrice > 0.0) sig.userEntryPrice
+        else if (sig.makerEntryPrice.isFinite() && sig.makerEntryPrice > 0.0) sig.makerEntryPrice
+        else sig.entryPrice
         return calculate(
             direction = sig.direction,
             entryPrice = entry,

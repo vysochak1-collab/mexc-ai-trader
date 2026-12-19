@@ -396,6 +396,40 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun setPcBroadcastEnabled(enabled: Boolean) {
+            AppRuntime.ioExecutor.execute {
+                AppRuntime.setPcBroadcastEnabled(enabled)
+                if (AppRuntime.scannerRunning.get()) {
+                    try {
+                        startService(Intent(this@MainActivity, MonitorService::class.java).apply {
+                            action = MonitorService.ACTION_SYNC_PC_BRIDGE
+                        })
+                    } catch (_: Exception) {}
+                }
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        val st = if (enabled) "УВІМКНЕНО (тільки домашній Wi-Fi!)" else "ВИМКНЕНО (безпечний режим)"
+                        Toast.makeText(this@MainActivity, "💻 PC Bridge: $st", Toast.LENGTH_SHORT).show()
+                        pushStateToJs()
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun regeneratePcToken() {
+            AppRuntime.ioExecutor.execute {
+                AppRuntime.regeneratePcAuthToken()
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        Toast.makeText(this@MainActivity, "🔑 Новий X-Bridge-Token згенеровано! Оновіть його в браузері ПК.", Toast.LENGTH_LONG).show()
+                        pushStateToJs()
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun toggleEngine(engine: String, enabled: Boolean) {
             AppRuntime.ioExecutor.execute {
                 AppRuntime.updateEngineToggle(engine, enabled)
@@ -457,8 +491,8 @@ class MainActivity : AppCompatActivity() {
                     val chartEx = AppRuntime.activeExchange()
                     val candles = AppRuntime.api.fetchKlines(norm, interval, 210, bypassCache = true, exchange = chartEx)
                     val c1h = if (interval == "1h" && candles.size >= 200) candles else AppRuntime.api.fetchKlines(norm, "1h", 210, exchange = chartEx)
-                    val c4h = if (interval == "4h") candles else AppRuntime.api.fetchKlines(norm, "4h", 60, exchange = chartEx)
-                    val btc1h = if (norm == "BTCUSDT") c1h else AppRuntime.api.fetchKlines("BTCUSDT", "1h", 200, exchange = chartEx)
+                    val c4h = if (interval == "4h" && candles.size >= 120) candles else AppRuntime.api.fetchKlines(norm, "4h", 120, exchange = chartEx)
+                    val btc1h = if (norm == "BTCUSDT" && c1h.size >= 400) c1h else AppRuntime.api.fetchKlines("BTCUSDT", "1h", 500, exchange = chartEx)
                     if (AppRuntime.latestTickers.isEmpty()) {
                         AppRuntime.replaceTickersAtomic(AppRuntime.api.fetchAllTickers(chartEx))
                     }
@@ -493,7 +527,8 @@ class MainActivity : AppCompatActivity() {
                         ddBrake = ddBrake,
                         engineStates = engineStates,
                         macroRegime = macroRegime,
-                        btcLivePrice = AppRuntime.getTicker("BTCUSDT")?.lastPrice ?: 0.0
+                        btcLivePrice = AppRuntime.getTicker("BTCUSDT")?.lastPrice ?: 0.0,
+                        dynamicTop10Q2 = tickersSnap.values.asSequence().filter { it.symbol.endsWith("USDT") && it.symbol != "BTCUSDT" && !AssetFilter.isExcluded(it.symbol) }.sortedByDescending { it.volume24h }.take(10).map { it.symbol }.toHashSet()
                     )?.copy(obImbalance = obImb, spreadPct = obSnap.spreadPct, oiDeltaPct = oiDelta)
 
                     val activeUserSig = AppRuntime.journal.getActiveUserTrades().firstOrNull { it.symbol == norm }
@@ -720,9 +755,9 @@ class MainActivity : AppCompatActivity() {
                     val bundleJson = AppRuntime.brain.exportExperienceBundle(AppRuntime.journal, AppRuntime.prefs.load())
                     val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
                     val expDir = File(cacheDir, "exports").apply { mkdirs() }
-                    val outFile = File(expDir, "mexc_ai_v28_1_journal_$stamp.json")
+                    val outFile = File(expDir, "mexc_ai_v28_3_journal_$stamp.json")
                     outFile.writeText(bundleJson)
-                    shareFile(outFile, "Експорт журналу v28.1 (Передача на інший телефон)")
+                    shareFile(outFile, "Експорт журналу v28.3 (Передача на інший телефон)")
                 } catch (e: Exception) {
                     runOnUiThread {
                         Toast.makeText(this@MainActivity, "Помилка експорту: ${e.message}", Toast.LENGTH_LONG).show()
@@ -814,7 +849,7 @@ class MainActivity : AppCompatActivity() {
                 val ramStr = String.format(Locale.US, "%.0f/%.0f MB", ram.optDouble("usedMb", 0.0), ram.optDouble("maxMb", 0.0))
                 val (ok, detail) = AppRuntime.telegram.sendHtmlDetailed(
                     testSettings,
-                    "<b>✅ ${ExchangeConfig.displayName(testSettings.exchange)} AI Trader v${BuildConfig.VERSION_NAME} підключено!</b>\n🕒 Сесія: ${AppRuntime.brain.detectCurrentSession()}\n⚡ 3-Engine PRO (2.5% + DD-Brake + 3-SL Guard • 50% HWM) | RAM: $ramStr\n💻 PC Bridge: ${AppRuntime.pcServerUrl.ifBlank { "Запустіть сканер" }}",
+                    "<b>✅ ${ExchangeConfig.displayName(testSettings.exchange)} AI Trader v${BuildConfig.VERSION_NAME} підключено!</b>\n🕒 Сесія: ${AppRuntime.brain.detectCurrentSession()}\n⚡ S1 G-Core v28.3 (2.5% + 3-SL Guard • ≥$10M • Ширина 4h≥3 • 50% HWM) | RAM: $ramStr\n💻 PC Bridge: ${AppRuntime.pcServerUrl.ifBlank { "Запустіть сканер" }}",
                     force = true
                 )
                 if (ok && (effToken != saved.telegramBotToken || effChat != saved.telegramChatId)) {
