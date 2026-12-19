@@ -1,4 +1,4 @@
-name: Build & Release MEXC AI Trader APK
+name: "Build & Release MEXC AI Trader APK v28.1"
 
 on:
   push:
@@ -17,21 +17,21 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: "Checkout repository"
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: "Set up JDK 17"
         uses: actions/setup-java@v4
         with:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Set up Gradle 8.7
+      - name: "Set up Gradle 8.7"
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
 
-      - name: Verify Project & Release Keystore
+      - name: "Verify Project & Release Keystore"
         id: keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -49,11 +49,11 @@ jobs:
             echo "source=Permanent Release Keystore (app/mexc_release.jks)" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Compile Kotlin & Validate Resources (v28.0.${{ github.run_number }})
+      - name: "Compile Kotlin & Validate Resources (v28.1.${{ github.run_number }})"
         run: |
           gradle :app:compileReleaseKotlin --no-daemon
 
-      - name: Build Signed Release APK (v28.0.${{ github.run_number }})
+      - name: "Build Signed Release APK (v28.1.${{ github.run_number }})"
         env:
           KEYSTORE_FILE: ${{ steps.keystore.outputs.ks_path }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -61,29 +61,32 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           gradle assembleRelease --no-daemon --stacktrace
-          APK_OUT="mexc-ai-trader-v28.0.${{ github.run_number }}.apk"
+          APK_OUT="mexc-ai-trader-v28.1.${{ github.run_number }}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$APK_OUT"
           ls -lh "$APK_OUT"
 
-      - name: Upload APK Artifact
+      - name: "Upload APK Artifact"
         uses: actions/upload-artifact@v4
         with:
-          name: mexc-ai-trader-apk-v28.0.${{ github.run_number }}
-          path: mexc-ai-trader-v28.0.${{ github.run_number }}.apk
+          name: mexc-ai-trader-apk-v28.1.${{ github.run_number }}
+          path: mexc-ai-trader-v28.1.${{ github.run_number }}.apk
           retention-days: 30
 
-      - name: Publish GitHub Release (Phone OTA Auto-Update)
+      - name: "Publish GitHub Release (Phone OTA Auto-Update)"
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v28.0.${{ github.run_number }}
-          name: MEXC AI Trader v28.0.${{ github.run_number }} P4 PRO
+          tag_name: v28.1.${{ github.run_number }}
+          name: "MEXC AI Trader v28.1.${{ github.run_number }} 3-Engine PRO"
           body: |
-            MEXC AI Trader v28.0.${{ github.run_number }} P4 PRO (Signed Release)
-            - Фінальна чиста архітектура P4 (аудит 1,965,434 реальних 1H свічок на 242 монетах за повний рік):
-              • S1_4H_SQUEEZE — пробій 4H стиснення (BB у Keltner >= 4 бари, VolZ >= 1.2, вільний трейл 2.6 ATR, до 240h)
-              • T1_96H_NO_BEAR — пробій 96H Donchian по тренду EMA50/200 (блок у NY_PM, боковику BTC, стисненні та BEAR_TREND, вільний трейл 2.2 ATR, до 192h)
-            - Пірамідинг переможців (+0.5R): автоматичний Telegram + Push-алерт на доливку +50% об'єму, коли позиція >= +1.8R і трейл у беззбитку
-            - Швидкий 250-монетний пул (100 базових + до 150 топ за обсягом >= $2M), жорсткий блок акцій, ETF, нафти (UKOIL/USOIL) та делістингу
-            - Портфельний ризик: 4 слоти, max_same = 2, ATR <= 3.2%, нічна пауза 00:00–08:00, макро-пауза FOMC/CPI/NFP, чистий щомісячний перерахунок депозиту (1.50% / 2.00%)
+            MEXC AI Trader v28.1.${{ github.run_number }} 3-Engine PRO (Signed Release)
+            - Очищене 3-двигунне крипто-ядро під MEXC Web/App (0% Maker / 0.02% Taker):
+              • S1_SHORT (×1.15) — 4H стиснення BB у Keltner вниз + вільний трейл 2.6 ATR + піраміда +0.5R
+              • FLAG_CONT_4H (×0.85) — бичий прапор продовження LONG на ТОП-30 + вільний трейл 2.8 ATR + піраміда +0.5R
+              • B2_FLUSH_TOP60 (×0.85) — капітуляційний відскок LONG на ТОП-60 (>= $5M), вихід 24h або трейл 1.6 ATR
+            - Стандарт ризику 2.50% + DD-Brake (-15% -> 0.75x, -25% -> 0.50x) + тривога -15R
+            - Самонавчання на помилках (Engine 3-SL Guard): 3 стопи підряд по двигуну -> 0.50x ризику до 1 виграшу
+            - Стандарт щомісячного HWM-реінвесту 50% (25% / 50% / 100%) + окремий облік Сейфа
+            - BE_SLOT_UNLOCK (позиція в БУ звільняє слот ризику) + банер Спот-штанги BTC > EMA50_1D
+            - Повний блок акцій, ETF, індексів та сировини (SNDK, CRWV, RKLB, LITE, CL, BZ, NG, NGAS, TESLA, SPX500...)
             - Підпис: ${{ steps.keystore.outputs.source }}
-          files: mexc-ai-trader-v28.0.${{ github.run_number }}.apk
+          files: mexc-ai-trader-v28.1.${{ github.run_number }}.apk
