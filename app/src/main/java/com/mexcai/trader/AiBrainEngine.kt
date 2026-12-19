@@ -298,7 +298,7 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
         // Raw S1 breakdown confirmed -> notify 4h market breadth counter BEFORE Anti-Oversold filter!
         onRawS1Breakdown?.invoke()
 
-        // Forensic Anti-Oversold 4H Guard (v28.6): block capitulation bottom shorts (RSI_4H < 30 or dist_EMA50_4H <= -10%)
+        // Forensic Anti-Oversold 4H Guard (v28.7): block capitulation bottom shorts (RSI_4H < 30 or dist_EMA50_4H <= -10%)
         val rsi4h = calcRsiWilder(closed4h, 14)
         val distE50Pct = ((c4 / max(e50, 1e-9)) - 1.0) * 100.0
         if (rsi4h < 30.0 || distE50Pct <= -10.0) return null
@@ -363,7 +363,7 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
     ): EngineCandidate? {
         val topRank = dynamicTop10Ranks[symbol] ?: return null
         if (btcCtx.bear || closed4h.size < 50) return null
-        // M3 Regime Core Gate (v28.6): Q2_LONG_BO fires ONLY in confirmed BULL (ER72 >= 0.20, BTC > EMA50 & EMA200)
+        // M3 Regime Core Gate (v28.7): Q2_LONG_BO fires ONLY in confirmed BULL (ER72 >= 0.20, BTC > EMA50 & EMA200)
         if (regimeRouterEnabled && btcCtx.m3State != "BULL") return null
         // Forensic Guard #1: Block solo alt pumps when BTC 24h <= +0.5% (PF 0.53 / -0.283R in BOTH 2024-25 & 2026!)
         val btcRet24Pct = (kotlin.math.exp(btcCtx.r24) - 1.0) * 100.0
@@ -518,9 +518,9 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
         val bePx = if (isLong) picked.entryPx * 1.0006 else picked.entryPx * 0.9994
         val activeRegime = btcCtx.m3State
         val noteTxt = when {
-            picked.strategy == "Q2_LONG_BO" -> "🔭 Q2 PRO v28.6 • M3 BULL • трейл 2.6 ATR • Пір +0.5R • TS 24h"
-            settings.pyramidEnabled -> "🔥 S1 G-Core v28.6 • Піраміда +0.5R на +1.8R (SL у БУ)"
-            else -> "⚡ S1 G-Core v28.6 • Вільний трейл 2.6 ATR"
+            picked.strategy == "Q2_LONG_BO" -> "🔭 Q2 PRO v28.7 • M3 BULL • трейл 2.6 ATR • Пір +0.5R • TS 24h"
+            settings.pyramidEnabled -> "🔥 S1 G-Core v28.7 • Піраміда +0.5R на +1.8R (SL у БУ)"
+            else -> "⚡ S1 G-Core v28.7 • Вільний трейл 2.6 ATR"
         }
 
         return SignalRecord(
@@ -585,7 +585,7 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
 
     fun exportExperienceBundle(journal: SignalJournal, settings: AppSettings): String = synchronized(lock) {
         JSONObject().apply {
-            put("bundleVersion", "v28.6_UNIFIED_PRO")
+            put("bundleVersion", "v28.7_UNIFIED_PRO")
             put("exportedAt", System.currentTimeMillis())
             put("stats", journal.getSummaryStats(settings))
             put("journal", journal.toJsonArray())

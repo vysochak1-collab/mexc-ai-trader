@@ -317,6 +317,82 @@ class SignalJournal(context: Context) {
         return getEngineLearningStates()[canon] ?: EngineRiskState(canon)
     }
 
+
+    data class CoinMemoryPause(
+        val symbol: String,
+        val consecSl: Int,
+        val expiresAt: Long,
+        val daysLeft: Int
+    ) {
+        fun toJson(): JSONObject = JSONObject().apply {
+            put("symbol", symbol)
+            put("consecSl", consecSl)
+            put("expiresAt", expiresAt)
+            put("daysLeft", daysLeft)
+        }
+    }
+
+    /**
+     * Global Coin-Memory (v28.7): pauses a coin across engines when its last `maxConsecSl` (default 2)
+     * closed trades within rolling `windowDays` (default 120d) all ended in SL (pnlR <= -0.25).
+     * Automatically clears once the oldest loss in that streak ages past `windowDays` or user resets DD/3-SL shield.
+     */
+    fun getCoinMemoryPausedMap(
+        settings: AppSettings,
+        nowMs: Long = System.currentTimeMillis()
+    ): Map<String, CoinMemoryPause> = synchronized(lock) {
+        if (!settings.coinMemoryEnabled) return@synchronized emptyMap()
+        val winDays = settings.coinMemoryWindowDays.coerceIn(30, 365)
+        val needSl = settings.coinMemoryMaxConsecSl.coerceIn(2, 5)
+        val winMs = winDays.toLong() * 86_400_000L
+        val cutoff = maxOf(ddResetAt, nowMs - winMs)
+
+        val bySym = HashMap<String, ArrayList<Pair<Long, Double>>>()
+        for (r in records) {
+            if (r.status != "WIN" && r.status != "LOSS" && r.status != "CLOSED_MANUAL") continue
+            val refTs = if (r.exitAt > 0L) r.exitAt else r.createdAt
+            if (refTs < cutoff) continue
+            val normSym = r.symbol.trim().uppercase(Locale.US).replace("_", "")
+            bySym.getOrPut(normSym) { ArrayList() }.add(Pair(refTs, r.pnlR))
+        }
+
+        val paused = LinkedHashMap<String, CoinMemoryPause>()
+        for ((sym, list) in bySym) {
+            if (list.size < needSl) continue
+            list.sortBy { it.first }
+            val tail = list.takeLast(needSl)
+            if (tail.all { it.second <= -0.25 }) {
+                val oldestStreakTs = tail.first().first
+                val expiresAt = oldestStreakTs + winMs
+                if (expiresAt > nowMs) {
+                    val daysLeft = kotlin.math.ceil((expiresAt - nowMs).toDouble() / 86_400_000.0).toInt().coerceAtLeast(1)
+                    paused[sym] = CoinMemoryPause(sym, needSl, expiresAt, daysLeft)
+                }
+            }
+        }
+        paused
+    }
+
+    fun isCoinBlockedByMemory(
+        symbol: String,
+        settings: AppSettings,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (!settings.coinMemoryEnabled) return false
+        val norm = symbol.trim().uppercase(Locale.US).replace("_", "")
+        return getCoinMemoryPausedMap(settings, nowMs).containsKey(norm)
+    }
+
+    fun getCoinMemoryPausedJson(
+        settings: AppSettings,
+        nowMs: Long = System.currentTimeMillis()
+    ): JSONArray {
+        val arr = JSONArray()
+        val paused = getCoinMemoryPausedMap(settings, nowMs).values.sortedByDescending { it.daysLeft }
+        for (p in paused) arr.put(p.toJson())
+        return arr
+    }
+
     fun getDdBrakeStatus(settings: AppSettings): DdBrakeStatus = synchronized(lock) {
         var peakR = 0.0
         var cumR = 0.0

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>MEXC AI Trader v28.6 — S1 G-Core</title>
+<title>MEXC AI Trader v28.7 — S1 G-Core</title>
 <style>
   :root {
     /* Theme 1 Dark: Carbon TradingView */
@@ -482,7 +482,7 @@
     background: rgba(255,82,99,0.14); border: 1.2px solid var(--red); color: var(--red);
   }
 
-  /* === v28.6 M3 Dual-Engine PRO UI === */
+  /* === v28.7 M3 Dual-Engine PRO UI === */
   .alarm-bar {
     display: none; align-items: center; justify-content: space-between; gap: 8px;
     padding: 10px 12px; border-radius: 13px; margin-bottom: 10px;
@@ -564,7 +564,7 @@
   <div class="brand">
     <div class="brand-logo">⚡</div>
     <span id="brandTitleTxt">MEXC AI</span>
-    <span class="ver-chip" id="verLbl">v28.6</span>
+    <span class="ver-chip" id="verLbl">v28.7</span>
   </div>
   <div class="row" style="gap:5px">
     <button class="theme-toggle-btn" id="themeQuickBtn" onclick="toggleBothThemes()" title="Темна / Світла тема">🌙</button>
@@ -578,7 +578,7 @@
   <div class="card">
     <div class="between" style="margin-bottom:8px">
       <div style="min-width:0;flex:1;padding-right:6px">
-        <div class="card-title" style="margin-bottom:2px">⚡ M3 + S1/Q2 PRO + 2-Step Pyr v28.6</div>
+        <div class="card-title" style="margin-bottom:2px">⚡ M3 + S1/Q2 PRO + 2-Step Pyr v28.7</div>
         <div class="muted" id="scanStatusTxt">Готовий до запуску</div>
       </div>
       <span class="pill" id="thrPill">2.50%</span>
@@ -703,7 +703,7 @@
     </div>
   </div>
 
-  <!-- Clean v28.6 Risk Telemetry Strip -->
+  <!-- Clean v28.7 Risk Telemetry Strip -->
   <div class="risk-strip">
     <div class="risk-chip">🎯 Ризик-слоти: <b id="rkSlots" style="color:var(--blue)">0/4</b></div>
     <div class="risk-chip">🌊 Шир4h: <b id="rkBreadth" style="color:var(--amber)">0/3</b></div>
@@ -862,6 +862,11 @@
       <span>🛡 DD-Brake: <b id="aiDdBrakeTxt" style="color:var(--green)">OK (1.0×)</b></span>
       <span id="aiDdRTxt" style="color:var(--muted)">DD: 0.0R</span>
     </div>
+    <div class="lvl-row" style="margin-top:6px;font-size:11px">
+      <span>🧊 Coin-Memory: <b id="aiCoinMemTxt" style="color:var(--blue)">0 на паузі</b></span>
+      <span id="aiCoinMemCfg" style="color:var(--muted)">120д / 2 SL</span>
+    </div>
+    <div class="muted" id="aiCoinMemList" style="font-size:10.5px;margin-top:3px">Немає заблокованих монет</div>
     <div class="grid3" style="margin-top:8px">
       <button class="btn-blue btn-sm" onclick="callBridge('exportAiBundle')">📤 Бекап JSON</button>
       <button class="btn-green btn-sm" onclick="callBridge('importAiBundle', true)">📥 Імпорт (+)</button>
@@ -939,7 +944,7 @@
 
   <div class="card">
     <div class="card-title">🔄 Оновлення з телефону (GitHub Releases OTA)</div>
-    <div class="muted" id="otaStatusTxt">Поточна версія: v28.6</div>
+    <div class="muted" id="otaStatusTxt">Поточна версія: v28.7</div>
     <div class="row" style="margin-top:8px">
       <button class="btn-blue" style="flex:1" onclick="checkOta()">🔄 Перевірити оновлення</button>
       <button class="btn-green" id="otaInstallBtn" style="display:none;flex:1" onclick="installOta()">⬇ Завантажити APK</button>
@@ -948,7 +953,7 @@
   </div>
 
   <div class="card">
-    <div class="card-title">⚙️ Налаштування S1 G-Core v28.6, Ризик і Telegram</div>
+    <div class="card-title">⚙️ Налаштування S1 G-Core v28.7, Ризик і Telegram</div>
     <label>🏛 Активна біржа (перемикає API, WebSocket, монети і віджет)</label>
     <select id="setExchange" onchange="selectExchange(this.value)">
       <option value="MEXC">MEXC Futures (Web/App 0% Maker)</option>
@@ -984,7 +989,7 @@
 
     <!-- 3-Engine Core Switches -->
     <div style="margin-top:10px;padding:9px;background:rgba(56,189,248,0.06);border:1px solid rgba(56,189,248,0.28);border-radius:11px">
-      <div style="font-weight:800;font-size:12px;color:var(--blue);margin-bottom:4px">🎯 Ядро стратегій v28.6 (M3 + Варіант #2 + 2-крок Піраміда)</div>
+      <div style="font-weight:800;font-size:12px;color:var(--blue);margin-bottom:4px">🎯 Ядро стратегій v28.7 (M3 + Варіант #2 + 2-крок Піраміда)</div>
       <div class="switch-row">
         <span style="font-weight:700">📉 S1_SHORT (×1.15 • Anti-OS + Хвіст4H B2 • ≥$10M • Шир4h≥3)</span>
         <input type="checkbox" id="setEngS1" checked />
@@ -1056,6 +1061,12 @@
         <input type="checkbox" id="setEng3SlGuard" checked />
       </div>
       <div class="switch-row">
+        <span style="font-weight:700">🧊 Coin-Memory (глобальна пауза монети після 2 SL підряд)</span>
+        <input type="checkbox" id="setCoinMemOn" checked />
+      </div>
+      <label>Вікно Coin-Memory (днів: 30–365, рек. 120)</label>
+      <input id="setCoinMemDays" type="number" step="10" min="30" max="365" value="120" />
+      <div class="switch-row">
         <span style="font-weight:700">🔓 BE_SLOT_UNLOCK (позиція у БУ звільняє слот ризику)</span>
         <input type="checkbox" id="setBeSlotUnlock" checked />
       </div>
@@ -1075,7 +1086,7 @@
       <label>Стандарт частки нового прибутку в роботу (решта → у Сейф)</label>
       <select id="setWeeklyShare">
         <option value="25">25% у роботу / 75% у Сейф (консервативно)</option>
-        <option value="50" selected>50% у роботу / 50% у Сейф (⭐ стандарт v28.6)</option>
+        <option value="50" selected>50% у роботу / 50% у Сейф (⭐ стандарт v28.7)</option>
         <option value="100">100% у роботу / 0% у Сейф (макс. розгін)</option>
       </select>
 
@@ -1726,7 +1737,7 @@ function renderState() {
   const st = appState.journalStats || {};
   const set = appState.settings || {};
 
-  document.getElementById("verLbl").textContent = "v" + (appState.appVersion || "28.6");
+  document.getElementById("verLbl").textContent = "v" + (appState.appVersion || "28.7");
   updateExchangeBrandingUi(appState.exchange || set.exchange || "MEXC");
   document.getElementById("sessPill").textContent = appState.currentSession || "--";
 
@@ -1980,7 +1991,7 @@ function renderState() {
     const tRaw = set.pcAuthToken || "";
     pcTokEl.textContent = tRaw ? (tRaw.slice(0, 6) + "••••" + tRaw.slice(-4)) : "--";
   }
-  document.getElementById("otaStatusTxt").textContent = "Поточна версія: v" + (appState.appVersion || "28.6");
+  document.getElementById("otaStatusTxt").textContent = "Поточна версія: v" + (appState.appVersion || "28.7");
 
   const sel = document.getElementById("chartSymbol");
   const wl = (set.watchlistCsv || "ETHUSDT,SOLUSDT,XRPUSDT,DOGEUSDT,SUIUSDT").split(",").filter(Boolean);
@@ -2119,6 +2130,20 @@ function renderState() {
   }
   const ddRTxt = document.getElementById("aiDdRTxt");
   if (ddRTxt) ddRTxt.textContent = `Просадка від піку: ${Number(ddb.ddRFromPeak || 0).toFixed(1)}R`;
+  const cmPaused = appState.coinMemoryPaused || [];
+  const cmTxt = document.getElementById("aiCoinMemTxt");
+  const cmCfg = document.getElementById("aiCoinMemCfg");
+  const cmList = document.getElementById("aiCoinMemList");
+  if (cmCfg) cmCfg.textContent = set.coinMemoryEnabled !== false ? `${set.coinMemoryWindowDays || 120}д / ${set.coinMemoryMaxConsecSl || 2} SL` : "ВИМКН";
+  if (cmTxt) {
+    cmTxt.textContent = set.coinMemoryEnabled !== false ? `${cmPaused.length} на паузі` : "Вимкнено";
+    cmTxt.style.color = cmPaused.length > 0 ? "var(--amber)" : "var(--green)";
+  }
+  if (cmList) {
+    cmList.textContent = cmPaused.length > 0
+      ? "Пауза: " + cmPaused.map(x => `${String(x.symbol || "").replace("USDT", "")} (${x.daysLeft}д)`).join(", ")
+      : "Немає заблокованих монет (усі пари активні)";
+  }
   document.getElementById("logFileInfo").textContent =
     `${st.logFilePath || "ai_experience_log.jsonl"} (${Number(st.logFileKb || 0).toFixed(1)} KB)`;
 
@@ -2182,6 +2207,8 @@ function renderState() {
     document.getElementById("setSameDir").value = s.maxSameDir ?? 2;
     document.getElementById("setDdBrake").checked = !!s.ddBrakeEnabled;
     document.getElementById("setEng3SlGuard").checked = s.engine3SlGuardEnabled !== false;
+    document.getElementById("setCoinMemOn").checked = s.coinMemoryEnabled !== false;
+    document.getElementById("setCoinMemDays").value = s.coinMemoryWindowDays ?? 120;
     document.getElementById("setBeSlotUnlock").checked = s.beSlotUnlockEnabled !== false;
     document.getElementById("setTrailingSl").checked = s.trailingStopEnabled !== false;
     document.getElementById("setPyramidOn").checked = s.pyramidEnabled !== false;
@@ -3455,6 +3482,8 @@ function saveSettingsForm() {
     maxSameDir: parseInt(document.getElementById("setSameDir").value, 10) || 2,
     ddBrakeEnabled: document.getElementById("setDdBrake").checked,
     engine3SlGuardEnabled: document.getElementById("setEng3SlGuard").checked,
+    coinMemoryEnabled: document.getElementById("setCoinMemOn").checked,
+    coinMemoryWindowDays: parseInt(document.getElementById("setCoinMemDays").value, 10) || 120,
     beSlotUnlockEnabled: document.getElementById("setBeSlotUnlock").checked,
     trailingStopEnabled: document.getElementById("setTrailingSl").checked,
     pyramidEnabled: document.getElementById("setPyramidOn").checked,
@@ -3493,7 +3522,7 @@ function confirmClearJournal() {
 }
 
 function confirmResetDdShield() {
-  if (confirm("Скинути DD-Brake, серії 3-SL Guard та вирівняти HWM до поточного депозиту без видалення журналу?")) {
+  if (confirm("Скинути DD-Brake, серії 3-SL Guard, паузи Coin-Memory та вирівняти HWM до поточного депозиту без видалення журналу?")) {
     callBridge("resetDdShield");
   }
 }

@@ -46,7 +46,7 @@ class PrefsManager(context: Context) {
 
     fun load(): AppSettings {
         val exchange = ExchangeConfig.normalize(prefs.getString("exchange", ExchangeConfig.MEXC))
-        if (!prefs.getBoolean("migratedV286Variant2Pyr2CleanUi", false)) {
+        if (!prefs.getBoolean("migratedV287CoinMemory120d", false)) {
             val wlKey = watchlistKey(exchange)
             val existingDep = prefs.getFloat("depositUsdt", 1000.0f).toDouble().coerceIn(10.0, 10_000_000.0)
             val existingHwm = prefs.getFloat("hwmDepositUsdt", existingDep.toFloat()).toDouble().coerceAtLeast(existingDep)
@@ -67,6 +67,9 @@ class PrefsManager(context: Context) {
                 // Guards: 3-SL Guard ON, DD-Brake OFF by default, Sleep Guard OFF by default
                 .putBoolean("ddBrakeEnabled", false)
                 .putBoolean("engine3SlGuardEnabled", true)
+                .putBoolean("coinMemoryEnabled", true)
+                .putInt("coinMemoryWindowDays", 120)
+                .putInt("coinMemoryMaxConsecSl", 2)
                 .putBoolean("beSlotUnlockEnabled", true)
                 .putBoolean("pyramidEnabled", true)
                 .putBoolean("trailingStopEnabled", true)
@@ -86,7 +89,7 @@ class PrefsManager(context: Context) {
                 .putFloat("dailyLossCapR", 4.0f)
                 .putFloat("dailyLossCapPct", 10.0f)
                 .putString(wlKey, ExchangeConfig.defaultWatchlist(exchange))
-                .putBoolean("migratedV286Variant2Pyr2CleanUi", true)
+                .putBoolean("migratedV287CoinMemory120d", true)
                 .apply()
         }
         val savedWl = loadWatchlistForExchange(exchange)
@@ -121,6 +124,9 @@ class PrefsManager(context: Context) {
             regimeRouterEnabled = prefs.getBoolean("regimeRouterEnabled", true),
             ddBrakeEnabled = prefs.getBoolean("ddBrakeEnabled", false),
             engine3SlGuardEnabled = prefs.getBoolean("engine3SlGuardEnabled", true),
+            coinMemoryEnabled = prefs.getBoolean("coinMemoryEnabled", true),
+            coinMemoryWindowDays = prefs.getInt("coinMemoryWindowDays", 120).coerceIn(30, 365),
+            coinMemoryMaxConsecSl = prefs.getInt("coinMemoryMaxConsecSl", 2).coerceIn(2, 5),
             beSlotUnlockEnabled = prefs.getBoolean("beSlotUnlockEnabled", true),
             pyramidEnabled = prefs.getBoolean("pyramidEnabled", true),
             trailingStopEnabled = prefs.getBoolean("trailingStopEnabled", true),
@@ -290,6 +296,9 @@ class PrefsManager(context: Context) {
             regimeRouterEnabled = o.optBoolean("regimeRouterEnabled", cur.regimeRouterEnabled),
             ddBrakeEnabled = o.optBoolean("ddBrakeEnabled", cur.ddBrakeEnabled),
             engine3SlGuardEnabled = o.optBoolean("engine3SlGuardEnabled", cur.engine3SlGuardEnabled),
+            coinMemoryEnabled = o.optBoolean("coinMemoryEnabled", cur.coinMemoryEnabled),
+            coinMemoryWindowDays = o.optInt("coinMemoryWindowDays", cur.coinMemoryWindowDays).coerceIn(30, 365),
+            coinMemoryMaxConsecSl = o.optInt("coinMemoryMaxConsecSl", cur.coinMemoryMaxConsecSl).coerceIn(2, 5),
             beSlotUnlockEnabled = o.optBoolean("beSlotUnlockEnabled", cur.beSlotUnlockEnabled),
             pyramidEnabled = o.optBoolean("pyramidEnabled", cur.pyramidEnabled),
             trailingStopEnabled = o.optBoolean("trailingStopEnabled", cur.trailingStopEnabled),
@@ -343,6 +352,9 @@ class PrefsManager(context: Context) {
             .putBoolean("regimeRouterEnabled", updated.regimeRouterEnabled)
             .putBoolean("ddBrakeEnabled", updated.ddBrakeEnabled)
             .putBoolean("engine3SlGuardEnabled", updated.engine3SlGuardEnabled)
+            .putBoolean("coinMemoryEnabled", updated.coinMemoryEnabled)
+            .putInt("coinMemoryWindowDays", updated.coinMemoryWindowDays)
+            .putInt("coinMemoryMaxConsecSl", updated.coinMemoryMaxConsecSl)
             .putBoolean("beSlotUnlockEnabled", updated.beSlotUnlockEnabled)
             .putBoolean("pyramidEnabled", updated.pyramidEnabled)
             .putBoolean("trailingStopEnabled", updated.trailingStopEnabled)

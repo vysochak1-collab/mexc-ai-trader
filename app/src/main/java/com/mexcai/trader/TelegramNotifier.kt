@@ -101,7 +101,7 @@ class TelegramNotifier {
         val dirEmoji = if (s.direction == "LONG") "🟢 LONG" else "🔴 SHORT"
         val exName = ExchangeConfig.displayName(settings.exchange)
         val msg = buildString {
-            append("<b>⚡ ${exName.uppercase(Locale.US)} v28.6 S1+Q2 PRO: ${s.symbol} $dirEmoji (${s.aiLeverage}x)</b>\n")
+            append("<b>⚡ ${exName.uppercase(Locale.US)} v28.7 S1+Q2 PRO: ${s.symbol} $dirEmoji (${s.aiLeverage}x)</b>\n")
             append("🎯 Двигун: <code>${s.canonicalEngine()}</code> | ⭐ <b>${s.riskGrade}</b> | 🕒 <b>${s.session}</b>\n")
             val qtyFmt = when {
                 s.positionQty >= 1000.0 -> fmt(s.positionQty, 1)

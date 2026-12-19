@@ -683,6 +683,9 @@ data class AppSettings(
     // Risk Guards: 3-SL Guard ON, DD-Brake OFF by default (-15R alarm always active!)
     val ddBrakeEnabled: Boolean = false,
     val engine3SlGuardEnabled: Boolean = true,
+    val coinMemoryEnabled: Boolean = true,
+    val coinMemoryWindowDays: Int = 120,
+    val coinMemoryMaxConsecSl: Int = 2,
     val beSlotUnlockEnabled: Boolean = true,
     val pyramidEnabled: Boolean = true,
     val trailingStopEnabled: Boolean = true,
@@ -742,6 +745,9 @@ data class AppSettings(
         put("regimeRouterEnabled", regimeRouterEnabled)
         put("ddBrakeEnabled", ddBrakeEnabled)
         put("engine3SlGuardEnabled", engine3SlGuardEnabled)
+        put("coinMemoryEnabled", coinMemoryEnabled)
+        put("coinMemoryWindowDays", coinMemoryWindowDays)
+        put("coinMemoryMaxConsecSl", coinMemoryMaxConsecSl)
         put("beSlotUnlockEnabled", beSlotUnlockEnabled)
         put("pyramidEnabled", pyramidEnabled)
         put("trailingStopEnabled", trailingStopEnabled)

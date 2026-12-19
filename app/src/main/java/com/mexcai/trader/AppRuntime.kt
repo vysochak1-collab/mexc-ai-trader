@@ -593,6 +593,7 @@ object AppRuntime {
             put("dailyLoss", dailyLoss.toJson(settings))
             put("weeklyCompound", monthlySum.toJson(settings))
             put("macroNews", MacroNewsGuard.evaluate().toJson(settings.macroNewsGuardEnabled))
+            put("coinMemoryPaused", journal.getCoinMemoryPausedJson(settings))
             put("journalStats", stats)
             put("settings", settings.toJson(includeSecrets = includeSecrets))
         }

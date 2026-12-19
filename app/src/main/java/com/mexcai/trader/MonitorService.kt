@@ -117,7 +117,7 @@ class MonitorService : Service() {
             AppRuntime.notifyListeners()
         }
 
-        val notif = buildForegroundNotification("⚡ ${ExchangeConfig.displayName(settings.exchange)} WS v28.6 PRO • ${AppRuntime.brain.detectCurrentSession()}")
+        val notif = buildForegroundNotification("⚡ ${ExchangeConfig.displayName(settings.exchange)} WS v28.7 PRO • ${AppRuntime.brain.detectCurrentSession()}")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(FG_NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
@@ -434,7 +434,7 @@ class MonitorService : Service() {
                         }
                     }
 
-                    // v28.6 2-Step Risk-Free Pyramid Step 2 (+0.35R Add-On): fires once when winner >= +3.50R AND trail locked >= +1.0R!
+                    // v28.7 2-Step Risk-Free Pyramid Step 2 (+0.35R Add-On): fires once when winner >= +3.50R AND trail locked >= +1.0R!
                     if (workTrailSig.isPyramidEligible() && settings.pyramidEnabled && workTrailSig.pyramidTriggered && !workTrailSig.pyramid2Triggered) {
                         val closedR2 = if (isL) (lastClosedPx - baseIn) / origSlDist else (baseIn - lastClosedPx) / origSlDist
                         val effSlNow2 = workTrailSig.effectiveSlPrice()
@@ -1067,10 +1067,12 @@ class MonitorService : Service() {
             val s1BreadthNow = AppRuntime.pruneAndCountS1Breadth4h(nowScanMs)
             val s1BreadthOk = s1BreadthNow >= settings.minS1Breadth4h.coerceIn(1, 10)
             val openSymbolsSet = AppRuntime.journal.getOpenForTracking().map { it.symbol }.toHashSet()
+            val coinMemPausedMap = AppRuntime.journal.getCoinMemoryPausedMap(settings, nowScanMs)
 
             for (cand in candidates) {
                 if (dailyCapBlocked || macroBlocked || sleepBlocked) break
                 if (openSymbolsSet.contains(cand.symbol)) continue
+                if (settings.coinMemoryEnabled && coinMemPausedMap.containsKey(cand.symbol)) continue
                 if (openTotal >= hardCap || openRiskSlots >= effMaxSlots) break
                 if (dailyUsed >= settings.dailyTarget) break
 
@@ -1103,7 +1105,8 @@ class MonitorService : Service() {
             val sleepTag = if (sleepBlocked) " • 🌙 СОН 00–08 (Київ)" else ""
             val breadthTag = " • M3:${m3State.state} • 🌊 Шир4h: $s1BreadthNow/${settings.minS1Breadth4h}"
             val secTxt = String.format(Locale.US, "%.1fс", durMs / 1000.0)
-            val skipTag = if (skippedTradFi > 0) " • Блок TradFi: $skippedTradFi" else ""
+            val cmTag = if (settings.coinMemoryEnabled && coinMemPausedMap.isNotEmpty()) " • 🧊 CM:${coinMemPausedMap.size}" else ""
+            val skipTag = (if (skippedTradFi > 0) " • Блок TradFi: $skippedTradFi" else "") + cmTag
             val hotTag = if (hotAddedCount > 0) " (+${hotAddedCount}🔥)" else ""
             val wsTag = if (AppRuntime.wsConnected) "⚡WS" else "REST"
             val beUnlocked = AppRuntime.journal.countOpenBeUnlocked()
@@ -1166,7 +1169,7 @@ class MonitorService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CH_FOREGROUND)
-            .setContentTitle("${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI Trader v28.6 S1+Q2 PRO")
+            .setContentTitle("${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI Trader v28.7 S1+Q2 PRO")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setOngoing(true)
