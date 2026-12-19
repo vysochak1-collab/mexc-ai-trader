@@ -277,8 +277,12 @@ data class SignalRecord(
     var tp1AlertSent: Boolean = false,
     var tp2AlertSent: Boolean = false,
     var exitWarnSent: Boolean = false,
+    var setupRiskMult: Double = 1.0,
+    var setupRiskTag: String = "",
     var pyramidTriggered: Boolean = false,
     var pyramidEntryPrice: Double = 0.0,
+    var pyramid2Triggered: Boolean = false,
+    var pyramid2EntryPrice: Double = 0.0,
     var pyramidTriggeredAt: Long = 0L,
     var tradeAdvisory: String = "",
     var status: String = "TRACKING",
@@ -416,6 +420,15 @@ data class SignalRecord(
             wPct += 0.50 * (pyrGrossPct - pyrFeeFrac * 100.0)
             wR += 0.50 * (pyrGrossR - pyrFeeFrac / slFrac)
         }
+        if (pyramid2Triggered && pyramid2EntryPrice > 0.0) {
+            val pyr2GrossPct = if (isLong) ((finalExitPrice - pyramid2EntryPrice) / pyramid2EntryPrice) * 100.0
+            else ((pyramid2EntryPrice - finalExitPrice) / pyramid2EntryPrice) * 100.0
+            val pyr2FeeFrac = tkFee + (if (finalIsTakerExit) tkFee else mkFee)
+            val pyr2GrossR = if (isLong) (finalExitPrice - pyramid2EntryPrice) / origRiskDist
+            else (pyramid2EntryPrice - finalExitPrice) / origRiskDist
+            wPct += 0.35 * (pyr2GrossPct - pyr2FeeFrac * 100.0)
+            wR += 0.35 * (pyr2GrossR - pyr2FeeFrac / slFrac)
+        }
 
         val fundPct = if (includeFunding) estimateFundingAccrualPct(exitTsMs) else 0.0
         wPct += fundPct
@@ -527,8 +540,12 @@ data class SignalRecord(
         put("tp1AlertSent", tp1AlertSent)
         put("tp2AlertSent", tp2AlertSent)
         put("exitWarnSent", exitWarnSent)
+        put("setupRiskMult", setupRiskMult)
+        put("setupRiskTag", setupRiskTag)
         put("pyramidTriggered", pyramidTriggered)
         put("pyramidEntryPrice", pyramidEntryPrice)
+        put("pyramid2Triggered", pyramid2Triggered)
+        put("pyramid2EntryPrice", pyramid2EntryPrice)
         put("pyramidTriggeredAt", pyramidTriggeredAt)
         put("tradeAdvisory", tradeAdvisory)
         put("status", status)

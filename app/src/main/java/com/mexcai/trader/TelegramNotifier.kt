@@ -101,26 +101,42 @@ class TelegramNotifier {
         val dirEmoji = if (s.direction == "LONG") "🟢 LONG" else "🔴 SHORT"
         val exName = ExchangeConfig.displayName(settings.exchange)
         val msg = buildString {
-            append("<b>⚡ ${exName.uppercase(Locale.US)} v28.5 S1+Q2 PRO: ${s.symbol} $dirEmoji (${s.aiLeverage}x)</b>\n")
+            append("<b>⚡ ${exName.uppercase(Locale.US)} v28.6 S1+Q2 PRO: ${s.symbol} $dirEmoji (${s.aiLeverage}x)</b>\n")
             append("🎯 Двигун: <code>${s.canonicalEngine()}</code> | ⭐ <b>${s.riskGrade}</b> | 🕒 <b>${s.session}</b>\n")
-            append("⚖️ <b>Ризик-Менеджмент</b> (У роботі: $${fmt(settings.depositUsdt, 0)} | Сейф: $${fmt(settings.vaultUsdt, 0)}):\n")
+            val qtyFmt = when {
+                s.positionQty >= 1000.0 -> fmt(s.positionQty, 1)
+                s.positionQty >= 10.0 -> fmt(s.positionQty, 2)
+                s.positionQty >= 1.0 -> fmt(s.positionQty, 3)
+                else -> fmt(s.positionQty, 4)
+            }
+            val slDist = kotlin.math.abs(s.makerEntryPrice - s.slPrice).coerceAtLeast(s.makerEntryPrice * 0.005)
+            val isL = s.direction == "LONG"
+            val pyr1Px = if (isL) s.makerEntryPrice + slDist * 1.80 else (s.makerEntryPrice - slDist * 1.80).coerceAtLeast(0.0)
+            val pyr2Px = if (isL) s.makerEntryPrice + slDist * 3.50 else (s.makerEntryPrice - slDist * 3.50).coerceAtLeast(0.0)
+
+            append("🧭 Стан ринку M3: <b>${s.marketRegime}</b> | Депо в роботі: <b>$${fmt(settings.depositUsdt, 0)}</b> (Сейф: $${fmt(settings.vaultUsdt, 0)})\n")
+            append("⚖️ <b>1. Плече та Сума (від депозиту):</b>\n")
             append("   • Плече: <b>${s.aiLeverage}x</b> | Маржа: <code>$${fmt(s.marginUsdt, 2)}</code> | Позиція: <code>$${fmt(s.positionSizeUsdt, 2)}</code>\n")
-            val rkTag = if (s.aiRiskReason.isNotBlank()) " [${s.aiRiskReason}]" else ""
-            append("   • Ризик (SL): <b>-$${fmt(s.riskUsdt, 2)}</b> (${fmt(s.riskPct, 2)}%$rkTag)\n")
-            append(if (s.marketEntry) "⚡ Ринковий Вхід (0.02% Taker): <code>${fmtPrice(s.makerEntryPrice)}</code>\n" else "💰 Maker Вхід (0% Web/App): <code>${fmtPrice(s.makerEntryPrice)}</code> (Ринк: ${fmtPrice(s.entryPrice)})\n")
-            append("📈 <b>Вихід:</b> Вільний трейлінг-стоп <b>2.6 ATR</b> (до ${s.maxHoldHours}h)\n")
+            append("   • К-сть монет: <code>$qtyFmt</code> | Ризик (SL): <b>-$${fmt(s.riskUsdt, 2)}</b> (${fmt(s.riskPct, 2)}% • ${s.aiRiskReason})\n")
+            append("🚪 <b>2. Як заходити:</b>\n")
+            if (s.marketEntry) {
+                append("   • <b>⚡ РИНКОВИЙ ОРДЕР (Market, 0.02% Taker) ЗАРАЗ</b> ≈ <code>${fmtPrice(s.makerEntryPrice)}</code>\n")
+            } else {
+                append("   • <b>💰 ЛІМІТНИЙ ОРДЕР (Maker 0%)</b> по <code>${fmtPrice(s.makerEntryPrice)}</code> (TTL 60 хв)\n")
+            }
+            append("🛑 <b>3. Stop-Loss (Stop-Market):</b> <code>${fmtPrice(s.slPrice)}</code> (${s.slReason}) | Лікв: ~${fmtPrice(s.estLiqPrice)}\n")
+            append("📈 <b>4. Тейк і Вихід:</b> <b>БЕЗ ФІКС. TP</b> — вільний трейлінг-стоп <b>2.6 ATR</b> (до ${s.maxHoldHours}h)\n")
             if (settings.pyramidEnabled && s.isPyramidEligible()) {
-                append("🔥 <b>Піраміда +0.5R:</b> на ≥ +1.8R, коли трейл у БУ — докинь +50% об'єму!\n")
+                append("🔥 <b>Піраміда 1 (+50%):</b> на <code>${fmtPrice(pyr1Px)}</code> (+1.8R, коли SL у БУ)\n")
+                append("🚀 <b>Піраміда 2 (+35%):</b> на <code>${fmtPrice(pyr2Px)}</code> (+3.5R, коли трейл ≥+1R)\n")
             }
-            append("🛑 SL: <code>${fmtPrice(s.slPrice)}</code> (${s.slReason}) | ☠️ Лікв: ~${fmtPrice(s.estLiqPrice)}\n")
+            if (s.canonicalEngine() == "Q2_LONG_BO") {
+                append("⏳ <b>Тайм-стоп 24h:</b> якщо через 24 год ≤ +0.1R — закривай по ринку!\n")
+            }
             if (s.belowMinNotional) {
-                append("⚠️ <i>Позиція &lt;$5 (мін. ліміт $exName) — перевірте обсяг ордера</i>\n")
+                append("⚠️ <i>Позиція &lt;$5 (мін. ліміт $exName) — збільште депозит або ризик%</i>\n")
             }
-            append("💸 Fund: ${fmt(s.fundingBps, 2)}bp | OI Δ: <b>${fmt(s.oiDeltaPct, 1)}%</b> | Спред: ${fmt(s.spreadPct, 2)}%\n")
-            if (s.entryTimingLabel.isNotBlank()) {
-                append("⚡ <b>${s.entryTimingLabel}</b>\n")
-            }
-            append("⏳ TTL лімітки: 60 хв (1H бар)")
+            append("💸 Fund: ${fmt(s.fundingBps, 2)}bp | OI Δ: <b>${fmt(s.oiDeltaPct, 1)}%</b> | Спред: ${fmt(s.spreadPct, 2)}%")
         }
         sendHtml(settings, msg)
     }

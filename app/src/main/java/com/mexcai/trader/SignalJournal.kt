@@ -517,6 +517,24 @@ class SignalJournal(context: Context) {
         updated.copy()
     }
 
+    fun markPyramid2Triggered(id: String, addEntryPrice: Double): SignalRecord? = synchronized(lock) {
+        val idx = records.indexOfFirst { it.id == id }
+        if (idx < 0) return null
+        val cur = records[idx]
+        if (!cur.pyramidTriggered || cur.pyramid2Triggered) return null
+        val fmtPx = if (addEntryPrice >= 1000.0) String.format(Locale.US, "%.2f", addEntryPrice)
+        else if (addEntryPrice >= 1.0) String.format(Locale.US, "%.4f", addEntryPrice)
+        else String.format(Locale.US, "%.6f", addEntryPrice)
+        val updated = cur.copy(
+            pyramid2Triggered = true,
+            pyramid2EntryPrice = addEntryPrice,
+            tradeAdvisory = "🚀 ПІРАМІДА 2 (+35%) @ $fmtPx • Трейл ≥+1R — докинь +35% під спільний SL!"
+        )
+        records[idx] = updated
+        persistAllLocked()
+        updated.copy()
+    }
+
     fun exportToCsv(): String = synchronized(lock) {
         val df = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply {
             timeZone = TimeZone.getTimeZone("UTC")

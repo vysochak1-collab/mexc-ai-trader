@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>MEXC AI Trader v28.5 — S1 G-Core</title>
+<title>MEXC AI Trader v28.6 — S1 G-Core</title>
 <style>
   :root {
     /* Theme 1 Dark: Carbon TradingView */
@@ -482,7 +482,7 @@
     background: rgba(255,82,99,0.14); border: 1.2px solid var(--red); color: var(--red);
   }
 
-  /* === v28.1 3-Engine PRO UI Upgrades === */
+  /* === v28.6 M3 Dual-Engine PRO UI === */
   .alarm-bar {
     display: none; align-items: center; justify-content: space-between; gap: 8px;
     padding: 10px 12px; border-radius: 13px; margin-bottom: 10px;
@@ -564,7 +564,7 @@
   <div class="brand">
     <div class="brand-logo">⚡</div>
     <span id="brandTitleTxt">MEXC AI</span>
-    <span class="ver-chip" id="verLbl">v28.5</span>
+    <span class="ver-chip" id="verLbl">v28.6</span>
   </div>
   <div class="row" style="gap:5px">
     <button class="theme-toggle-btn" id="themeQuickBtn" onclick="toggleBothThemes()" title="Темна / Світла тема">🌙</button>
@@ -578,7 +578,7 @@
   <div class="card">
     <div class="between" style="margin-bottom:8px">
       <div style="min-width:0;flex:1;padding-right:6px">
-        <div class="card-title" style="margin-bottom:2px">⚡ M3 Regime + S1 Anti-OS + Q2 PRO v28.5</div>
+        <div class="card-title" style="margin-bottom:2px">⚡ M3 + S1/Q2 PRO + 2-Step Pyr v28.6</div>
         <div class="muted" id="scanStatusTxt">Готовий до запуску</div>
       </div>
       <span class="pill" id="thrPill">2.50%</span>
@@ -703,7 +703,7 @@
     </div>
   </div>
 
-  <!-- Clean v28.1 Risk Telemetry Strip -->
+  <!-- Clean v28.6 Risk Telemetry Strip -->
   <div class="risk-strip">
     <div class="risk-chip">🎯 Ризик-слоти: <b id="rkSlots" style="color:var(--blue)">0/4</b></div>
     <div class="risk-chip">🌊 Шир4h: <b id="rkBreadth" style="color:var(--amber)">0/3</b></div>
@@ -755,7 +755,7 @@
 
     <div class="live-price-bar">
       <div>
-        <div class="muted"><span class="pulse-dot"></span> Актуальна ціна • <b id="liveSymLbl" style="color:var(--text)">ZECUSDT</b></div>
+        <div class="muted"><span class="pulse-dot"></span> Актуальна ціна • <b id="liveSymLbl" style="color:var(--text)">BTCUSDT</b></div>
         <div class="live-price-val" id="livePriceBig">--</div>
       </div>
       <div style="text-align:right">
@@ -805,19 +805,18 @@
         <span class="badge" id="csOb">OB: --</span>
         <span class="badge" id="csBtcCorr">BTC r: --</span>
         <span class="badge" id="csOiDelta">OI: --</span>
-        <span class="badge FILL" id="csRrProfile">3-ENGINE</span>
+        <span class="badge FILL" id="csRrProfile">M3 2-ENGINE</span>
         <span class="badge" id="csRegimeBadge">📦 БОКОВИК</span>
       </div>
       <div class="lvl-grid">
-        <div class="lvl-pill" onclick="copyTextEl('csMaker')"><div class="l-top"><span>Maker Вхід</span><span>📋</span></div><div class="l-val" style="color:var(--blue)" id="csMaker">--</div></div>
-        <div class="lvl-pill" onclick="copyTextEl('csTp')"><div class="l-top"><span>Take Profit</span><span>📋</span></div><div class="l-val" style="color:var(--green)" id="csTp">--</div></div>
-        <div class="lvl-pill" onclick="copyTextEl('csSl')"><div class="l-top"><span>Stop Loss</span><span>📋</span></div><div class="l-val" style="color:var(--red)" id="csSl">--</div></div>
+        <div class="lvl-pill" onclick="copyTextEl('csMaker')"><div class="l-top"><span id="csEntryLbl">⚡ Вхід</span><span>📋</span></div><div class="l-val" style="color:var(--blue)" id="csMaker">--</div></div>
+        <div class="lvl-pill" onclick="copyTextEl('csSl')"><div class="l-top"><span>🛑 Stop-Market</span><span>📋</span></div><div class="l-val" style="color:var(--red)" id="csSl">--</div></div>
+        <div class="lvl-pill" onclick="copyTextEl('csTp')"><div class="l-top"><span id="csPyrLbl">🔥 Пір1 (+1.8R)</span><span>📋</span></div><div class="l-val" style="color:var(--green)" id="csTp">--</div></div>
       </div>
       <div class="lvl-row" style="margin-top:6px;font-size:10.5px;padding:5px 8px">
-        <span style="color:var(--green)">🎯 Фінал TP: <b id="csTpReason">--</b></span>
-        <span style="color:var(--muted)">🛡️ SL: <b id="csSlReason">--</b></span>
+        <span style="color:var(--green)">📈 Вихід: <b id="csTpReason">БЕЗ TP • Трейл 2.6 ATR</b></span>
+        <span style="color:var(--muted)">🛑 SL: <b id="csSlReason">--</b></span>
       </div>
-      <div id="csTpLadder"></div>
       <div class="rm-box" id="chartRmBox">
         <div class="between">
           <span style="font-weight:800;font-size:11.5px;color:var(--amber)">⚖️ AI Ризик-Менеджмент</span>
@@ -843,9 +842,6 @@
       <button class="btn-green" onclick="confirmChartEntry()">✅ ЗАЙТИ В УГОДУ</button>
       <button class="btn-red" onclick="confirmChartExit()">🏁 ВИЙТИ З УГОДИ</button>
     </div>
-    <button class="btn-amber btn-full" id="chartPartialTpBtn" style="display:none;margin-top:7px" onclick="confirmChartPartialTp()">
-      💰 Зафіксував TP1 (Перевести SL → БУ)
-    </button>
     <button class="btn-ghost btn-full btn-sm" style="margin-top:7px" onclick="requestCrossExchangeCompare()">
       🔍 Порівняти спред і фандинг (MEXC / Bybit / Binance)
     </button>
@@ -943,7 +939,7 @@
 
   <div class="card">
     <div class="card-title">🔄 Оновлення з телефону (GitHub Releases OTA)</div>
-    <div class="muted" id="otaStatusTxt">Поточна версія: v28.5</div>
+    <div class="muted" id="otaStatusTxt">Поточна версія: v28.6</div>
     <div class="row" style="margin-top:8px">
       <button class="btn-blue" style="flex:1" onclick="checkOta()">🔄 Перевірити оновлення</button>
       <button class="btn-green" id="otaInstallBtn" style="display:none;flex:1" onclick="installOta()">⬇ Завантажити APK</button>
@@ -952,7 +948,7 @@
   </div>
 
   <div class="card">
-    <div class="card-title">⚙️ Налаштування S1 G-Core v28.5, Ризик і Telegram</div>
+    <div class="card-title">⚙️ Налаштування S1 G-Core v28.6, Ризик і Telegram</div>
     <label>🏛 Активна біржа (перемикає API, WebSocket, монети і віджет)</label>
     <select id="setExchange" onchange="selectExchange(this.value)">
       <option value="MEXC">MEXC Futures (Web/App 0% Maker)</option>
@@ -988,9 +984,9 @@
 
     <!-- 3-Engine Core Switches -->
     <div style="margin-top:10px;padding:9px;background:rgba(56,189,248,0.06);border:1px solid rgba(56,189,248,0.28);border-radius:11px">
-      <div style="font-weight:800;font-size:12px;color:var(--blue);margin-bottom:4px">🎯 Ядро стратегій (Конфігурація G — форвард-тест)</div>
+      <div style="font-weight:800;font-size:12px;color:var(--blue);margin-bottom:4px">🎯 Ядро стратегій v28.6 (M3 + Варіант #2 + 2-крок Піраміда)</div>
       <div class="switch-row">
-        <span style="font-weight:700">📉 S1_SHORT (×1.15 • RSI4H≥30 & Dist>-10% • ≥$10M • Шир4h≥3)</span>
+        <span style="font-weight:700">📉 S1_SHORT (×1.15 • Anti-OS + Хвіст4H B2 • ≥$10M • Шир4h≥3)</span>
         <input type="checkbox" id="setEngS1" checked />
       </div>
       <div class="switch-row">
@@ -1000,7 +996,7 @@
       <label>🌊 Мін. каузальна ширина S1 за 4h (скільки монет ламається одночасно, рек. 3)</label>
       <input id="setMinBreadth4h" type="number" step="1" min="1" max="10" value="3" />
       <div class="switch-row">
-        <span style="font-weight:700">🔭 Q2_LONG_BO PRO (×0.85 • M3 BULL • Пір +0.5R • Тайм-стоп 24h)</span>
+        <span style="font-weight:700">🔭 Q2_LONG_BO PRO (×0.85 • M3 BULL • Q5/Q4 • 2-крок Пір. • TS 24h)</span>
         <input type="checkbox" id="setEngQ2" checked />
       </div>
       <div class="switch-row">
@@ -1068,7 +1064,7 @@
         <input type="checkbox" id="setTrailingSl" checked />
       </div>
       <div class="switch-row">
-        <span style="font-weight:700">🔥 Пірамідинг +0.5R (на +1.8R, коли трейл у БУ)</span>
+        <span style="font-weight:700">🔥 2-крокова Піраміда (+50%@1.8R у БУ → +35%@3.5R при трейлі ≥+1R)</span>
         <input type="checkbox" id="setPyramidOn" checked />
       </div>
 
@@ -1079,7 +1075,7 @@
       <label>Стандарт частки нового прибутку в роботу (решта → у Сейф)</label>
       <select id="setWeeklyShare">
         <option value="25">25% у роботу / 75% у Сейф (консервативно)</option>
-        <option value="50" selected>50% у роботу / 50% у Сейф (⭐ стандарт v28.1)</option>
+        <option value="50" selected>50% у роботу / 50% у Сейф (⭐ стандарт v28.6)</option>
         <option value="100">100% у роботу / 0% у Сейф (макс. розгін)</option>
       </select>
 
@@ -1099,7 +1095,7 @@
       </div>
 
       <div class="switch-row">
-        <span style="font-weight:700">⚡ Strict Maker Fill (пробиття ціни лімітки)</span>
+        <span style="font-weight:700">⚡ Strict Maker Fill (лише для лімітного режиму)</span>
         <input type="checkbox" id="setStrictMaker" checked />
       </div>
       <div class="switch-row">
@@ -1439,7 +1435,7 @@ function rrTagHtml(s) {
   const trr = Number(s.targetRr || 0.35);
   const prof = String(s.rrProfile || "");
   if (s.strategy === "Q2_LONG_BO") {
-    return `<span class="badge">🎯 3-ENGINE</span>`;
+    return `<span class="badge">🎯 M3 2-ENGINE</span>`;
   }
   if (prof.startsWith("LIQ_SWEEP")) {
     return `<span class="badge GRADE-A">🔥 LIQ SWEEP 1:${trr.toFixed(1)} (${s.maxHoldHours || 36}h)</span>`;
@@ -1730,7 +1726,7 @@ function renderState() {
   const st = appState.journalStats || {};
   const set = appState.settings || {};
 
-  document.getElementById("verLbl").textContent = "v" + (appState.appVersion || "28.5");
+  document.getElementById("verLbl").textContent = "v" + (appState.appVersion || "28.6");
   updateExchangeBrandingUi(appState.exchange || set.exchange || "MEXC");
   document.getElementById("sessPill").textContent = appState.currentSession || "--";
 
@@ -1984,7 +1980,7 @@ function renderState() {
     const tRaw = set.pcAuthToken || "";
     pcTokEl.textContent = tRaw ? (tRaw.slice(0, 6) + "••••" + tRaw.slice(-4)) : "--";
   }
-  document.getElementById("otaStatusTxt").textContent = "Поточна версія: v" + (appState.appVersion || "28.5");
+  document.getElementById("otaStatusTxt").textContent = "Поточна версія: v" + (appState.appVersion || "28.6");
 
   const sel = document.getElementById("chartSymbol");
   const wl = (set.watchlistCsv || "ETHUSDT,SOLUSDT,XRPUSDT,DOGEUSDT,SUIUSDT").split(",").filter(Boolean);
@@ -2056,16 +2052,32 @@ function renderState() {
           <span class="muted">Live: ${fmtP(s.livePrice || s.entryPrice)}</span>
         </div>
         ${!s.userEntered && s.status === "TRACKING" ? `<div class="entry-timing-banner ${s.entryTimingStatus || "WAIT_PULLBACK"}"><span>${s.entryTimingLabel || "⏳ Чекай підходу до Maker"}</span><span style="font-family:ui-monospace,monospace;font-size:10.5px">${Number(s.entryTimingScore || 50)}%</span></div>` : ""}
-        <div class="lvl-grid">
-          <div class="lvl-pill" onclick="callBridge('copyToClipboard','${fmtP(s.makerEntryPrice)}')"><div class="l-top"><span>${s.marketEntry ? "⚡ Ринок 0.02%" : "Maker 0%"}</span><span>📋</span></div><div class="l-val" style="color:var(--blue)">${fmtP(s.makerEntryPrice)}</div></div>
-          <div class="lvl-pill" onclick="callBridge('copyToClipboard','${fmtP(s.tpPrice)}')"><div class="l-top"><span>Орієнтир TP</span><span>📋</span></div><div class="l-val" style="color:var(--green)">${fmtP(s.tpPrice)}</div></div>
-          <div class="lvl-pill" onclick="callBridge('copyToClipboard','${fmtP(activeSl)}')"><div class="l-top"><span>${slTitle}</span><span>📋</span></div><div class="l-val" style="color:var(--red)">${fmtP(activeSl)}</div></div>
-        </div>
-        <div class="lvl-meta-box">
-          <div class="lvl-meta-line"><span style="color:var(--green);font-weight:800;flex-shrink:0">🎯 Вихід:</span><span style="color:var(--text)">${s.tpReason || "Вільний трейл"}</span></div>
-          <div class="lvl-meta-line"><span style="color:var(--red);font-weight:800;flex-shrink:0">🛑 Стоп:</span><span style="color:var(--muted)">${s.slReason || "ATR Stop"}</span></div>
-        </div>
-        ${buildTpLadderHtml(s)}
+        ${(() => {
+          const ePx = Number(s.makerEntryPrice || s.entryPrice || 0);
+          const sDist = Math.max(Math.abs(ePx - Number(s.slPrice || ePx)), ePx * 0.005);
+          const isL = s.direction === "LONG";
+          const p1Px = isL ? ePx + sDist * 1.80 : Math.max(0, ePx - sDist * 1.80);
+          const p2Px = isL ? ePx + sDist * 3.50 : Math.max(0, ePx - sDist * 3.50);
+          const pyrLbl = s.pyramid2Triggered ? "✅ 2 Пір. ON" : (s.pyramidTriggered ? "🚀 Пір2 (+35%)" : "🔥 Пір1 (+50%)");
+          const pyrVal = s.pyramid2Triggered ? "Трейл 2.6" : fmtP(s.pyramidTriggered ? p2Px : p1Px);
+          const pyrCopy = s.pyramid2Triggered ? fmtP(activeSl) : fmtP(s.pyramidTriggered ? p2Px : p1Px);
+          const pyrLine = s.pyramid2Triggered
+            ? "✅ Піраміда 1 (+50%) + Піраміда 2 (+35%) активні — веди по Трейлу 2.6 ATR"
+            : (s.pyramidTriggered
+              ? `✅ Пір1 (+50%) ON • 🚀 Пір2 (+35% ≈ $${(Number(s.positionSizeUsdt||0)*0.35).toFixed(0)}) на ${fmtP(p2Px)} при трейлі ≥+1R`
+              : `🔥 Пір1 (+50% ≈ $${(Number(s.positionSizeUsdt||0)*0.50).toFixed(0)}) на ${fmtP(p1Px)} у БУ → 🚀 Пір2 (+35%) на ${fmtP(p2Px)}`);
+          const tsLine = s.strategy === "Q2_LONG_BO" ? " • ⏳ TS 24h (≤+0.1R → вихід)" : "";
+          return `<div class="lvl-grid">
+            <div class="lvl-pill" onclick="callBridge('copyToClipboard','${fmtP(ePx)}')"><div class="l-top"><span>${s.marketEntry ? "⚡ РИНОК 0.02%" : "💰 ЛІМІТ 0%"}</span><span>📋</span></div><div class="l-val" style="color:var(--blue)">${fmtP(ePx)}</div></div>
+            <div class="lvl-pill" onclick="callBridge('copyToClipboard','${fmtP(activeSl)}')"><div class="l-top"><span>${slTitle}</span><span>📋</span></div><div class="l-val" style="color:var(--red)">${fmtP(activeSl)}</div></div>
+            <div class="lvl-pill" onclick="callBridge('copyToClipboard','${pyrCopy}')"><div class="l-top"><span>${pyrLbl}</span><span>📋</span></div><div class="l-val" style="color:var(--green)">${pyrVal}</div></div>
+          </div>
+          <div class="lvl-meta-box">
+            <div class="lvl-meta-line"><span style="color:var(--green);font-weight:800;flex-shrink:0">📈 Вихід:</span><span style="color:var(--text)"><b>БЕЗ ФІКС. TP</b> — вільний Трейл 2.6 ATR${tsLine}</span></div>
+            <div class="lvl-meta-line"><span style="color:var(--amber);font-weight:800;flex-shrink:0">🔥 Долив:</span><span style="color:var(--text)">${pyrLine}</span></div>
+            <div class="lvl-meta-line"><span style="color:var(--red);font-weight:800;flex-shrink:0">🛑 Стоп:</span><span style="color:var(--muted)">Stop-Market ${fmtP(activeSl)} (${s.slReason || "ATR Stop"})</span></div>
+          </div>`;
+        })()}
         ${s.tradeAdvisory ? `<div class="lvl-row" style="margin-top:5px;font-size:11px;padding:6px 8px;border-color:${s.tradeAdvisory.includes("⚠️") ? "rgba(255,82,99,0.55)" : "rgba(0,230,118,0.38)"}"><b style="color:${s.tradeAdvisory.includes("⚠️") ? "var(--red)" : "var(--green)"}">${s.tradeAdvisory}</b></div>` : ""}
         ${s.belowMinNotional ? `<div class="muted" style="margin-top:4px;color:var(--amber)">⚠️ Позиція &lt;$5 (мін. ліміт ${exchangeDisplayName()}) — збільште депозит або ризик%</div>` : ""}
         <div class="rm-box">
@@ -2080,7 +2092,7 @@ function renderState() {
           </div>
           <div class="between muted" style="margin-top:5px;font-family:ui-monospace,monospace">
             <span style="color:var(--red)">SL: -$${Number(s.riskUsdt || 0).toFixed(2)}</span>
-            <span style="color:var(--green)">Ціль: +$${Number(s.estProfitUsdt || 0).toFixed(2)}</span>
+            <span style="color:var(--green)">Трейл орієнт.: +$${Number(s.estProfitUsdt || 0).toFixed(2)}</span>
             <span>Лікв: ~${fmtP(s.estLiqPrice)}</span>
           </div>
         </div>
@@ -2090,7 +2102,7 @@ function renderState() {
           ${!s.userEntered
             ? `<button class="btn-green" onclick="quickEnter('${s.id}')">✅ Зайшов</button>`
             : `<button class="btn-red" onclick="quickExit('${s.id}', ${s.livePrice || s.entryPrice})">🏁 Вийшов</button>`}
-          <button class="btn-ghost" onclick="callBridge('copyToClipboard', '${fmtP(s.makerEntryPrice)}')">📋 Копія Maker</button>
+          <button class="btn-ghost" onclick="callBridge('copyToClipboard', '${s.marketEntry ? fmtP(activeSl) : fmtP(s.makerEntryPrice)}')">${s.marketEntry ? "📋 Копія SL" : "📋 Копія Maker"}</button>
         </div>
       </div>`;
     }).join("");
@@ -2139,8 +2151,6 @@ function renderState() {
     if (freshAct) {
       chartData.activeTrade = freshAct;
       renderActiveTradeBanner(freshAct);
-      const ladEl = document.getElementById("csTpLadder");
-      if (ladEl) ladEl.innerHTML = buildTpLadderHtml(freshAct);
       const chartTab = document.getElementById("tab-chart");
       if (chartTab && chartTab.classList.contains("active")) scheduleChartDraw();
     }
@@ -2477,12 +2487,17 @@ window.onChartData = function(jsonStr) {
       const rbEl = document.getElementById("csRegimeBadge");
       rbEl.textContent = regimeBadgeLabel(sig.marketRegime || (chartData.marketRegime && chartData.marketRegime.regime));
       rbEl.className = "badge " + (sig.marketRegime === "STORM_PANIC" ? "LOSS" : (sig.marketRegime === "TREND_CLEAN" ? "WIN" : ""));
-      document.getElementById("csMaker").textContent = fmtP(sig.makerEntryPrice);
-      document.getElementById("csTp").textContent = fmtP(sig.tpPrice);
-      document.getElementById("csSl").textContent = fmtP(sig.slPrice);
-      document.getElementById("csTpReason").textContent = (sig.tpReason || "Структурна ціль") + " (1:" + Number(sig.targetRr || 0.35).toFixed(2) + ")";
+      const ePxC = Number(sig.makerEntryPrice || sig.entryPrice || 0);
+      const sDistC = Math.max(Math.abs(ePxC - Number(sig.slPrice || ePxC)), ePxC * 0.005);
+      const p1PxC = sig.direction === "LONG" ? ePxC + sDistC * 1.80 : Math.max(0, ePxC - sDistC * 1.80);
+      const p2PxC = sig.direction === "LONG" ? ePxC + sDistC * 3.50 : Math.max(0, ePxC - sDistC * 3.50);
+      const eLblEl = document.getElementById("csEntryLbl"); if (eLblEl) eLblEl.textContent = sig.marketEntry ? "⚡ Ринок Вхід" : "💰 Maker Вхід";
+      const pLblEl = document.getElementById("csPyrLbl"); if (pLblEl) pLblEl.textContent = sig.pyramidTriggered ? "🚀 Пір2 (+3.5R)" : "🔥 Пір1 (+1.8R)";
+      document.getElementById("csMaker").textContent = fmtP(ePxC);
+      document.getElementById("csTp").textContent = fmtP(sig.pyramidTriggered ? p2PxC : p1PxC);
+      document.getElementById("csSl").textContent = fmtP(sig.activeSlPrice > 0 ? sig.activeSlPrice : sig.slPrice);
+      document.getElementById("csTpReason").textContent = sig.tpReason || "БЕЗ ФІКС. TP • Трейл 2.6 ATR";
       document.getElementById("csSlReason").textContent = sig.slReason || "ATR";
-      const ladEl = document.getElementById("csTpLadder"); if (ladEl) ladEl.innerHTML = buildTpLadderHtml(sig);
       const gEl = document.getElementById("csRmGrade");
       gEl.textContent = sig.riskGrade || "B STANDARD";
       gEl.className = "badge " + gradeClass(sig.riskGrade);
@@ -2522,7 +2537,6 @@ function clearActiveTradeBanner() {
   banner.className = "entry-banner";
   banner.innerHTML = "";
   lastEntryBannerHtml = "";
-  const pBtn = document.getElementById("chartPartialTpBtn"); if (pBtn) pBtn.style.display = "none";
 }
 
 function computeChartAiGuidance(t) {
@@ -2660,18 +2674,6 @@ function renderActiveTradeBanner(t) {
     banner.innerHTML = htmlStr;
     lastEntryBannerHtml = htmlStr;
   }
-  const pBtn = document.getElementById("chartPartialTpBtn");
-  if (pBtn) {
-    if (t.userEntered && Number(t.tp1Price || 0) > 0 && !t.tp1HitRecorded) {
-      pBtn.style.display = "block";
-      pBtn.textContent = `💰 Зафіксував TP1 (${t.tp1ClosePct || 45}%) → SL у БУ`;
-    } else if (t.userEntered && t.tp1HitRecorded && Number(t.tp2Price || 0) > 0 && !t.tp2HitRecorded) {
-      pBtn.style.display = "block";
-      pBtn.textContent = `💎 Зафіксував TP2 (${t.tp2ClosePct || 35}%) → SL під TP1`;
-    } else {
-      pBtn.style.display = "none";
-    }
-  }
 }
 
 function confirmChartEntry() {
@@ -2681,7 +2683,7 @@ function confirmChartEntry() {
   const mkPx = Number(baseSig.makerEntryPrice || livePx);
   openPriceModal({
     title: `✅ Вхід ${baseSig.symbol} (${baseSig.direction})`,
-    subtitle: "Фактична ціна виконання лімітки на біржі (можна відредагувати):",
+    subtitle: "Фактична ціна виконання ордера на біржі (можна відредагувати):",
     defaultPrice: livePx,
     btnClass: "btn-green",
     btnLabel: "✅ Підтвердити вхід",
@@ -3076,12 +3078,12 @@ function drawChart() {
   }
 
   if (sig) {
-    const hasTp1 = Number(sig.tp1Price || 0) > 0;
-    const hasTp2 = Number(sig.tp2Price || 0) > 0;
-    const finalTpLbl = hasTp2 ? "TP3" : (hasTp1 ? "TP2" : "TP");
-    queueLevel(sig.tpPrice, th.tpCol, finalTpLbl, th.tagTextLight);
-    if (hasTp2) queueLevel(sig.tp2Price, th.tp2Col, "TP2", th.tagTextLight);
-    if (hasTp1) queueLevel(sig.tp1Price, th.tp1Col, "TP1", th.tagTextDark);
+    const ePxD = Number(sig.makerEntryPrice || sig.entryPrice || 0);
+    const sDistD = Math.max(Math.abs(ePxD - Number(sig.slPrice || ePxD)), ePxD * 0.005);
+    const p1D = sig.direction === "LONG" ? ePxD + sDistD * 1.80 : Math.max(0, ePxD - sDistD * 1.80);
+    const p2D = sig.direction === "LONG" ? ePxD + sDistD * 3.50 : Math.max(0, ePxD - sDistD * 3.50);
+    if (p1D > 0) queueLevel(p1D, th.tp1Col, "Пір1 +1.8R", th.tagTextDark);
+    if (p2D > 0) queueLevel(p2D, th.tpCol, "Пір2 +3.5R", th.tagTextLight);
     queueLevel(sig.makerEntryPrice, th.mkCol, "MK", th.tagTextLight);
     const curSlPx = Number(sig.activeSlPrice || 0) > 0 ? Number(sig.activeSlPrice) : Number(sig.slPrice || 0);
     const curSlLbl = sig.trailingSlActive ? "ТРЕЙЛ" : (sig.slMovedToBe ? (sig.tp2HitRecorded ? "SL→T1" : "БУ") : "SL");

@@ -529,7 +529,8 @@ class MainActivity : AppCompatActivity() {
                         engineStates = engineStates,
                         macroRegime = macroRegime,
                         btcLivePrice = AppRuntime.getTicker("BTCUSDT")?.lastPrice ?: 0.0,
-                        dynamicTop10Q2 = tickersSnap.values.asSequence().filter { it.symbol.endsWith("USDT") && it.symbol != "BTCUSDT" && !AssetFilter.isExcluded(it.symbol) }.sortedByDescending { it.volume24h }.take(10).map { it.symbol }.toHashSet()
+                        dynamicTop10RanksQ2 = tickersSnap.values.asSequence().filter { it.symbol.endsWith("USDT") && it.symbol != "BTCUSDT" && !AssetFilter.isExcluded(it.symbol) }.sortedByDescending { it.volume24h }.take(10).mapIndexed { idx, t -> t.symbol to (idx + 1) }.toMap(),
+                        btcDailyBull = AppRuntime.spotBarbell.btcDailyBull
                     )?.copy(obImbalance = obImb, spreadPct = obSnap.spreadPct, oiDeltaPct = oiDelta)
 
                     val activeUserSig = AppRuntime.journal.getActiveUserTrades().firstOrNull { it.symbol == norm }
@@ -756,9 +757,9 @@ class MainActivity : AppCompatActivity() {
                     val bundleJson = AppRuntime.brain.exportExperienceBundle(AppRuntime.journal, AppRuntime.prefs.load())
                     val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
                     val expDir = File(cacheDir, "exports").apply { mkdirs() }
-                    val outFile = File(expDir, "mexc_ai_v28_5_journal_$stamp.json")
+                    val outFile = File(expDir, "mexc_ai_v28_6_journal_$stamp.json")
                     outFile.writeText(bundleJson)
-                    shareFile(outFile, "Експорт журналу v28.5 (Передача на інший телефон)")
+                    shareFile(outFile, "Експорт журналу v28.6 (Передача на інший телефон)")
                 } catch (e: Exception) {
                     runOnUiThread {
                         Toast.makeText(this@MainActivity, "Помилка експорту: ${e.message}", Toast.LENGTH_LONG).show()
@@ -850,7 +851,7 @@ class MainActivity : AppCompatActivity() {
                 val ramStr = String.format(Locale.US, "%.0f/%.0f MB", ram.optDouble("usedMb", 0.0), ram.optDouble("maxMb", 0.0))
                 val (ok, detail) = AppRuntime.telegram.sendHtmlDetailed(
                     testSettings,
-                    "<b>✅ ${ExchangeConfig.displayName(testSettings.exchange)} AI Trader v${BuildConfig.VERSION_NAME} підключено!</b>\n🕒 Сесія: ${AppRuntime.brain.detectCurrentSession()}\n⚡ S1 G-Core v28.5 (2.5% + 3-SL Guard • ≥$10M • Ширина 4h≥3 • 50% HWM) | RAM: $ramStr\n💻 PC Bridge: ${AppRuntime.pcServerUrl.ifBlank { "Запустіть сканер" }}",
+                    "<b>✅ ${ExchangeConfig.displayName(testSettings.exchange)} AI Trader v${BuildConfig.VERSION_NAME} підключено!</b>\n🕒 Сесія: ${AppRuntime.brain.detectCurrentSession()}\n⚡ S1 G-Core v28.6 (2.5% + 3-SL Guard • ≥$10M • Ширина 4h≥3 • 50% HWM) | RAM: $ramStr\n💻 PC Bridge: ${AppRuntime.pcServerUrl.ifBlank { "Запустіть сканер" }}",
                     force = true
                 )
                 if (ok && (effToken != saved.telegramBotToken || effChat != saved.telegramChatId)) {

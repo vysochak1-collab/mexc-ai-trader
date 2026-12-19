@@ -46,7 +46,7 @@ class PrefsManager(context: Context) {
 
     fun load(): AppSettings {
         val exchange = ExchangeConfig.normalize(prefs.getString("exchange", ExchangeConfig.MEXC))
-        if (!prefs.getBoolean("migratedV285M3RegimeCore", false)) {
+        if (!prefs.getBoolean("migratedV286Variant2Pyr2CleanUi", false)) {
             val wlKey = watchlistKey(exchange)
             val existingDep = prefs.getFloat("depositUsdt", 1000.0f).toDouble().coerceIn(10.0, 10_000_000.0)
             val existingHwm = prefs.getFloat("hwmDepositUsdt", existingDep.toFloat()).toDouble().coerceAtLeast(existingDep)
@@ -86,7 +86,7 @@ class PrefsManager(context: Context) {
                 .putFloat("dailyLossCapR", 4.0f)
                 .putFloat("dailyLossCapPct", 10.0f)
                 .putString(wlKey, ExchangeConfig.defaultWatchlist(exchange))
-                .putBoolean("migratedV285M3RegimeCore", true)
+                .putBoolean("migratedV286Variant2Pyr2CleanUi", true)
                 .apply()
         }
         val savedWl = loadWatchlistForExchange(exchange)

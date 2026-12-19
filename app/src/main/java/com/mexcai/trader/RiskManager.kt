@@ -137,7 +137,9 @@ object RiskManager {
         ddBrake: DdBrakeStatus,
         engineState: EngineRiskState,
         strategy: String,
-        marketRegime: String = "SIDEWAYS"
+        marketRegime: String = "SIDEWAYS",
+        setupRiskMult: Double = 1.0,
+        setupRiskTag: String = ""
     ): RiskPlan {
         val deposit = safePositive(settings.depositUsdt, 1000.0).coerceIn(10.0, 10_000_000.0)
         val baseRiskPct = safePositive(settings.maxRiskPct, 2.5).coerceIn(0.25, 5.0)
@@ -153,9 +155,10 @@ object RiskManager {
 
         val asymMult = engineAsymmetryMult(strategy)
         val regMult = regimeRiskMultiplier(strategy, marketRegime, settings.regimeRouterEnabled)
+        val softMult = safeFinite(setupRiskMult, 1.0).coerceIn(0.35, 1.35)
         val brakeMult = if (settings.ddBrakeEnabled) safeFinite(ddBrake.brakeMult, 1.0).coerceIn(0.50, 1.0) else 1.0
         val guardMult = if (settings.engine3SlGuardEnabled && engineState.guard3SlActive) 0.50 else 1.0
-        val totalMult = (asymMult * regMult * brakeMult * guardMult).coerceIn(0.20, 2.0)
+        val totalMult = (asymMult * regMult * softMult * brakeMult * guardMult).coerceIn(0.20, 2.0)
 
         val targetRiskPct = (baseRiskPct * totalMult).coerceIn(0.25, 4.50)
         val mkFee = ExchangeConfig.makerFeeFrac(settings.exchange)
@@ -199,6 +202,9 @@ object RiskManager {
         reasonParts.add(if (settings.useMarketEntry) "Ринок" else "Ліміт")
         if (settings.regimeRouterEnabled && regMult > 1.01) {
             reasonParts.add("M3 ×${String.format(Locale.US, "%.2f", regMult)}")
+        }
+        if (setupRiskTag.isNotBlank()) {
+            reasonParts.add(setupRiskTag)
         }
         if (settings.ddBrakeEnabled && brakeMult < 0.99) {
             reasonParts.add("DD-Brake ×${String.format(Locale.US, "%.2f", brakeMult)}")
@@ -252,7 +258,9 @@ object RiskManager {
             ddBrake = ddBrake,
             engineState = engineState,
             strategy = sig.strategy,
-            marketRegime = sig.marketRegime
+            marketRegime = sig.marketRegime,
+            setupRiskMult = sig.setupRiskMult,
+            setupRiskTag = sig.setupRiskTag
         )
     }
 }

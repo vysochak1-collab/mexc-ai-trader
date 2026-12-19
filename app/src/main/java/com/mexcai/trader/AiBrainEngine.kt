@@ -83,7 +83,9 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
         val maxHoldHours: Int,
         val rankScore: Double,
         val aiProb: Double,
-        val expectedEvR: Double
+        val expectedEvR: Double,
+        val setupRiskMult: Double = 1.0,
+        val setupRiskTag: String = ""
     )
 
     fun detectCurrentSession(timestampMs: Long = System.currentTimeMillis()): String {
@@ -296,7 +298,7 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
         // Raw S1 breakdown confirmed -> notify 4h market breadth counter BEFORE Anti-Oversold filter!
         onRawS1Breakdown?.invoke()
 
-        // Forensic Anti-Oversold 4H Guard (v28.5): block capitulation bottom shorts (RSI_4H < 30 or dist_EMA50_4H <= -10%)
+        // Forensic Anti-Oversold 4H Guard (v28.6): block capitulation bottom shorts (RSI_4H < 30 or dist_EMA50_4H <= -10%)
         val rsi4h = calcRsiWilder(closed4h, 14)
         val distE50Pct = ((c4 / max(e50, 1e-9)) - 1.0) * 100.0
         if (rsi4h < 30.0 || distE50Pct <= -10.0) return null
@@ -311,6 +313,14 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
         val entryPx = if (useMarketEntry) livePrice else livePrice * 1.0008
         val slPrice = entryPx + slDist
         val tpPrice = max(entryPx * 0.05, entryPx - slDist * 4.5)
+        // Variant #2 (B2): 4H lower-wick soft risk weighting (0 trades dropped!)
+        val lowWick4 = ((min(o4, c4) - last4.low) / rng4).coerceIn(0.0, 1.0)
+        val (b2Mult, b2Tag) = when {
+            lowWick4 < 0.15 -> Pair(0.60, "Хвіст<15% ×0.60")
+            lowWick4 < 0.30 -> Pair(1.20, "Хвіст15-30% ×1.20")
+            else -> Pair(1.00, "")
+        }
+
         val rank = 100.0 + h4VolZ + sqzBeforeBreakout * 0.20
         val prob = (0.65 + (h4VolZ - 1.2) * 0.05 + sqzBeforeBreakout * 0.012).coerceIn(0.62, 0.92)
         val evR = (0.25 + (h4VolZ - 1.2) * 0.06 + sqzBeforeBreakout * 0.015).coerceIn(0.18, 0.75)
@@ -323,12 +333,14 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
             slPrice = slPrice,
             slDist = slDist,
             tpPrice = tpPrice,
-            tpReason = "Вільний трейл 2.6 ATR (до 240h)",
+            tpReason = "БЕЗ ФІКС. TP • Трейл 2.6 ATR + 2-крок Піраміда",
             slReason = "4H Squeeze SL (1.45 ATR4H • ${sqzBeforeBreakout}×4H)",
             maxHoldHours = 240,
             rankScore = rank,
             aiProb = prob,
-            expectedEvR = evR
+            expectedEvR = evR,
+            setupRiskMult = b2Mult,
+            setupRiskTag = b2Tag
         )
     }
 
@@ -344,13 +356,14 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
         livePrice: Double,
         btcCtx: BtcContext,
         fundingBps: Double,
-        dynamicTop10: Set<String>,
+        dynamicTop10Ranks: Map<String, Int>,
+        btcDailyBull: Boolean,
         regimeRouterEnabled: Boolean,
         nowMs: Long
     ): EngineCandidate? {
-        if (!dynamicTop10.contains(symbol)) return null
+        val topRank = dynamicTop10Ranks[symbol] ?: return null
         if (btcCtx.bear || closed4h.size < 50) return null
-        // M3 Regime Core Gate (v28.5): Q2_LONG_BO fires ONLY in confirmed BULL (ER72 >= 0.20, BTC > EMA50 & EMA200)
+        // M3 Regime Core Gate (v28.6): Q2_LONG_BO fires ONLY in confirmed BULL (ER72 >= 0.20, BTC > EMA50 & EMA200)
         if (regimeRouterEnabled && btcCtx.m3State != "BULL") return null
         // Forensic Guard #1: Block solo alt pumps when BTC 24h <= +0.5% (PF 0.53 / -0.283R in BOTH 2024-25 & 2026!)
         val btcRet24Pct = (kotlin.math.exp(btcCtx.r24) - 1.0) * 100.0
@@ -412,7 +425,13 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
 
         val slPrice = max(livePrice * 0.05, livePrice * (1.0 - distFrac) * 0.9992)
         val tpPrice = livePrice + slDist * 4.5
-        val rank = 60.0 + vz4 + distFrac * 100.0
+
+        // Variant #2 (Q5 Smart Rank): prioritize clean upper wick (<0.25) + high-beta Top-6..10 + momentum dist
+        val rng4Q2 = max(last4.high - last4.low, 1e-9)
+        val upperWick4 = ((last4.high - max(last4.open, last4.close)) / rng4Q2).coerceIn(0.0, 1.0)
+        val q5Rank = 60.0 + (if (upperWick4 < 0.25) 15.0 else 0.0) + (if (topRank >= 6) 10.0 else 0.0) + distE50Pct
+        // Variant #2 (Q4 Soft Risk): 1D Bear relief rallies get ×0.45 risk; Cluster >=2 upgraded to ×1.20 in MonitorService!
+        val (q4Mult, q4Tag) = if (!btcDailyBull) Pair(0.45, "1D Bear ×0.45") else Pair(1.00, "")
 
         return EngineCandidate(
             strategy = "Q2_LONG_BO",
@@ -422,12 +441,14 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
             slPrice = slPrice,
             slDist = abs(livePrice - slPrice).coerceAtLeast(livePrice * 0.013),
             tpPrice = tpPrice,
-            tpReason = "Вільний трейл 2.6 ATR • Пір +0.5R • TS 24h (до 240h)",
+            tpReason = "БЕЗ ФІКС. TP • Трейл 2.6 ATR + 2-крок Піраміда + TS 24h",
             slReason = "Q2: 1.45×ATR14(4H) = ${String.format(Locale.US, "%.2f", distFrac * 100.0)}%",
             maxHoldHours = 240,
-            rankScore = rank,
-            aiProb = 0.62,
-            expectedEvR = 0.22
+            rankScore = q5Rank,
+            aiProb = 0.66,
+            expectedEvR = 0.45,
+            setupRiskMult = q4Mult,
+            setupRiskTag = q4Tag
         )
     }
 
@@ -443,7 +464,8 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
         engineStates: Map<String, EngineRiskState>,
         macroRegime: MarketRegimeSnapshot? = null,
         btcLivePrice: Double = 0.0,
-        dynamicTop10Q2: Set<String> = emptySet(),
+        dynamicTop10RanksQ2: Map<String, Int> = emptyMap(),
+        btcDailyBull: Boolean = true,
         onRawS1Breakdown: (() -> Unit)? = null,
         nowMs: Long = System.currentTimeMillis()
     ): SignalRecord? {
@@ -466,7 +488,7 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
         val btcCtx = detectBtcContext(closedBtc)
 
         val picked = (if (settings.engineS1ShortEnabled) evaluateS1Short(closed4h, close, livePrice, altAtrPct, btcCtx, nowMs, settings.useMarketEntry, onRawS1Breakdown) else null)
-            ?: (if (settings.engineQ2LongEnabled) evaluateQ2LongBo(normSym, closed4h, livePrice, btcCtx, (ticker?.fundingRate ?: 0.0) * 10_000.0, dynamicTop10Q2, settings.regimeRouterEnabled, nowMs) else null)
+            ?: (if (settings.engineQ2LongEnabled) evaluateQ2LongBo(normSym, closed4h, livePrice, btcCtx, (ticker?.fundingRate ?: 0.0) * 10_000.0, dynamicTop10RanksQ2, btcDailyBull, settings.regimeRouterEnabled, nowMs) else null)
             ?: return null
 
         val btcClose = closedBtc.lastOrNull()?.close ?: 1.0
@@ -487,16 +509,18 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
             ddBrake = ddBrake,
             engineState = engState,
             strategy = picked.strategy,
-            marketRegime = btcCtx.m3State
+            marketRegime = btcCtx.m3State,
+            setupRiskMult = picked.setupRiskMult,
+            setupRiskTag = picked.setupRiskTag
         )
 
         val isLong = picked.direction == "LONG"
         val bePx = if (isLong) picked.entryPx * 1.0006 else picked.entryPx * 0.9994
         val activeRegime = btcCtx.m3State
         val noteTxt = when {
-            picked.strategy == "Q2_LONG_BO" -> "🔭 Q2 PRO v28.5 • M3 BULL • трейл 2.6 ATR • Пір +0.5R • TS 24h"
-            settings.pyramidEnabled -> "🔥 S1 G-Core v28.5 • Піраміда +0.5R на +1.8R (SL у БУ)"
-            else -> "⚡ S1 G-Core v28.5 • Вільний трейл 2.6 ATR"
+            picked.strategy == "Q2_LONG_BO" -> "🔭 Q2 PRO v28.6 • M3 BULL • трейл 2.6 ATR • Пір +0.5R • TS 24h"
+            settings.pyramidEnabled -> "🔥 S1 G-Core v28.6 • Піраміда +0.5R на +1.8R (SL у БУ)"
+            else -> "⚡ S1 G-Core v28.6 • Вільний трейл 2.6 ATR"
         }
 
         return SignalRecord(
@@ -542,6 +566,8 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
             belowMinNotional = riskPlan.belowMinNotional,
             aiRiskMult = riskPlan.aiRiskMult,
             aiRiskReason = riskPlan.aiRiskReason,
+            setupRiskMult = picked.setupRiskMult,
+            setupRiskTag = picked.setupRiskTag,
             targetRr = 4.5,
             maxHoldHours = picked.maxHoldHours,
             marketEntry = picked.isMarket,
@@ -559,7 +585,7 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
 
     fun exportExperienceBundle(journal: SignalJournal, settings: AppSettings): String = synchronized(lock) {
         JSONObject().apply {
-            put("bundleVersion", "v28.5_UNIFIED_PRO")
+            put("bundleVersion", "v28.6_UNIFIED_PRO")
             put("exportedAt", System.currentTimeMillis())
             put("stats", journal.getSummaryStats(settings))
             put("journal", journal.toJsonArray())

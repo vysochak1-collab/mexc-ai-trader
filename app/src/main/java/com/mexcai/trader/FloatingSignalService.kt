@@ -132,7 +132,7 @@ class FloatingSignalService : Service() {
         }
 
         titleText = TextView(this).apply {
-            text = "⚡ ${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI v28.5 S1+Q2"
+            text = "⚡ ${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI v28.6 S1+Q2"
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
@@ -495,11 +495,9 @@ class FloatingSignalService : Service() {
         livePriceText?.text = "Live: ${fmtPrice(live)}  (${sign}${String.format(Locale.US, "%.2f", pnlPct)}% • ${uSign}$${String.format(Locale.US, "%.2f", kotlin.math.abs(pnlUsdt))})"
         livePriceText?.setTextColor(Color.parseColor(if (pnlPct >= 0) "#00E676" else "#F87171"))
 
-        val mStr = String.format(Locale.US, "%.1f", sized.marginUsdt)
+        val mStr = String.format(Locale.US, "%.2f", sized.marginUsdt)
         val sStr = String.format(Locale.US, "%.1f", sized.positionSizeUsdt)
-        val rkStr = String.format(Locale.US, "%.1f", sized.riskUsdt)
-        riskRow?.text = "⚖️ ${sized.aiLeverage}x | Маржа $$mStr | Поз $$sStr | Ризик -$$rkStr 📋"
-        entryRow?.text = "${if (sized.marketEntry) "⚡ Ринок Вхід" else "Maker Вхід"}: ${fmtPrice(sized.makerEntryPrice)}  📋"
+        val rkStr = String.format(Locale.US, "%.2f", sized.riskUsdt)
         val totalQty = sized.positionQty.coerceAtLeast(0.0)
         fun fmtQ(q: Double): String = when {
             q >= 1000.0 -> String.format(Locale.US, "%.1f", q)
@@ -507,45 +505,22 @@ class FloatingSignalService : Service() {
             q >= 1.0 -> String.format(Locale.US, "%.3f", q)
             else -> String.format(Locale.US, "%.4f", q)
         }
-        if (sized.tp1Price > 0.0) {
-            val p1 = if (sized.tp1ClosePct > 0) sized.tp1ClosePct else 45
-            val q1 = fmtQ(totalQty * p1 / 100.0)
-            val beStr = if (sized.breakevenPrice > 0.0) " • БУ ${fmtPrice(sized.breakevenPrice)}" else ""
-            tp1Row?.visibility = View.VISIBLE
-            tp1Row?.text = "${if (sized.tp1HitRecorded) "✅ " else ""}TP1 ($p1% • $q1): ${fmtPrice(sized.tp1Price)}$beStr  📋"
-        } else {
-            tp1Row?.visibility = View.GONE
+        riskRow?.text = "⚖️ ${sized.aiLeverage}x | Маржа $$mStr | Поз $$sStr | ${fmtQ(totalQty)} шт | SL -$$rkStr 📋"
+        entryRow?.text = "${if (sized.marketEntry) "⚡ РИНОК (0.02%)" else "💰 ЛІМІТКА (0%)"}: ${fmtPrice(sized.makerEntryPrice)}  📋"
+        tp1Row?.visibility = View.GONE
+        tp2Row?.visibility = View.GONE
+        partialTpBtn?.visibility = View.GONE
+
+        val slDistF = kotlin.math.abs(sized.makerEntryPrice - sized.slPrice).coerceAtLeast(sized.makerEntryPrice * 0.005)
+        val isLF = sized.direction == "LONG"
+        val pyr1PxF = if (isLF) sized.makerEntryPrice + slDistF * 1.80 else (sized.makerEntryPrice - slDistF * 1.80).coerceAtLeast(0.0)
+        val pyr2PxF = if (isLF) sized.makerEntryPrice + slDistF * 3.50 else (sized.makerEntryPrice - slDistF * 3.50).coerceAtLeast(0.0)
+        val pyrTxt = when {
+            sized.pyramid2Triggered -> "✅ Пір1+2 ON • Трейл 2.6 ATR"
+            sized.pyramidTriggered -> "🚀 Пір2 (+35%): ${fmtPrice(pyr2PxF)} • Трейл 2.6 ATR"
+            else -> "🔥 Пір1 (+50%): ${fmtPrice(pyr1PxF)} • БЕЗ TP (Трейл 2.6)"
         }
-        if (sized.tp2Price > 0.0) {
-            val p1 = if (sized.tp1ClosePct > 0) sized.tp1ClosePct else 35
-            val p2 = if (sized.tp2ClosePct > 0) sized.tp2ClosePct else 35
-            val rem = (100 - p1 - p2).coerceAtLeast(15)
-            val q2 = fmtQ(totalQty * p2 / 100.0)
-            val q3 = fmtQ(totalQty * rem / 100.0)
-            tp2Row?.visibility = View.VISIBLE
-            tp2Row?.text = "${if (sized.tp2HitRecorded) "✅ " else ""}TP2 ($p2% • $q2): ${fmtPrice(sized.tp2Price)}  📋"
-            tpRow?.text = "TP3 ($rem% • $q3): ${fmtPrice(sized.tpPrice)} (${sized.tpReason})  📋"
-        } else if (sized.tp1Price > 0.0) {
-            val p1 = if (sized.tp1ClosePct > 0) sized.tp1ClosePct else 45
-            val rem = (100 - p1).coerceAtLeast(30)
-            val q2 = fmtQ(totalQty * rem / 100.0)
-            tp2Row?.visibility = View.GONE
-            tpRow?.text = "TP2 ($rem% • $q2): ${fmtPrice(sized.tpPrice)} (${sized.tpReason})  📋"
-        } else {
-            tp2Row?.visibility = View.GONE
-            tpRow?.text = "TP (${fmtQ(totalQty)}): ${fmtPrice(sized.tpPrice)} (${sized.tpReason})  📋"
-        }
-        val showP1Btn = sized.userEntered && sized.tp1Price > 0.0 && !sized.tp1HitRecorded
-        val showP2Btn = sized.userEntered && sized.tp1HitRecorded && sized.tp2Price > 0.0 && !sized.tp2HitRecorded
-        if (showP1Btn) {
-            partialTpBtn?.visibility = View.VISIBLE
-            partialTpBtn?.text = "💰 Зафіксував TP1 (SL→БУ)"
-        } else if (showP2Btn) {
-            partialTpBtn?.visibility = View.VISIBLE
-            partialTpBtn?.text = "💎 Зафіксував TP2 (SL під TP1)"
-        } else {
-            partialTpBtn?.visibility = View.GONE
-        }
+        tpRow?.text = "📈 $pyrTxt"
         val (pIdx, pTot) = AppRuntime.getOverlayPositionInfo()
         pagerTxt?.text = "$pIdx/$pTot"
         val showNav = pTot > 1

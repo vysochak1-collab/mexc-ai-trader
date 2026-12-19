@@ -6,7 +6,7 @@ plugins {
 }
 
 val versionMajor = 28
-val versionMinor = 5
+val versionMinor = 6
 val versionPatch = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1).coerceIn(0, 9999)
 
 val localKsProps = Properties().apply {

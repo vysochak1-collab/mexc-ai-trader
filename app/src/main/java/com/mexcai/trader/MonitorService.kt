@@ -117,7 +117,7 @@ class MonitorService : Service() {
             AppRuntime.notifyListeners()
         }
 
-        val notif = buildForegroundNotification("⚡ ${ExchangeConfig.displayName(settings.exchange)} WS v28.5 PRO • ${AppRuntime.brain.detectCurrentSession()}")
+        val notif = buildForegroundNotification("⚡ ${ExchangeConfig.displayName(settings.exchange)} WS v28.6 PRO • ${AppRuntime.brain.detectCurrentSession()}")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(FG_NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
@@ -429,7 +429,31 @@ class MonitorService : Service() {
                                         "Основна позиція вже в беззбитку (SL <code>$slFmt</code>)! Додайте <b>+50% об'єму</b> за трендом (≈<code>$$addSizeUsd</code> / маржа <code>$$addMarginUsd</code>) по ціні <code>$curPx</code> під той самий спільний трейлінг-стоп <code>$slFmt</code>."
                                     )
                                 }
-                                pushAdvisoryNotification(pyrSig, "🔥 ПІРАМІДА +0.5R ${pyrSig.symbol}: докинь +50% (SL $slFmt)")
+                                pushAdvisoryNotification(pyrSig, "🔥 ПІРАМІДА 1 (+50%) ${pyrSig.symbol}: докинь +50% (SL $slFmt)")
+                            }
+                        }
+                    }
+
+                    // v28.6 2-Step Risk-Free Pyramid Step 2 (+0.35R Add-On): fires once when winner >= +3.50R AND trail locked >= +1.0R!
+                    if (workTrailSig.isPyramidEligible() && settings.pyramidEnabled && workTrailSig.pyramidTriggered && !workTrailSig.pyramid2Triggered) {
+                        val closedR2 = if (isL) (lastClosedPx - baseIn) / origSlDist else (baseIn - lastClosedPx) / origSlDist
+                        val effSlNow2 = workTrailSig.effectiveSlPrice()
+                        val trailLockedR = if (isL) (effSlNow2 - baseIn) / origSlDist else (baseIn - effSlNow2) / origSlDist
+                        if (closedR2 >= 3.50 && trailLockedR >= 1.00) {
+                            val pyr2Sig = AppRuntime.journal.markPyramid2Triggered(workTrailSig.id, curPx)
+                            if (pyr2Sig != null) {
+                                anyChanged = true
+                                val add2Usd = String.format(Locale.US, "%.1f", pyr2Sig.positionSizeUsdt * 0.35)
+                                val add2Mgn = String.format(Locale.US, "%.2f", pyr2Sig.marginUsdt * 0.35)
+                                val slFmt2 = if (effSlNow2 >= 1000.0) String.format(Locale.US, "%.2f", effSlNow2) else if (effSlNow2 >= 1.0) String.format(Locale.US, "%.4f", effSlNow2) else String.format(Locale.US, "%.6f", effSlNow2)
+                                AppRuntime.ioExecutor.execute {
+                                    AppRuntime.telegram.sendTradeAdvisory(
+                                        settings, pyr2Sig,
+                                        "🚀 ПІРАМІДА КРОК 2 (+35% • ${String.format(Locale.US, "%+.1f", closedR2)}R): ${pyr2Sig.symbol} (${pyr2Sig.direction})",
+                                        "Трейл уже зафіксував <b>+${String.format(Locale.US, "%.1f", trailLockedR)}R</b> прибутку (SL <code>$slFmt2</code>)! Безризиково додайте <b>+35% об'єму</b> (≈<code>$$add2Usd</code> / маржа <code>$$add2Mgn</code>) по <code>$curPx</code> під той самий трейлінг-стоп <code>$slFmt2</code>."
+                                    )
+                                }
+                                pushAdvisoryNotification(pyr2Sig, "🚀 ПІРАМІДА 2 (+35%) ${pyr2Sig.symbol}: докинь +35% (SL $slFmt2)")
                             }
                         }
                     }
@@ -915,7 +939,7 @@ class MonitorService : Service() {
                 rawWatchlist.filter { it != "BTCUSDT" }
             }
 
-            val dynamicTop10Q2: Set<String> = tickersSnap.values
+            val dynamicTop10RanksQ2: Map<String, Int> = tickersSnap.values
                 .asSequence()
                 .filter { t ->
                     t.symbol.endsWith("USDT") &&
@@ -925,8 +949,8 @@ class MonitorService : Service() {
                 }
                 .sortedByDescending { it.volume24h }
                 .take(10)
-                .map { it.symbol }
-                .toHashSet()
+                .mapIndexed { idx, t -> t.symbol to (idx + 1) }
+                .toMap()
 
             var hotAddedCount = 0
             val watchlist = if (settings.hotCoinsEnabled && tickersSnap.isNotEmpty()) {
@@ -947,6 +971,10 @@ class MonitorService : Service() {
                 baseWatchlist + hotExtras
             } else {
                 baseWatchlist
+            }.let { wl ->
+                if (settings.engineQ2LongEnabled && dynamicTop10RanksQ2.isNotEmpty()) {
+                    (wl + dynamicTop10RanksQ2.keys).distinct()
+                } else wl
             }
 
             val sem = Semaphore(10)
@@ -980,7 +1008,8 @@ class MonitorService : Service() {
                                 engineStates = engineStates,
                                 macroRegime = macroRegime,
                                 btcLivePrice = liveBtcPx,
-                                dynamicTop10Q2 = dynamicTop10Q2,
+                                dynamicTop10RanksQ2 = dynamicTop10RanksQ2,
+                                btcDailyBull = AppRuntime.spotBarbell.btcDailyBull,
                                 onRawS1Breakdown = { AppRuntime.recordS1Breakout(sym, nowScanMs) }
                             )
                             delay(10L)
@@ -1008,6 +1037,17 @@ class MonitorService : Service() {
             }
 
             if (AppRuntime.activeExchange() != scanExchange) return
+            val q2ClusterCnt = candidates.count { it.canonicalEngine() == "Q2_LONG_BO" }
+            if (q2ClusterCnt >= 2 && AppRuntime.spotBarbell.btcDailyBull) {
+                for (i in candidates.indices) {
+                    val c = candidates[i]
+                    if (c.canonicalEngine() == "Q2_LONG_BO") {
+                        val boosted = c.copy(setupRiskMult = 1.20, setupRiskTag = "Кластер ${q2ClusterCnt}× ×1.20")
+                        val engSt = engineStates[boosted.strategy] ?: EngineRiskState(boosted.strategy)
+                        candidates[i] = boosted.withRiskPlan(RiskManager.calculateForSignal(boosted, settings, ddBrake, engSt))
+                    }
+                }
+            }
             candidates.sortByDescending { AppRuntime.brain.rankScore(it) }
 
             val hardCap = effMaxSlots + (if (settings.beSlotUnlockEnabled) 3 else 0)
@@ -1126,7 +1166,7 @@ class MonitorService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CH_FOREGROUND)
-            .setContentTitle("${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI Trader v28.5 S1+Q2 PRO")
+            .setContentTitle("${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI Trader v28.6 S1+Q2 PRO")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setOngoing(true)
