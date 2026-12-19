@@ -132,7 +132,7 @@ class FloatingSignalService : Service() {
         }
 
         titleText = TextView(this).apply {
-            text = "⚡ ${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI v28.3 S1+Q2"
+            text = "⚡ ${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI v28.5 S1+Q2"
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD

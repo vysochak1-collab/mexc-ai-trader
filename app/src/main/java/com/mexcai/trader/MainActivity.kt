@@ -515,6 +515,7 @@ class MainActivity : AppCompatActivity() {
                     val closedBtcChart = if (btc1h.size >= 3 && btc1h.last().time + 3_600_000L > nowChartMs - 5_000L) btc1h.dropLast(1) else btc1h
                     val macroRegime = MarketRegimeEngine.detectMacroRegime(closedBtcChart, breadth, 3.0)
                     AppRuntime.currentRegime = macroRegime
+                    AppRuntime.m3MarketState = AppRuntime.brain.computeM3MarketState(btc1h, nowChartMs)
 
                     val evalSig = AppRuntime.brain.evaluateSymbol(
                         symbol = norm,
@@ -755,9 +756,9 @@ class MainActivity : AppCompatActivity() {
                     val bundleJson = AppRuntime.brain.exportExperienceBundle(AppRuntime.journal, AppRuntime.prefs.load())
                     val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
                     val expDir = File(cacheDir, "exports").apply { mkdirs() }
-                    val outFile = File(expDir, "mexc_ai_v28_3_journal_$stamp.json")
+                    val outFile = File(expDir, "mexc_ai_v28_5_journal_$stamp.json")
                     outFile.writeText(bundleJson)
-                    shareFile(outFile, "Експорт журналу v28.3 (Передача на інший телефон)")
+                    shareFile(outFile, "Експорт журналу v28.5 (Передача на інший телефон)")
                 } catch (e: Exception) {
                     runOnUiThread {
                         Toast.makeText(this@MainActivity, "Помилка експорту: ${e.message}", Toast.LENGTH_LONG).show()
@@ -849,7 +850,7 @@ class MainActivity : AppCompatActivity() {
                 val ramStr = String.format(Locale.US, "%.0f/%.0f MB", ram.optDouble("usedMb", 0.0), ram.optDouble("maxMb", 0.0))
                 val (ok, detail) = AppRuntime.telegram.sendHtmlDetailed(
                     testSettings,
-                    "<b>✅ ${ExchangeConfig.displayName(testSettings.exchange)} AI Trader v${BuildConfig.VERSION_NAME} підключено!</b>\n🕒 Сесія: ${AppRuntime.brain.detectCurrentSession()}\n⚡ S1 G-Core v28.3 (2.5% + 3-SL Guard • ≥$10M • Ширина 4h≥3 • 50% HWM) | RAM: $ramStr\n💻 PC Bridge: ${AppRuntime.pcServerUrl.ifBlank { "Запустіть сканер" }}",
+                    "<b>✅ ${ExchangeConfig.displayName(testSettings.exchange)} AI Trader v${BuildConfig.VERSION_NAME} підключено!</b>\n🕒 Сесія: ${AppRuntime.brain.detectCurrentSession()}\n⚡ S1 G-Core v28.5 (2.5% + 3-SL Guard • ≥$10M • Ширина 4h≥3 • 50% HWM) | RAM: $ramStr\n💻 PC Bridge: ${AppRuntime.pcServerUrl.ifBlank { "Запустіть сканер" }}",
                     force = true
                 )
                 if (ok && (effToken != saved.telegramBotToken || effChat != saved.telegramChatId)) {

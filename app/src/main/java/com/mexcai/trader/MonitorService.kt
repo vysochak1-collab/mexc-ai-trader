@@ -50,6 +50,8 @@ class MonitorService : Service() {
     @Volatile private var lastRestFundingSyncMs: Long = 0L
     @Volatile private var lastSpotBarbellBull: Boolean? = null
     @Volatile private var lastAlarm15RSentAt: Long = 0L
+    @Volatile private var lastVolRsSyncMs: Long = 0L
+    @Volatile private var cachedVolRsTop3: List<String> = emptyList()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -115,7 +117,7 @@ class MonitorService : Service() {
             AppRuntime.notifyListeners()
         }
 
-        val notif = buildForegroundNotification("⚡ ${ExchangeConfig.displayName(settings.exchange)} WS v28.3 PRO • ${AppRuntime.brain.detectCurrentSession()}")
+        val notif = buildForegroundNotification("⚡ ${ExchangeConfig.displayName(settings.exchange)} WS v28.5 PRO • ${AppRuntime.brain.detectCurrentSession()}")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(FG_NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
@@ -705,8 +707,23 @@ class MonitorService : Service() {
             }
 
             val ageMs = now - holdRefTs
+            val origSlDistTs = abs(baseEntry - workSig.slPrice).coerceAtLeast(baseEntry * 0.005)
+            val liveRNow = if (workSig.direction == "LONG") (price - baseEntry) / origSlDistTs else (baseEntry - price) / origSlDistTs
+            val q2TimeStop24h = !hitTp && !hitSl &&
+                workSig.canonicalEngine() == "Q2_LONG_BO" &&
+                ageMs >= 24L * 3600L * 1000L &&
+                liveRNow <= 0.10
+            if (q2TimeStop24h && workSig.userEntered && !workSig.exitWarnSent) {
+                triggerEarlyExitWarning(
+                    workSig, settings,
+                    "⏳ Q2 Тайм-стоп 24h: млявий пробій (${String.format(Locale.US, "%+.2f", liveRNow)}R)",
+                    liveRNow * (origSlDistTs / baseEntry) * 100.0
+                )
+                stateChanged = true
+            }
+
             val sigMaxHoldMs = freshSig.maxHoldHours.coerceIn(24, 240).toLong() * 3600L * 1000L
-            val expiredHold = ageMs >= sigMaxHoldMs
+            val expiredHold = (ageMs >= sigMaxHoldMs) || (q2TimeStop24h && !workSig.userEntered)
 
             if (hitTp || hitSl || expiredHold) {
                 val finalPx = evalPrice
@@ -721,7 +738,7 @@ class MonitorService : Service() {
                     hitTp -> "WIN"
                     hitSl && workSig.slMovedToBe -> if (wR > 0.0) "WIN" else "LOSS"
                     hitSl -> "LOSS"
-                    else -> if (wPct > 0.0) "WIN" else "LOSS"
+                    else -> if (wR > 0.0) "WIN" else "LOSS"
                 }
                 val partTag = when {
                     workSig.tp2HitRecorded -> " [TP1+TP2]"
@@ -730,6 +747,7 @@ class MonitorService : Service() {
                 }
                 val outcomeNote = when {
                     reconciledNote.isNotBlank() -> "$reconciledNote$partTag"
+                    q2TimeStop24h -> "⏳ Q2 Тайм-стоп 24h (<=+0.1R)"
                     expiredHold -> "${freshSig.maxHoldHours}h Auto-Eval$partTag"
                     hitSl && workSig.trailingSlActive -> "WS 📈 Трейлінг SL Hit$partTag"
                     hitSl && workSig.slMovedToBe -> "WS SL→БУ Hit$partTag"
@@ -837,11 +855,31 @@ class MonitorService : Service() {
             val closedBtcForRegime = if (btc1h.size >= 3 && btc1h.last().time + 3_600_000L > nowScanMs - 5_000L) btc1h.dropLast(1) else btc1h
             val macroRegime = MarketRegimeEngine.detectMacroRegime(closedBtcForRegime, altBreadth, 3.0)
             AppRuntime.currentRegime = macroRegime
+            val m3State = AppRuntime.brain.computeM3MarketState(btc1h, nowScanMs)
+            AppRuntime.m3MarketState = m3State
 
             val btc1d = AppRuntime.api.fetchKlines("BTCUSDT", "1d", 70, exchange = scanExchange)
             val liveBtcPx = AppRuntime.getTicker("BTCUSDT")?.lastPrice ?: closedBtcForRegime.lastOrNull()?.close ?: 0.0
             if (btc1d.size >= 35) {
-                val sb = AppRuntime.brain.computeSpotBarbellStatus(btc1d, liveBtcPx, nowScanMs)
+                if (nowScanMs - lastVolRsSyncMs >= 6L * 3600L * 1000L || cachedVolRsTop3.isEmpty()) {
+                    val top25Liq = tickersSnap.values
+                        .asSequence()
+                        .filter { it.symbol.endsWith("USDT") && it.symbol != "BTCUSDT" && !AssetFilter.isExcluded(it.symbol) && it.volume24h >= 20_000_000.0 }
+                        .sortedByDescending { it.volume24h }
+                        .take(25)
+                        .map { it.symbol }
+                        .toList()
+                    val scoredRs = ArrayList<Pair<Double, String>>()
+                    for (rsSym in top25Liq) {
+                        val c1d = AppRuntime.api.fetchKlines(rsSym, "1d", 60, exchange = scanExchange)
+                        val sc = AppRuntime.brain.scoreVolRs1d(c1d, nowScanMs)
+                        if (sc != null && sc.isFinite()) scoredRs.add(Pair(sc, rsSym))
+                    }
+                    scoredRs.sortByDescending { it.first }
+                    cachedVolRsTop3 = scoredRs.take(3).map { it.second }
+                    lastVolRsSyncMs = nowScanMs
+                }
+                val sb = AppRuntime.brain.computeSpotBarbellStatus(btc1d, liveBtcPx, cachedVolRsTop3, nowScanMs)
                 AppRuntime.spotBarbell = sb
                 val prevBull = lastSpotBarbellBull
                 if (prevBull != null && prevBull != sb.btcDailyBull) {
@@ -942,14 +980,11 @@ class MonitorService : Service() {
                                 engineStates = engineStates,
                                 macroRegime = macroRegime,
                                 btcLivePrice = liveBtcPx,
-                                dynamicTop10Q2 = dynamicTop10Q2
+                                dynamicTop10Q2 = dynamicTop10Q2,
+                                onRawS1Breakdown = { AppRuntime.recordS1Breakout(sym, nowScanMs) }
                             )
                             delay(10L)
                             if (preCand != null) {
-                                // Record raw S1 breakdown on >=$2M coin into strictly causal 4h rolling breadth window
-                                if (preCand.canonicalEngine() == "S1_SHORT") {
-                                    AppRuntime.recordS1Breakout(sym, nowScanMs)
-                                }
                                 // Skip admission if symbol is on cooldown (breadth was already recorded above!)
                                 if (onCooldown) return@withPermit null
                                 // Enforce user's liquidity threshold (default >= $10M for S1; Q2 already filtered to Top-10 >=$2M)
@@ -1026,7 +1061,7 @@ class MonitorService : Service() {
             val dCapTag = if (dailyCapBlocked) " • 🛑 ДЕНЬ СТОП (${String.format(Locale.US, "%.1f", dailyLossState.sumR24h)}R)" else ""
             val macroTag = if (macroBlocked) " • 📰 МАКРО-ПАУЗА (${macroStatus.activeEventName})" else ""
             val sleepTag = if (sleepBlocked) " • 🌙 СОН 00–08 (Київ)" else ""
-            val breadthTag = " • 🌊 Шир4h: $s1BreadthNow/${settings.minS1Breadth4h}"
+            val breadthTag = " • M3:${m3State.state} • 🌊 Шир4h: $s1BreadthNow/${settings.minS1Breadth4h}"
             val secTxt = String.format(Locale.US, "%.1fс", durMs / 1000.0)
             val skipTag = if (skippedTradFi > 0) " • Блок TradFi: $skippedTradFi" else ""
             val hotTag = if (hotAddedCount > 0) " (+${hotAddedCount}🔥)" else ""
@@ -1091,7 +1126,7 @@ class MonitorService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CH_FOREGROUND)
-            .setContentTitle("${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI Trader v28.3 S1+Q2 PRO")
+            .setContentTitle("${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI Trader v28.5 S1+Q2 PRO")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setOngoing(true)

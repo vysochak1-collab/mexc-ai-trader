@@ -39,6 +39,7 @@ object AppRuntime {
     @Volatile var pinnedOverlayPreview: SignalRecord? = null
     @Volatile var currentRegime: MarketRegimeSnapshot = MarketRegimeSnapshot.defaultWaiting()
     @Volatile var spotBarbell: SpotBarbellStatus = SpotBarbellStatus()
+    @Volatile var m3MarketState: M3MarketState = M3MarketState()
     // Strictly causal 4-hour rolling S1_SHORT breakout breadth tracker (symbol -> last raw trigger tsMs)
     val recentS1Breakouts = ConcurrentHashMap<String, Long>()
     @Volatile var lastS1Breadth4h: Int = 0
@@ -566,6 +567,7 @@ object AppRuntime {
             put("currentSession", sess)
             put("marketRegime", currentRegime.toJson())
             put("spotBarbell", spotBarbell.toJson())
+            put("m3State", m3MarketState.toJson())
             put("s1Breadth4h", pruneAndCountS1Breadth4h())
             put("dynamicTradFiCount", AssetFilter.dynamicTradFiCount())
             put("ws", getWsTelemetry())

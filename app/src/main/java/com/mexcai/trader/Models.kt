@@ -303,7 +303,7 @@ data class SignalRecord(
         strategy == "S1_SHORT" || strategy == "S1_4H_SQUEEZE" || strategy == "Q2_LONG_BO"
 
     fun isPyramidEligible(): Boolean =
-        strategy == "S1_SHORT" || strategy == "S1_4H_SQUEEZE"
+        strategy == "S1_SHORT" || strategy == "S1_4H_SQUEEZE" || strategy == "Q2_LONG_BO"
 
     fun isFlush24hStrategy(): Boolean = false
 
@@ -659,9 +659,10 @@ data class AppSettings(
     val maxMarginPctPerTrade: Double = 30.0,
     // Dual-Phase Core: S1_SHORT (G-Core) ON by default; Q2_LONG_BO optional OFF by default
     val engineS1ShortEnabled: Boolean = true,
-    val engineQ2LongEnabled: Boolean = false,
+    val engineQ2LongEnabled: Boolean = true,
     val useMarketEntry: Boolean = true,
     val minS1Breadth4h: Int = 3,
+    val regimeRouterEnabled: Boolean = true,
     // Risk Guards: 3-SL Guard ON, DD-Brake OFF by default (-15R alarm always active!)
     val ddBrakeEnabled: Boolean = false,
     val engine3SlGuardEnabled: Boolean = true,
@@ -721,6 +722,7 @@ data class AppSettings(
         put("engineQ2LongEnabled", engineQ2LongEnabled)
         put("useMarketEntry", useMarketEntry)
         put("minS1Breadth4h", minS1Breadth4h)
+        put("regimeRouterEnabled", regimeRouterEnabled)
         put("ddBrakeEnabled", ddBrakeEnabled)
         put("engine3SlGuardEnabled", engine3SlGuardEnabled)
         put("beSlotUnlockEnabled", beSlotUnlockEnabled)

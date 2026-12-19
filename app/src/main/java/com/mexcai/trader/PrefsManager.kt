@@ -46,7 +46,7 @@ class PrefsManager(context: Context) {
 
     fun load(): AppSettings {
         val exchange = ExchangeConfig.normalize(prefs.getString("exchange", ExchangeConfig.MEXC))
-        if (!prefs.getBoolean("migratedV283UnifiedDualPhase", false)) {
+        if (!prefs.getBoolean("migratedV285M3RegimeCore", false)) {
             val wlKey = watchlistKey(exchange)
             val existingDep = prefs.getFloat("depositUsdt", 1000.0f).toDouble().coerceIn(10.0, 10_000_000.0)
             val existingHwm = prefs.getFloat("hwmDepositUsdt", existingDep.toFloat()).toDouble().coerceAtLeast(existingDep)
@@ -59,9 +59,10 @@ class PrefsManager(context: Context) {
                 .putInt("dailyTarget", 6)
                 // Config G defaults (independent 3-year audit): S1_SHORT only, Market Entry, >=$10M, roll_4h>=3
                 .putBoolean("engineS1ShortEnabled", true)
-                .putBoolean("engineQ2LongEnabled", false)
+                .putBoolean("engineQ2LongEnabled", true)
                 .putBoolean("useMarketEntry", true)
                 .putInt("minS1Breadth4h", 3)
+                .putBoolean("regimeRouterEnabled", true)
                 .putFloat("minVolume24hUsd", 10_000_000f)
                 // Guards: 3-SL Guard ON, DD-Brake OFF by default, Sleep Guard OFF by default
                 .putBoolean("ddBrakeEnabled", false)
@@ -85,7 +86,7 @@ class PrefsManager(context: Context) {
                 .putFloat("dailyLossCapR", 4.0f)
                 .putFloat("dailyLossCapPct", 10.0f)
                 .putString(wlKey, ExchangeConfig.defaultWatchlist(exchange))
-                .putBoolean("migratedV283UnifiedDualPhase", true)
+                .putBoolean("migratedV285M3RegimeCore", true)
                 .apply()
         }
         val savedWl = loadWatchlistForExchange(exchange)
@@ -114,9 +115,10 @@ class PrefsManager(context: Context) {
             maxLeverage = prefs.getInt("maxLeverage", 20).coerceIn(1, 50),
             maxMarginPctPerTrade = prefs.getFloat("maxMarginPctPerTrade", 30.0f).toDouble().coerceIn(5.0, 50.0),
             engineS1ShortEnabled = prefs.getBoolean("engineS1ShortEnabled", true),
-            engineQ2LongEnabled = prefs.getBoolean("engineQ2LongEnabled", false),
+            engineQ2LongEnabled = prefs.getBoolean("engineQ2LongEnabled", true),
             useMarketEntry = prefs.getBoolean("useMarketEntry", true),
             minS1Breadth4h = prefs.getInt("minS1Breadth4h", 3).coerceIn(1, 10),
+            regimeRouterEnabled = prefs.getBoolean("regimeRouterEnabled", true),
             ddBrakeEnabled = prefs.getBoolean("ddBrakeEnabled", false),
             engine3SlGuardEnabled = prefs.getBoolean("engine3SlGuardEnabled", true),
             beSlotUnlockEnabled = prefs.getBoolean("beSlotUnlockEnabled", true),
@@ -285,6 +287,7 @@ class PrefsManager(context: Context) {
             engineQ2LongEnabled = o.optBoolean("engineQ2LongEnabled", cur.engineQ2LongEnabled),
             useMarketEntry = o.optBoolean("useMarketEntry", cur.useMarketEntry),
             minS1Breadth4h = o.optInt("minS1Breadth4h", cur.minS1Breadth4h).coerceIn(1, 10),
+            regimeRouterEnabled = o.optBoolean("regimeRouterEnabled", cur.regimeRouterEnabled),
             ddBrakeEnabled = o.optBoolean("ddBrakeEnabled", cur.ddBrakeEnabled),
             engine3SlGuardEnabled = o.optBoolean("engine3SlGuardEnabled", cur.engine3SlGuardEnabled),
             beSlotUnlockEnabled = o.optBoolean("beSlotUnlockEnabled", cur.beSlotUnlockEnabled),
@@ -337,6 +340,7 @@ class PrefsManager(context: Context) {
             .putBoolean("engineQ2LongEnabled", updated.engineQ2LongEnabled)
             .putBoolean("useMarketEntry", updated.useMarketEntry)
             .putInt("minS1Breadth4h", updated.minS1Breadth4h)
+            .putBoolean("regimeRouterEnabled", updated.regimeRouterEnabled)
             .putBoolean("ddBrakeEnabled", updated.ddBrakeEnabled)
             .putBoolean("engine3SlGuardEnabled", updated.engine3SlGuardEnabled)
             .putBoolean("beSlotUnlockEnabled", updated.beSlotUnlockEnabled)

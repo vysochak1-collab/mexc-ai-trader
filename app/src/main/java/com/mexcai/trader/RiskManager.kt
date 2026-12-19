@@ -106,6 +106,20 @@ object RiskManager {
         else -> 1.00
     }
 
+
+    fun regimeRiskMultiplier(strategy: String, marketRegime: String, enabled: Boolean): Double {
+        if (!enabled) return 1.0
+        val canon = when (strategy) {
+            "S1_SHORT", "S1_4H_SQUEEZE" -> "S1_SHORT"
+            else -> strategy
+        }
+        return when (marketRegime.uppercase(Locale.US)) {
+            "BULL", "BULL_TREND" -> if (canon == "Q2_LONG_BO") 1.25 else 1.0
+            "BEAR", "BEAR_TREND" -> if (canon == "S1_SHORT") 1.25 else 1.0
+            else -> 1.0
+        }
+    }
+
     fun engineShortTag(strategy: String): String = when (strategy) {
         "S1_SHORT", "S1_4H_SQUEEZE" -> "S1"
         "Q2_LONG_BO" -> "Q2"
@@ -122,7 +136,8 @@ object RiskManager {
         settings: AppSettings,
         ddBrake: DdBrakeStatus,
         engineState: EngineRiskState,
-        strategy: String
+        strategy: String,
+        marketRegime: String = "SIDEWAYS"
     ): RiskPlan {
         val deposit = safePositive(settings.depositUsdt, 1000.0).coerceIn(10.0, 10_000_000.0)
         val baseRiskPct = safePositive(settings.maxRiskPct, 2.5).coerceIn(0.25, 5.0)
@@ -137,9 +152,10 @@ object RiskManager {
         val rrRatio = safeFinite(tpDistPct / slDistPct, 3.0).coerceIn(0.5, 10.0)
 
         val asymMult = engineAsymmetryMult(strategy)
+        val regMult = regimeRiskMultiplier(strategy, marketRegime, settings.regimeRouterEnabled)
         val brakeMult = if (settings.ddBrakeEnabled) safeFinite(ddBrake.brakeMult, 1.0).coerceIn(0.50, 1.0) else 1.0
         val guardMult = if (settings.engine3SlGuardEnabled && engineState.guard3SlActive) 0.50 else 1.0
-        val totalMult = (asymMult * brakeMult * guardMult).coerceIn(0.20, 2.0)
+        val totalMult = (asymMult * regMult * brakeMult * guardMult).coerceIn(0.20, 2.0)
 
         val targetRiskPct = (baseRiskPct * totalMult).coerceIn(0.25, 4.50)
         val mkFee = ExchangeConfig.makerFeeFrac(settings.exchange)
@@ -181,6 +197,9 @@ object RiskManager {
         val reasonParts = ArrayList<String>(4)
         reasonParts.add("${engineShortTag(strategy)} ×${String.format(Locale.US, "%.2f", asymMult)}")
         reasonParts.add(if (settings.useMarketEntry) "Ринок" else "Ліміт")
+        if (settings.regimeRouterEnabled && regMult > 1.01) {
+            reasonParts.add("M3 ×${String.format(Locale.US, "%.2f", regMult)}")
+        }
         if (settings.ddBrakeEnabled && brakeMult < 0.99) {
             reasonParts.add("DD-Brake ×${String.format(Locale.US, "%.2f", brakeMult)}")
         }
@@ -232,7 +251,8 @@ object RiskManager {
             settings = settings,
             ddBrake = ddBrake,
             engineState = engineState,
-            strategy = sig.strategy
+            strategy = sig.strategy,
+            marketRegime = sig.marketRegime
         )
     }
 }

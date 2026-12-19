@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>MEXC AI Trader v28.3 — S1 G-Core</title>
+<title>MEXC AI Trader v28.5 — S1 G-Core</title>
 <style>
   :root {
     /* Theme 1 Dark: Carbon TradingView */
@@ -564,7 +564,7 @@
   <div class="brand">
     <div class="brand-logo">⚡</div>
     <span id="brandTitleTxt">MEXC AI</span>
-    <span class="ver-chip" id="verLbl">v28.3</span>
+    <span class="ver-chip" id="verLbl">v28.5</span>
   </div>
   <div class="row" style="gap:5px">
     <button class="theme-toggle-btn" id="themeQuickBtn" onclick="toggleBothThemes()" title="Темна / Світла тема">🌙</button>
@@ -578,7 +578,7 @@
   <div class="card">
     <div class="between" style="margin-bottom:8px">
       <div style="min-width:0;flex:1;padding-right:6px">
-        <div class="card-title" style="margin-bottom:2px">⚡ S1 G-Core + Q2 v28.3 (Ринок 0.02% • ≥$10M • Шир4h≥3)</div>
+        <div class="card-title" style="margin-bottom:2px">⚡ M3 Regime + S1 Anti-OS + Q2 PRO v28.5</div>
         <div class="muted" id="scanStatusTxt">Готовий до запуску</div>
       </div>
       <span class="pill" id="thrPill">2.50%</span>
@@ -612,6 +612,15 @@
     <span class="badge LOSS" id="macroPill">ПАУЗА</span>
   </div>
 
+  <!-- M3 Market Regime Core Banner (BULL / BEAR / SIDEWAYS via BTC 1H ER72 + EMA50/200) -->
+  <div class="spot-barbell-bar BEAR" id="m3RegimeBar" style="margin-bottom:8px">
+    <div style="min-width:0;flex:1">
+      <div style="font-weight:900;font-size:11.5px" id="m3RegimeTitle">🧭 Ядро ринку M3: ⚖️ БОКОВИК</div>
+      <div class="muted" style="font-size:10.5px;margin-top:2px" id="m3RegimeSub">Очікування 1H даних BTC (ER72 • EMA50/200)...</div>
+    </div>
+    <span class="badge SESS" id="m3RegimePill">SIDEWAYS</span>
+  </div>
+
   <!-- Spot-Barbell 1D BTC > EMA50_1D Indicator Banner -->
   <div class="spot-barbell-bar BEAR" id="spotBarbellBar">
     <div style="min-width:0;flex:1">
@@ -628,7 +637,7 @@
       <div class="ec-sub" id="engStat_S1_SHORT">0 уг. • +0.0R</div>
       <div class="ec-streak" id="engStreak_S1_SHORT">SL 0/3 • ON</div>
     </div>
-    <div class="eng-card off" id="engCard_Q2_LONG_BO" onclick="toggleEngineUi('Q2_LONG_BO')">
+    <div class="eng-card" id="engCard_Q2_LONG_BO" onclick="toggleEngineUi('Q2_LONG_BO')">
       <div class="ec-top"><span>🔭 Q2 LONG 4H (Топ-10)</span><span style="color:var(--green)">×0.85</span></div>
       <div class="ec-sub" id="engStat_Q2_LONG_BO">0 уг. • +0.0R</div>
       <div class="ec-streak" id="engStreak_Q2_LONG_BO">ВИМКН</div>
@@ -934,7 +943,7 @@
 
   <div class="card">
     <div class="card-title">🔄 Оновлення з телефону (GitHub Releases OTA)</div>
-    <div class="muted" id="otaStatusTxt">Поточна версія: v28.3</div>
+    <div class="muted" id="otaStatusTxt">Поточна версія: v28.5</div>
     <div class="row" style="margin-top:8px">
       <button class="btn-blue" style="flex:1" onclick="checkOta()">🔄 Перевірити оновлення</button>
       <button class="btn-green" id="otaInstallBtn" style="display:none;flex:1" onclick="installOta()">⬇ Завантажити APK</button>
@@ -943,7 +952,7 @@
   </div>
 
   <div class="card">
-    <div class="card-title">⚙️ Налаштування S1 G-Core v28.3, Ризик і Telegram</div>
+    <div class="card-title">⚙️ Налаштування S1 G-Core v28.5, Ризик і Telegram</div>
     <label>🏛 Активна біржа (перемикає API, WebSocket, монети і віджет)</label>
     <select id="setExchange" onchange="selectExchange(this.value)">
       <option value="MEXC">MEXC Futures (Web/App 0% Maker)</option>
@@ -981,7 +990,7 @@
     <div style="margin-top:10px;padding:9px;background:rgba(56,189,248,0.06);border:1px solid rgba(56,189,248,0.28);border-radius:11px">
       <div style="font-weight:800;font-size:12px;color:var(--blue);margin-bottom:4px">🎯 Ядро стратегій (Конфігурація G — форвард-тест)</div>
       <div class="switch-row">
-        <span style="font-weight:700">📉 S1_SHORT (×1.15 • 4H стиснення вниз • трейл 2.6 ATR)</span>
+        <span style="font-weight:700">📉 S1_SHORT (×1.15 • RSI4H≥30 & Dist>-10% • ≥$10M • Шир4h≥3)</span>
         <input type="checkbox" id="setEngS1" checked />
       </div>
       <div class="switch-row">
@@ -991,8 +1000,12 @@
       <label>🌊 Мін. каузальна ширина S1 за 4h (скільки монет ламається одночасно, рек. 3)</label>
       <input id="setMinBreadth4h" type="number" step="1" min="1" max="10" value="3" />
       <div class="switch-row">
-        <span style="font-weight:700">🔭 Q2_LONG_BO (×0.85 • пробій 4H 7д, динам. Топ-10 • LONG • без піраміди • опційно OFF)</span>
-        <input type="checkbox" id="setEngQ2" />
+        <span style="font-weight:700">🔭 Q2_LONG_BO PRO (×0.85 • M3 BULL • Пір +0.5R • Тайм-стоп 24h)</span>
+        <input type="checkbox" id="setEngQ2" checked />
+      </div>
+      <div class="switch-row">
+        <span style="font-weight:700">🧭 Ядро стану ринку M3 (BULL→Q2 ×1.25 • BEAR→S1 ×1.25 • SIDE→S1 ×1.0)</span>
+        <input type="checkbox" id="setRegimeRouter" checked />
       </div>
     </div>
 
@@ -1608,7 +1621,7 @@ function regeneratePcTokenUi() {
 
 function toggleEngineUi(engine) {
   const s = (appState && appState.settings) || {};
-  const curOn = engine === "S1_SHORT" ? s.engineS1ShortEnabled !== false : s.engineQ2LongEnabled === true;
+  const curOn = engine === "S1_SHORT" ? s.engineS1ShortEnabled !== false : s.engineQ2LongEnabled !== false;
   const nextOn = !curOn;
   const elId = engine === "S1_SHORT" ? "setEngS1" : "setEngQ2";
   const cb = document.getElementById(elId);
@@ -1717,7 +1730,7 @@ function renderState() {
   const st = appState.journalStats || {};
   const set = appState.settings || {};
 
-  document.getElementById("verLbl").textContent = "v" + (appState.appVersion || "28.3");
+  document.getElementById("verLbl").textContent = "v" + (appState.appVersion || "28.5");
   updateExchangeBrandingUi(appState.exchange || set.exchange || "MEXC");
   document.getElementById("sessPill").textContent = appState.currentSession || "--";
 
@@ -1766,6 +1779,19 @@ function renderState() {
     }
   }
 
+  const m3 = appState.m3State || {};
+  const m3Bar = document.getElementById("m3RegimeBar");
+  if (m3Bar) {
+    const st3 = m3.state || "SIDEWAYS";
+    m3Bar.className = "spot-barbell-bar " + (st3 === "BULL" ? "BULL" : "BEAR");
+    const m3Title = st3 === "BULL" ? "🧭 Стан ринку M3: 🟢 БИЧИЙ ТРЕНД" : (st3 === "BEAR" ? "🧭 Стан ринку M3: 🔴 ВЕДМЕЖИЙ ТРЕНД" : "🧭 Стан ринку M3: ⚖️ БОКОВИК");
+    document.getElementById("m3RegimeTitle").textContent = m3Title + ` (ER72=${Number(m3.er72 || 0).toFixed(2)})`;
+    document.getElementById("m3RegimeSub").textContent = m3.labelUk || "Очікування 1H даних BTC...";
+    const m3Pill = document.getElementById("m3RegimePill");
+    m3Pill.textContent = set.regimeRouterEnabled !== false ? st3 : "ВИМКН";
+    m3Pill.className = "badge " + (st3 === "BULL" ? "LONG" : (st3 === "BEAR" ? "SHORT" : "SESS"));
+  }
+
   const sb = appState.spotBarbell || {};
   const sbBar = document.getElementById("spotBarbellBar");
   if (sbBar) {
@@ -1776,14 +1802,14 @@ function renderState() {
       : `📊 Спот-штанга: 🛡️ КОРЕКЦІЯ (BTC ${Number(sb.distPct || 0) >= 0 ? "+" : ""}${Number(sb.distPct || 0).toFixed(1)}% до EMA50 1D)`;
     document.getElementById("spotBarbellSub").textContent = sb.labelUk || "Очікування першого скану BTC 1D...";
     const sbPill = document.getElementById("spotBarbellPill");
-    sbPill.textContent = isBull ? "СПОТ 50%" : "EARN";
+    sbPill.textContent = isBull ? "40/60 СПОТ" : "EARN";
     sbPill.className = "badge " + (isBull ? "LONG" : "SESS");
   }
 
   const engStats = st.engineStats || {};
   const engCfg = [
     { key: "S1_SHORT",   on: set.engineS1ShortEnabled !== false },
-    { key: "Q2_LONG_BO", on: set.engineQ2LongEnabled === true }
+    { key: "Q2_LONG_BO", on: set.engineQ2LongEnabled !== false }
   ];
   engCfg.forEach(item => {
     const e = engStats[item.key] || { trades: 0, sumR: 0, consecLosses: 0, guard3SlActive: false };
@@ -1958,7 +1984,7 @@ function renderState() {
     const tRaw = set.pcAuthToken || "";
     pcTokEl.textContent = tRaw ? (tRaw.slice(0, 6) + "••••" + tRaw.slice(-4)) : "--";
   }
-  document.getElementById("otaStatusTxt").textContent = "Поточна версія: v" + (appState.appVersion || "28.3");
+  document.getElementById("otaStatusTxt").textContent = "Поточна версія: v" + (appState.appVersion || "28.5");
 
   const sel = document.getElementById("chartSymbol");
   const wl = (set.watchlistCsv || "ETHUSDT,SOLUSDT,XRPUSDT,DOGEUSDT,SUIUSDT").split(",").filter(Boolean);
@@ -2132,9 +2158,10 @@ function renderState() {
     document.getElementById("setTgChat").value = s.telegramChatId || "";
     document.getElementById("setTgOn").checked = !!s.telegramEnabled;
     document.getElementById("setEngS1").checked = s.engineS1ShortEnabled !== false;
-    document.getElementById("setEngQ2").checked = s.engineQ2LongEnabled === true;
+    document.getElementById("setEngQ2").checked = s.engineQ2LongEnabled !== false;
     document.getElementById("setMarketEntry").checked = s.useMarketEntry !== false;
     document.getElementById("setMinBreadth4h").value = s.minS1Breadth4h ?? 3;
+    document.getElementById("setRegimeRouter").checked = s.regimeRouterEnabled !== false;
     document.getElementById("setDeposit").value = s.depositUsdt ?? 1000;
     document.getElementById("setVault").value = s.vaultUsdt ?? 0;
     document.getElementById("setMaxRisk").value = s.maxRiskPct ?? 2.5;
@@ -3415,6 +3442,7 @@ function saveSettingsForm() {
     engineQ2LongEnabled: document.getElementById("setEngQ2").checked,
     useMarketEntry: document.getElementById("setMarketEntry").checked,
     minS1Breadth4h: parseInt(document.getElementById("setMinBreadth4h").value, 10) || 3,
+    regimeRouterEnabled: document.getElementById("setRegimeRouter").checked,
     depositUsdt: parseFloat(document.getElementById("setDeposit").value) || 1000,
     vaultUsdt: parseFloat(document.getElementById("setVault").value) || 0,
     maxRiskPct: parseFloat(document.getElementById("setMaxRisk").value) || 2.5,
