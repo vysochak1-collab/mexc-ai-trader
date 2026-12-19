@@ -1,4 +1,4 @@
-name: "Build & Release MEXC AI Trader APK v28.6"
+name: "Build & Release MEXC AI Trader APK v28.7"
 
 on:
   push:
@@ -48,11 +48,11 @@ jobs:
             echo "source=Temporary Debug Key (додайте KEYSTORE_BASE64 у Secrets!)" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: "Compile Kotlin & Validate Resources (v28.6.${{ github.run_number }})"
+      - name: "Compile Kotlin & Validate Resources (v28.7.${{ github.run_number }})"
         run: |
           gradle :app:compileReleaseKotlin --no-daemon
 
-      - name: "Build Release APK (v28.6.${{ github.run_number }})"
+      - name: "Build Release APK (v28.7.${{ github.run_number }})"
         env:
           KEYSTORE_FILE: ${{ steps.keystore.outputs.ks_path }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -60,29 +60,31 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           gradle assembleRelease --no-daemon --stacktrace
-          APK_OUT="mexc-ai-trader-v28.6.${{ github.run_number }}.apk"
+          APK_OUT="mexc-ai-trader-v28.7.${{ github.run_number }}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$APK_OUT"
           ls -lh "$APK_OUT"
 
       - name: "Upload APK Artifact"
         uses: actions/upload-artifact@v4
         with:
-          name: mexc-ai-trader-apk-v28.6.${{ github.run_number }}
-          path: mexc-ai-trader-v28.6.${{ github.run_number }}.apk
+          name: mexc-ai-trader-apk-v28.7.${{ github.run_number }}
+          path: mexc-ai-trader-v28.7.${{ github.run_number }}.apk
           retention-days: 30
 
       - name: "Publish GitHub Release (Phone OTA Auto-Update)"
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v28.6.${{ github.run_number }}
-          name: "MEXC AI Trader v28.6.${{ github.run_number }} — M3 + Variant #2 + 2-Step Pyramid + Clean UI"
+          tag_name: v28.7.${{ github.run_number }}
+          name: "MEXC AI Trader v28.7.${{ github.run_number }} — M3 + Variant #2 + 2-Step Pyr + Coin-Memory 120d"
           body: |
-            MEXC AI Trader v28.6.${{ github.run_number }} (Фінальний реліз: M3 Regime + Варіант #2 + 2-крокова Піраміда + Чистий інтерфейс)
+            MEXC AI Trader v28.7.${{ github.run_number }} (M3 Regime + Варіант #2 + 2-крокова Піраміда + Coin-Memory 120д)
+            - Адаптивна пам'ять по монетах Coin-Memory (Global, 120д / 2 SL підряд, налаштовується 30..365д):
+              • Якщо конкретна монета зловила 2 стопи підряд у вікні 120 днів (pnlR <= -0.25) — автоматично ставиться на паузу (віддаючи слоти чистим монетам)
+              • Живий список монет на паузі та залишок днів у вкладці Журнал; скидається кнопкою «Скинути DD/3-SL»
+              • За 3-річним тестом (5.53 млн свічок MEXC): PF 2.28 -> 2.44 (стрес), просадка -25.4% -> -23.8%, +24% до підсумку
             - Ядро стану ринку M3 (BTC 1H ER72 >= 0.20 + EMA50/200): BULL -> Q2 ×1.25 | BEAR -> S1 ×1.25 | SIDEWAYS -> S1 ×1.00
-            - S1_SHORT G-Core + Anti-Oversold (RSI_4H >= 30, Dist > -10%) + м'який ризик за хвостом 4H (B2: <15% -> ×0.60, 15..30% -> ×1.20)
-            - Q2_LONG_BO PRO (Динам. Топ-10 завжди в скані, M3 BULL, BTC24 > +0.5%, Fund <= +0.8bp, Dist < 12%) + розумний ранг Q5 (чистий верхній хвіст + ранг 6..10) + м'який ризик Q4 (1D Bear ×0.45, Кластер >=2 ×1.20) + Тайм-стоп 24h
-            - 2-крокова безризикова Піраміда: Крок 1 (+50% на +1.8R в БУ) + Крок 2 (+35% на +3.5R при трейлі >= +1.0R)
-            - Повністю очищений інтерфейс (додаток, графік, плаваючий віджет, Telegram, PC Bridge): прибрано старі TP1/TP2-кнопки і фейковий фікс-TP; чітко показує плече, маржу, позицію, кількість монет, ризик, тип входу (Ринок/Лімітка), Stop-Market, вільний Трейл 2.6 ATR і ціни Піраміди 1/2
-            - Повна безпека: PC Bridge OFF за замовчуванням (LAN IP, isLocalLanAddress, X-Bridge-Token, POST-only, без CORS *, без секретів у /api/state), монотонний versionCode, без ключів у репо, динамічний TradFi-блок (contract/detail), 500 1H BTC барів, Europe/Kyiv, захист від NaN
+            - S1_SHORT G-Core + Anti-Oversold (RSI_4H >= 30, Dist > -10%) + B2 м'який хвіст 4H (<15% -> ×0.60, 15..30% -> ×1.20)
+            - Q2_LONG_BO PRO (Динам. Топ-10, M3 BULL, BTC24 > +0.5%, Fund <= +0.8bp, Dist < 12%) + Q5 ранг + Q4 м'який ризик + Тайм-стоп 24h
+            - 2-крокова безризикова Піраміда (+50%@1.8R у БУ + +35%@3.5R при трейлі >=+1R) + очищений інтерфейс і повна безпека
             - Підпис: ${{ steps.keystore.outputs.source }}
-          files: mexc-ai-trader-v28.6.${{ github.run_number }}.apk
+          files: mexc-ai-trader-v28.7.${{ github.run_number }}.apk
