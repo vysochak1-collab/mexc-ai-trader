@@ -117,7 +117,7 @@ class MonitorService : Service() {
             AppRuntime.notifyListeners()
         }
 
-        val notif = buildForegroundNotification("⚡ ${ExchangeConfig.displayName(settings.exchange)} WS v28.7 PRO • ${AppRuntime.brain.detectCurrentSession()}")
+        val notif = buildForegroundNotification("⚡ ${ExchangeConfig.displayName(settings.exchange)} WS v28.8 PRO • ${AppRuntime.brain.detectCurrentSession()}")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(FG_NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
@@ -410,23 +410,32 @@ class MonitorService : Service() {
                         }
                     }
 
-                    // v28.1 Turtle Pyramiding (+0.5R Add-On): fires once when open winner >= +1.80R AND trailing SL >= BE!
-                    if (workTrailSig.isPyramidEligible() && settings.pyramidEnabled && !workTrailSig.pyramidTriggered) {
+                    // v28.8 2-Step Risk-Free Pyramid Step 1 (+50% at >= +1.80R & SL >= BE):
+                    // Auto-evaluated paper signals record immediately; user-entered trades alert first and wait for manual confirm!
+                    val needPyr1 = workTrailSig.isPyramidEligible() && settings.pyramidEnabled &&
+                        !workTrailSig.pyramidTriggered && (!workTrailSig.userEntered || !workTrailSig.pyramid1AlertSent)
+                    if (needPyr1) {
                         val closedR = if (isL) (lastClosedPx - baseIn) / origSlDist else (baseIn - lastClosedPx) / origSlDist
                         val effSlNow = workTrailSig.effectiveSlPrice()
                         val trailInProfit = if (isL) effSlNow >= baseIn else effSlNow <= baseIn
                         if (closedR >= 1.80 && trailInProfit) {
-                            val pyrSig = AppRuntime.journal.markPyramidTriggered(workTrailSig.id, curPx)
+                            val pyrSig = if (workTrailSig.userEntered) {
+                                AppRuntime.journal.markPyramidAlertSent(workTrailSig.id, 1, curPx)
+                            } else {
+                                AppRuntime.journal.markPyramidTriggered(workTrailSig.id, curPx)
+                            }
                             if (pyrSig != null) {
+                                workTrailSig = pyrSig
                                 anyChanged = true
                                 val addSizeUsd = String.format(Locale.US, "%.1f", pyrSig.positionSizeUsdt * 0.50)
                                 val addMarginUsd = String.format(Locale.US, "%.2f", pyrSig.marginUsdt * 0.50)
                                 val slFmt = if (effSlNow >= 1000.0) String.format(Locale.US, "%.2f", effSlNow) else if (effSlNow >= 1.0) String.format(Locale.US, "%.4f", effSlNow) else String.format(Locale.US, "%.6f", effSlNow)
+                                val confirmHint = if (pyrSig.userEntered) " Після добору натисніть «🔥 Підтвердити Пір1» у додатку." else ""
                                 AppRuntime.ioExecutor.execute {
                                     AppRuntime.telegram.sendTradeAdvisory(
                                         settings, pyrSig,
-                                        "🔥 ПІРАМІДА +0.5R (${String.format(Locale.US, "%+.1f", closedR)}R): ${pyrSig.symbol} (${pyrSig.direction})",
-                                        "Основна позиція вже в беззбитку (SL <code>$slFmt</code>)! Додайте <b>+50% об'єму</b> за трендом (≈<code>$$addSizeUsd</code> / маржа <code>$$addMarginUsd</code>) по ціні <code>$curPx</code> під той самий спільний трейлінг-стоп <code>$slFmt</code>."
+                                        "🔥 ПІРАМІДА 1 (+50% • ${String.format(Locale.US, "%+.1f", closedR)}R): ${pyrSig.symbol} (${pyrSig.direction})",
+                                        "Основна позиція вже в беззбитку (SL <code>$slFmt</code>)! Додайте <b>+50% об'єму</b> за трендом (≈<code>$$addSizeUsd</code> / маржа <code>$$addMarginUsd</code>) по ціні <code>$curPx</code> під той самий спільний трейлінг-стоп <code>$slFmt</code>.$confirmHint"
                                     )
                                 }
                                 pushAdvisoryNotification(pyrSig, "🔥 ПІРАМІДА 1 (+50%) ${pyrSig.symbol}: докинь +50% (SL $slFmt)")
@@ -434,23 +443,31 @@ class MonitorService : Service() {
                         }
                     }
 
-                    // v28.7 2-Step Risk-Free Pyramid Step 2 (+0.35R Add-On): fires once when winner >= +3.50R AND trail locked >= +1.0R!
-                    if (workTrailSig.isPyramidEligible() && settings.pyramidEnabled && workTrailSig.pyramidTriggered && !workTrailSig.pyramid2Triggered) {
+                    // v28.8 2-Step Risk-Free Pyramid Step 2 (+35% at >= +3.50R & trail locked >= +1.0R):
+                    val needPyr2 = workTrailSig.isPyramidEligible() && settings.pyramidEnabled &&
+                        workTrailSig.pyramidTriggered && !workTrailSig.pyramid2Triggered &&
+                        (!workTrailSig.userEntered || !workTrailSig.pyramid2AlertSent)
+                    if (needPyr2) {
                         val closedR2 = if (isL) (lastClosedPx - baseIn) / origSlDist else (baseIn - lastClosedPx) / origSlDist
                         val effSlNow2 = workTrailSig.effectiveSlPrice()
                         val trailLockedR = if (isL) (effSlNow2 - baseIn) / origSlDist else (baseIn - effSlNow2) / origSlDist
                         if (closedR2 >= 3.50 && trailLockedR >= 1.00) {
-                            val pyr2Sig = AppRuntime.journal.markPyramid2Triggered(workTrailSig.id, curPx)
+                            val pyr2Sig = if (workTrailSig.userEntered) {
+                                AppRuntime.journal.markPyramidAlertSent(workTrailSig.id, 2, curPx)
+                            } else {
+                                AppRuntime.journal.markPyramid2Triggered(workTrailSig.id, curPx)
+                            }
                             if (pyr2Sig != null) {
                                 anyChanged = true
                                 val add2Usd = String.format(Locale.US, "%.1f", pyr2Sig.positionSizeUsdt * 0.35)
                                 val add2Mgn = String.format(Locale.US, "%.2f", pyr2Sig.marginUsdt * 0.35)
                                 val slFmt2 = if (effSlNow2 >= 1000.0) String.format(Locale.US, "%.2f", effSlNow2) else if (effSlNow2 >= 1.0) String.format(Locale.US, "%.4f", effSlNow2) else String.format(Locale.US, "%.6f", effSlNow2)
+                                val confirmHint2 = if (pyr2Sig.userEntered) " Після добору натисніть «🚀 Підтвердити Пір2» у додатку." else ""
                                 AppRuntime.ioExecutor.execute {
                                     AppRuntime.telegram.sendTradeAdvisory(
                                         settings, pyr2Sig,
-                                        "🚀 ПІРАМІДА КРОК 2 (+35% • ${String.format(Locale.US, "%+.1f", closedR2)}R): ${pyr2Sig.symbol} (${pyr2Sig.direction})",
-                                        "Трейл уже зафіксував <b>+${String.format(Locale.US, "%.1f", trailLockedR)}R</b> прибутку (SL <code>$slFmt2</code>)! Безризиково додайте <b>+35% об'єму</b> (≈<code>$$add2Usd</code> / маржа <code>$$add2Mgn</code>) по <code>$curPx</code> під той самий трейлінг-стоп <code>$slFmt2</code>."
+                                        "🚀 ПІРАМІДА 2 (+35% • ${String.format(Locale.US, "%+.1f", closedR2)}R): ${pyr2Sig.symbol} (${pyr2Sig.direction})",
+                                        "Трейл уже зафіксував <b>+${String.format(Locale.US, "%.1f", trailLockedR)}R</b> прибутку (SL <code>$slFmt2</code>)! Безризиково додайте <b>+35% об'єму</b> (≈<code>$$add2Usd</code> / маржа <code>$$add2Mgn</code>) по <code>$curPx</code> під той самий трейлінг-стоп <code>$slFmt2</code>.$confirmHint2"
                                     )
                                 }
                                 pushAdvisoryNotification(pyr2Sig, "🚀 ПІРАМІДА 2 (+35%) ${pyr2Sig.symbol}: докинь +35% (SL $slFmt2)")
@@ -1061,7 +1078,7 @@ class MonitorService : Service() {
             val dailyCapBlocked = settings.dailyLossCapEnabled && dailyLossState.active
             val macroStatus = MacroNewsGuard.evaluate()
             val macroBlocked = settings.macroNewsGuardEnabled && macroStatus.inBlackout
-            val kyivCal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Europe/Kyiv"))
+            val kyivCal = java.util.Calendar.getInstance(kyivTimeZone())
             val kyivHour = kyivCal.get(java.util.Calendar.HOUR_OF_DAY)
             val sleepBlocked = settings.sleepGuardEnabled && (kyivHour in 0..7)
             val s1BreadthNow = AppRuntime.pruneAndCountS1Breadth4h(nowScanMs)
@@ -1169,7 +1186,7 @@ class MonitorService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CH_FOREGROUND)
-            .setContentTitle("${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI Trader v28.7 S1+Q2 PRO")
+            .setContentTitle("${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI Trader v28.8 S1+Q2 PRO")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setOngoing(true)

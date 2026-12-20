@@ -332,6 +332,23 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun confirmPyramid(signalId: String, step: Int, fillPrice: Double) {
+            AppRuntime.ioExecutor.execute {
+                val res = AppRuntime.confirmUserPyramid(signalId, step, fillPrice)
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        val msg = if (res != null) {
+                            if (step >= 2) "🚀 Піраміду 2 (+35%) підтверджено (${res.symbol})"
+                            else "🔥 Піраміду 1 (+50%) підтверджено (${res.symbol})"
+                        } else "Не вдалося підтвердити піраміду"
+                        Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+                        pushStateToJs()
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun confirmPartialTp(signalId: String, step: Int, fillPrice: Double) {
             AppRuntime.ioExecutor.execute {
                 val res = AppRuntime.confirmPartialTp(signalId, step, fillPrice)
@@ -695,7 +712,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 startService(ovIntent)
 
-                val topSym = AppRuntime.getTopSignalForOverlay()?.symbol ?: "ZECUSDT"
+                val topSym = AppRuntime.getTopSignalForOverlay()?.symbol ?: "BTCUSDT"
                 val pairDisplay = ExchangeConfig.formatPairSymbol(ex, topSym)
                 var launched = false
 
@@ -757,9 +774,9 @@ class MainActivity : AppCompatActivity() {
                     val bundleJson = AppRuntime.brain.exportExperienceBundle(AppRuntime.journal, AppRuntime.prefs.load())
                     val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
                     val expDir = File(cacheDir, "exports").apply { mkdirs() }
-                    val outFile = File(expDir, "mexc_ai_v28_7_journal_$stamp.json")
+                    val outFile = File(expDir, "mexc_ai_v28_8_journal_$stamp.json")
                     outFile.writeText(bundleJson)
-                    shareFile(outFile, "Експорт журналу v28.7 (Передача на інший телефон)")
+                    shareFile(outFile, "Експорт журналу v28.8 (Передача на інший телефон)")
                 } catch (e: Exception) {
                     runOnUiThread {
                         Toast.makeText(this@MainActivity, "Помилка експорту: ${e.message}", Toast.LENGTH_LONG).show()
@@ -851,7 +868,7 @@ class MainActivity : AppCompatActivity() {
                 val ramStr = String.format(Locale.US, "%.0f/%.0f MB", ram.optDouble("usedMb", 0.0), ram.optDouble("maxMb", 0.0))
                 val (ok, detail) = AppRuntime.telegram.sendHtmlDetailed(
                     testSettings,
-                    "<b>✅ ${ExchangeConfig.displayName(testSettings.exchange)} AI Trader v${BuildConfig.VERSION_NAME} підключено!</b>\n🕒 Сесія: ${AppRuntime.brain.detectCurrentSession()}\n⚡ S1 G-Core v28.7 (2.5% + 3-SL Guard • ≥$10M • Ширина 4h≥3 • 50% HWM) | RAM: $ramStr\n💻 PC Bridge: ${AppRuntime.pcServerUrl.ifBlank { "Запустіть сканер" }}",
+                    "<b>✅ ${ExchangeConfig.displayName(testSettings.exchange)} AI Trader v${BuildConfig.VERSION_NAME} підключено!</b>\n🕒 Сесія: ${AppRuntime.brain.detectCurrentSession()}\n⚡ S1 G-Core v28.8 (2.5% + 3-SL Guard • ≥$10M • Ширина 4h≥3 • 50% HWM) | RAM: $ramStr\n💻 PC Bridge: ${AppRuntime.pcServerUrl.ifBlank { "Запустіть сканер" }}",
                     force = true
                 )
                 if (ok && (effToken != saved.telegramBotToken || effChat != saved.telegramChatId)) {

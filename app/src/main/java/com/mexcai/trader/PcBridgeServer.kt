@@ -40,7 +40,7 @@ class PcBridgeServer(private val context: Context) {
         try {
             context.assets.open("pc_dashboard.html").bufferedReader(Charsets.UTF_8).use { it.readText() }
         } catch (_: Exception) {
-            "<html><body style='background:#070b14;color:#fff;font-family:sans-serif;padding:20px'><h2>MEXC AI Trader PC Bridge v28.7</h2><p>Requires X-Bridge-Token header.</p></body></html>"
+            "<html><body style='background:#070b14;color:#fff;font-family:sans-serif;padding:20px'><h2>MEXC AI Trader PC Bridge v28.8</h2><p>Requires X-Bridge-Token header.</p></body></html>"
         }
     }
 
@@ -271,6 +271,20 @@ class PcBridgeServer(private val context: Context) {
                         }
                     } else {
                         JSONObject().put("ok", false).put("error", "Сигнал не знайдено ($signalId)").toString()
+                    }
+                }
+                "pyramid" -> {
+                    val step = req.optInt("step", 1)
+                    val upd = AppRuntime.confirmUserPyramid(signalId, step, price)
+                    if (upd != null) {
+                        JSONObject()
+                            .put("ok", true)
+                            .put("action", "pyramid")
+                            .put("message", if (step >= 2) "🚀 Піраміду 2 (+35%) підтверджено (${upd.symbol})" else "🔥 Піраміду 1 (+50%) підтверджено (${upd.symbol})")
+                            .put("signal", upd.toJson())
+                            .toString()
+                    } else {
+                        JSONObject().put("ok", false).put("error", "Сигнал не знайдено або піраміду вже підтверджено").toString()
                     }
                 }
                 "partial_tp" -> {

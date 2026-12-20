@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>MEXC AI Trader v28.7 S1+Q2 PRO — PC Bridge & Mini-Widget</title>
+<title>MEXC AI Trader v28.8 S1+Q2 PRO — PC Bridge & Mini-Widget</title>
 <style>
   :root {
     --bg: #0B0E14; --card: #131722; --card2: #1E222D; --surface: rgba(11,14,20,0.88);
@@ -89,7 +89,7 @@
 <div id="fullView">
   <div class="header">
     <div>
-      <h2 style="margin:0;font-size:19px" id="pcHeaderTitle">⚡ MEXC AI Trader v28.7 S1+Q2 PRO — PC Bridge</h2>
+      <h2 style="margin:0;font-size:19px" id="pcHeaderTitle">⚡ MEXC AI Trader v28.8 S1+Q2 PRO — PC Bridge</h2>
       <div style="color:var(--muted);font-size:12px;margin-top:2px" id="connStatus">Підключення до телефону...</div>
     </div>
     <div class="row">
@@ -126,7 +126,7 @@
 
 <div id="miniOnlyView" style="display:none">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border)">
-    <b style="font-size:13px;color:var(--blue)" id="miniHeaderBrand">⚡ MEXC AI v28.7 S1+Q2 PRO</b>
+    <b style="font-size:13px;color:var(--blue)" id="miniHeaderBrand">⚡ MEXC AI v28.8 S1+Q2 PRO</b>
     <span id="miniConnDot" style="font-size:11px;color:var(--green)">● LIVE</span>
   </div>
   <div id="miniOnlyBody"></div>
@@ -398,18 +398,17 @@ function buildMiniWidgetHtml(sig) {
         <span style="color:#00E676">TP +$${Number(sig.estProfitUsdt || 0).toFixed(2)}</span>
       </div>
     </div>
-    <div data-act="copy" data-val="${fmtP(sig.makerEntryPrice)}" data-lbl="Maker" style="cursor:pointer;display:flex;justify-content:space-between;background:#132038;padding:6px 9px;border-radius:8px;margin-bottom:5px;font-family:monospace;color:#38BDF8">
-      <span>Maker Вхід</span><b>${fmtP(sig.makerEntryPrice)} 📋</b>
+    <div data-act="copy" data-val="${fmtP(sig.makerEntryPrice)}" data-lbl="Вхід" style="cursor:pointer;display:flex;justify-content:space-between;background:#132038;padding:6px 9px;border-radius:8px;margin-bottom:5px;font-family:monospace;color:#38BDF8">
+      <span>${sig.marketEntry ? "⚡ РИНОК (0.02%)" : "💰 ЛІМІТ (0%)"}</span><b>${fmtP(sig.makerEntryPrice)} 📋</b>
     </div>
-    ${Number(sig.tp1Price || 0) > 0 ? `<div style="display:flex;gap:4px;margin-bottom:4px"><div data-act="copy" data-val="${fmtP(sig.tp1Price)}" data-lbl="TP1" style="flex:1;cursor:pointer;display:flex;justify-content:space-between;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.38);padding:5px 8px;border-radius:8px;font-family:monospace;font-size:11px;color:#FBBF24"><span>${sig.tp1HitRecorded ? "✅ " : "💰 "}TP1 (${sig.tp1ClosePct || 45}%)</span><b>${fmtP(sig.tp1Price)} 📋</b></div><button data-act="copy" data-val="${fmtQty(Number(sig.positionQty||0)*(Number(sig.tp1ClosePct||45)/100))}" data-lbl="К-сть TP1" style="padding:4px 7px;font-size:10.5px;border-radius:7px;background:#1E293B;color:#FBBF24;border:1px solid rgba(245,158,11,0.35);cursor:pointer">${fmtQty(Number(sig.positionQty||0)*(Number(sig.tp1ClosePct||45)/100))} шт</button></div>` : ""}
-    ${Number(sig.breakevenPrice || 0) > 0 ? `<div data-act="copy" data-val="${fmtP(sig.breakevenPrice)}" data-lbl="SL→БУ" style="cursor:pointer;display:flex;justify-content:space-between;background:rgba(56,189,248,0.10);border:1px solid rgba(56,189,248,0.32);padding:4px 9px;border-radius:7px;margin-bottom:4px;font-family:monospace;font-size:10.5px;color:#38BDF8"><span>🛡️ ${sig.slMovedToBe ? "✅ SL у БУ" : "Після TP1: SL → БУ"}</span><b>${fmtP(sig.breakevenPrice)} 📋</b></div>` : ""}
-    ${Number(sig.tp2Price || 0) > 0 ? `<div style="display:flex;gap:4px;margin-bottom:4px"><div data-act="copy" data-val="${fmtP(sig.tp2Price)}" data-lbl="TP2" style="flex:1;cursor:pointer;display:flex;justify-content:space-between;background:rgba(167,139,250,0.12);border:1px solid rgba(167,139,250,0.38);padding:5px 8px;border-radius:8px;font-family:monospace;font-size:11px;color:#C4B5FD"><span>${sig.tp2HitRecorded ? "✅ " : "💎 "}TP2 (${sig.tp2ClosePct || 35}%)</span><b>${fmtP(sig.tp2Price)} 📋</b></div><button data-act="copy" data-val="${fmtQty(Number(sig.positionQty||0)*(Number(sig.tp2ClosePct||35)/100))}" data-lbl="К-сть TP2" style="padding:4px 7px;font-size:10.5px;border-radius:7px;background:#1E293B;color:#C4B5FD;border:1px solid rgba(167,139,250,0.35);cursor:pointer">${fmtQty(Number(sig.positionQty||0)*(Number(sig.tp2ClosePct||35)/100))} шт</button></div>` : ""}
-    <div style="display:flex;gap:4px;margin-bottom:5px"><div data-act="copy" data-val="${fmtP(sig.tpPrice)}" data-lbl="TP" style="flex:1;cursor:pointer;display:flex;justify-content:space-between;background:#132038;padding:6px 8px;border-radius:8px;font-family:monospace;color:#00E676"><span>${Number(sig.tp2Price||0)>0 ? "TP3" : (Number(sig.tp1Price||0)>0 ? "TP2" : "TP")} → ${sig.tpReason || "Ціль"}</span><b>${fmtP(sig.tpPrice)} 📋</b></div><button data-act="copy" data-val="${fmtQty(Number(sig.positionQty||0)*(Math.max(15,100-(Number(sig.tp1Price||0)>0?Number(sig.tp1ClosePct||45):0)-(Number(sig.tp2Price||0)>0?Number(sig.tp2ClosePct||35):0))/100))}" data-lbl="К-сть Фінал" style="padding:4px 7px;font-size:10.5px;border-radius:7px;background:#132038;color:#00E676;border:1px solid rgba(0,230,118,0.35);cursor:pointer">${fmtQty(Number(sig.positionQty||0)*(Math.max(15,100-(Number(sig.tp1Price||0)>0?Number(sig.tp1ClosePct||45):0)-(Number(sig.tp2Price||0)>0?Number(sig.tp2ClosePct||35):0))/100))} шт</button></div>
-    ${sig.userEntered && Number(sig.tp1Price||0)>0 && !sig.tp1HitRecorded ? `<button data-act="partial_tp" data-step="1" data-id="${sig.id}" data-price="${livePx}" style="width:100%;margin-bottom:6px;padding:7px;border:none;border-radius:8px;background:linear-gradient(135deg,#FBBF24,#F59E0B);color:#1C1202;font-weight:800;cursor:pointer">💰 Зафіксував TP1 (SL→БУ)</button>` : ""}
-    ${sig.userEntered && sig.tp1HitRecorded && Number(sig.tp2Price||0)>0 && !sig.tp2HitRecorded ? `<button data-act="partial_tp" data-step="2" data-id="${sig.id}" data-price="${livePx}" style="width:100%;margin-bottom:6px;padding:7px;border:none;border-radius:8px;background:linear-gradient(135deg,#A78BFA,#7C3AED);color:#fff;font-weight:800;cursor:pointer">💎 Зафіксував TP2 (SL під TP1)</button>` : ""}
-    <div data-act="copy" data-val="${fmtP(sig.slPrice)}" data-lbl="SL" style="cursor:pointer;display:flex;justify-content:space-between;background:#132038;padding:6px 9px;border-radius:8px;margin-bottom:9px;font-family:monospace;color:#FF5263">
-      <span>SL (${sig.slReason || "ATR"})</span><b>${fmtP(sig.slPrice)} 📋</b>
+    <div data-act="copy" data-val="${fmtP(sig.activeSlPrice > 0 ? sig.activeSlPrice : sig.slPrice)}" data-lbl="Stop-Market" style="cursor:pointer;display:flex;justify-content:space-between;background:#132038;padding:6px 9px;border-radius:8px;margin-bottom:5px;font-family:monospace;color:#FF5263">
+      <span>🛑 Stop-Market (${sig.trailingSlActive ? "📈 Трейл 2.6" : (sig.slReason || "ATR")})</span><b>${fmtP(sig.activeSlPrice > 0 ? sig.activeSlPrice : sig.slPrice)} 📋</b>
     </div>
+    <div style="display:flex;justify-content:space-between;background:#132038;padding:6px 9px;border-radius:8px;margin-bottom:7px;font-family:monospace;font-size:11px;color:#00E676">
+      <span>📈 БЕЗ ФІКС. TP • Трейл 2.6 ATR</span><b style="color:#FBBF24">${sig.pyramid2Triggered ? "✅ Пір1+2" : (sig.pyramidTriggered ? "🔥 Пір1 ON" : "2-крок Пір.")}</b>
+    </div>
+    ${sig.userEntered && sig.pyramid1AlertSent && !sig.pyramidTriggered ? `<button data-act="pyramid" data-step="1" data-id="${sig.id}" data-price="${livePx}" style="width:100%;margin-bottom:6px;padding:7px;border:none;border-radius:8px;background:linear-gradient(135deg,#FBBF24,#F59E0B);color:#1C1202;font-weight:800;cursor:pointer">🔥 Підтвердити Пір1 (+50%)</button>` : ""}
+    ${sig.userEntered && sig.pyramidTriggered && sig.pyramid2AlertSent && !sig.pyramid2Triggered ? `<button data-act="pyramid" data-step="2" data-id="${sig.id}" data-price="${livePx}" style="width:100%;margin-bottom:6px;padding:7px;border:none;border-radius:8px;background:linear-gradient(135deg,#A78BFA,#7C3AED);color:#fff;font-weight:800;cursor:pointer">🚀 Підтвердити Пір2 (+35%)</button>` : ""}
     <button data-act="mexc" data-mexc="${mSym}" style="width:100%;margin-bottom:7px;padding:9px;border:none;border-radius:8px;background:linear-gradient(135deg,#FBBF24,#F59E0B);color:#1C1202;font-weight:800;cursor:pointer">
       🚀 Перейти в ${getExchangeName()} (${mSym})
     </button>
@@ -434,6 +433,14 @@ function handleDelegatedClick(e) {
     if (edited === null) return;
     const numPx = parseFloat(edited);
     sendAction(act, target.getAttribute("data-id"), isFinite(numPx) && numPx > 0 ? numPx : defPx);
+  } else if (act === "pyramid") {
+    const defPx = target.getAttribute("data-price") || "";
+    const step = Number(target.getAttribute("data-step") || 1);
+    const lbl = step >= 2 ? "Фактична ціна Піраміди 2 (+35%):" : "Фактична ціна Піраміди 1 (+50%):";
+    const edited = prompt(lbl, defPx);
+    if (edited === null) return;
+    const numPx = parseFloat(edited);
+    sendAction("pyramid", target.getAttribute("data-id"), isFinite(numPx) && numPx > 0 ? numPx : defPx, { step });
   } else if (act === "partial_tp") {
     sendAction("partial_tp", target.getAttribute("data-id"), target.getAttribute("data-price"), { step: Number(target.getAttribute("data-step") || 1) });
   } else if (act === "mexc") {
@@ -557,9 +564,9 @@ function renderDashboard(force = false) {
   document.getElementById("pcDepositBadge").textContent = `💵 У роботі: $${dep.toFixed(0)} • 🏦 Сейф: $${vltPc.toFixed(0)} (${Math.round(Number(set.weeklyCompoundSharePct||50))}% HWM)`;
   const exCodePc = getActiveExchange();
   const exNamePc = getExchangeName(exCodePc);
-  const hdrT = document.getElementById("pcHeaderTitle"); if (hdrT) hdrT.textContent = `⚡ ${exNamePc} AI Trader v28.7 S1+Q2 PRO — PC Bridge`;
+  const hdrT = document.getElementById("pcHeaderTitle"); if (hdrT) hdrT.textContent = `⚡ ${exNamePc} AI Trader v28.8 S1+Q2 PRO — PC Bridge`;
   const hdrBtn = document.getElementById("btnHeaderMexc"); if (hdrBtn) hdrBtn.textContent = `🚀 Перейти в ${exNamePc}`;
-  const miniBrand = document.getElementById("miniHeaderBrand"); if (miniBrand) miniBrand.textContent = `⚡ ${exNamePc} AI v28.7 S1+Q2 PRO`;
+  const miniBrand = document.getElementById("miniHeaderBrand"); if (miniBrand) miniBrand.textContent = `⚡ ${exNamePc} AI v28.8 S1+Q2 PRO`;
   const exSel = document.getElementById("pcExchangeSelect"); if (exSel && document.activeElement !== exSel) exSel.value = exCodePc;
   const depInp = document.getElementById("pcDepositInput");
   if (depInp && document.activeElement !== depInp) depInp.value = Math.round(dep * 100) / 100;
@@ -567,7 +574,7 @@ function renderDashboard(force = false) {
 
   if (!pointerActive || force) {
     const sigs = (state.signals || []).slice(0, 18);
-    const gridHash = exCodePc + "#" + sigs.map(s => `${s.id}:${s.status}:${s.makerFilled}:${s.userEntered}:${s.aiLeverage}:${Number(s.positionSizeUsdt||0).toFixed(1)}:${fmtP(s.livePrice)}:${Number(s.livePnlPct||0).toFixed(2)}:${fmtP(s.tp1Price)}:${fmtP(s.tp2Price)}:${s.tp1HitRecorded}:${s.tp2HitRecorded}:${s.tradeAdvisory||""}:${s.entryTimingStatus||""}:${s.entryTimingLabel||""}`).join("|");
+    const gridHash = exCodePc + "#" + sigs.map(s => `${s.id}:${s.status}:${s.makerFilled}:${s.userEntered}:${s.aiLeverage}:${Number(s.positionSizeUsdt||0).toFixed(1)}:${fmtP(s.livePrice)}:${Number(s.livePnlPct||0).toFixed(2)}:${fmtP(s.tp1Price)}:${fmtP(s.tp2Price)}:${s.pyramid1AlertSent}:${s.pyramid2AlertSent}:${s.pyramidTriggered}:${s.pyramid2Triggered}:${s.tradeAdvisory||""}:${s.entryTimingStatus||""}:${s.entryTimingLabel||""}`).join("|");
     if (force || gridHash !== lastGridHash) {
       lastGridHash = gridHash;
       const grid = document.getElementById("pcSignalsGrid");
@@ -584,7 +591,7 @@ function renderDashboard(force = false) {
             <div>
               <b style="font-size:16px">${s.symbol}</b>
               <span class="badge ${s.direction}">${s.direction}</span>
-              ${(s.inBreakeven || s.slMovedToBe) ? '<span class="badge" style="background:#00E676;color:#041E11;border:none">🔓 БУ</span>' : ""}${s.pyramidTriggered ? '<span class="badge" style="background:#F59E0B;color:#1C1202;border:none">🔥 ПІР +0.5R</span>' : ""}
+              ${(s.inBreakeven || s.slMovedToBe) ? '<span class="badge" style="background:#00E676;color:#041E11;border:none">🔓 БУ</span>' : ""}${s.pyramid2Triggered ? '<span class="badge" style="background:#A78BFA;color:#140826;border:none">🚀 ПІР 1+2</span>' : (s.pyramidTriggered ? '<span class="badge" style="background:#F59E0B;color:#1C1202;border:none">🔥 ПІР 1 (+50%)</span>' : "")}
               <span class="badge ${s.status}">${s.status === "ACTIVE_USER" ? "✅ В УГОДІ" : (s.makerFilled ? "⚡ FILL" : s.status)}</span>
             </div>
             <div style="text-align:right">
@@ -594,7 +601,7 @@ function renderDashboard(force = false) {
           </div>
           <div class="row" style="margin-top:8px">
             <span class="badge">🎯 ${s.strategy}</span>
-            ${s.strategy==="Q2_LONG_BO" ? '<span class="badge LOSS">⛈️ ЗАХИСТ</span>' : (Number(s.targetRr||0.35)>=2.4 ? `<span class="badge" style="color:#A78BFA;border-color:rgba(167,139,250,0.5)">🔥 1:${Number(s.targetRr).toFixed(1).replace(".0","")} (${s.maxHoldHours||120}h)</span>` : (Number(s.targetRr||0.35)>=1.9 ? `<span class="badge" style="color:#38BDF8;border-color:rgba(56,189,248,0.5)">🍃 1:${Number(s.targetRr).toFixed(1)} (${s.maxHoldHours||72}h)</span>` : '<span class="badge">3-Engine</span>'))}
+            <span class="badge" style="color:#38BDF8;border-color:rgba(56,189,248,0.45)">${s.strategy==="Q2_LONG_BO" ? "🔭 Q2 4H LONG (TS 24h)" : "📉 S1 4H SHORT"}</span>
             <span class="badge SESS">🕒 ${s.session}</span>
             <span class="badge">🔗 BTC r=${Math.max(Number(s.btcCorr24 || 0), Number(s.btcCorr72 || 0)).toFixed(2)} • β-${Number(s.btcBetaDown || s.btcBeta24 || 1).toFixed(1)}</span>
             <span class="badge">OI ${Number(s.oiDeltaPct || 0) >= 0 ? "+" : ""}${Number(s.oiDeltaPct || 0).toFixed(1)}%</span>
@@ -609,13 +616,10 @@ function renderDashboard(force = false) {
             <span style="color:var(--muted)">Лікв ~${fmtP(s.estLiqPrice)}</span>
           </div>
           ${!s.userEntered && s.status === "TRACKING" ? `<div class="lvl" style="border-color:${s.entryTimingStatus === "PLACE_NOW" ? "var(--green)" : (s.entryTimingStatus === "APPROACHING" ? "var(--amber)" : "var(--border)")};background:${s.entryTimingStatus === "PLACE_NOW" ? "rgba(38,166,154,0.16)" : "var(--surface)"}"><b style="color:${s.entryTimingStatus === "PLACE_NOW" ? "var(--green)" : (s.entryTimingStatus === "APPROACHING" ? "var(--amber)" : "var(--muted)")};font-size:11.5px">${s.entryTimingLabel || "⏳ Чекай підходу до Maker"}</b><span>${Number(s.entryTimingScore || 50)}%</span></div>` : ""}
-          <div class="lvl" data-act="copy" data-val="${fmtP(s.makerEntryPrice)}" data-lbl="Maker"><span>Maker Вхід</span><b style="color:var(--blue)">${fmtP(s.makerEntryPrice)} 📋</b></div>
-          ${Number(s.tp1Price||0)>0 ? `<div class="lvl" data-act="copy" data-val="${fmtP(s.tp1Price)}" data-lbl="TP1" style="border-color:rgba(251,191,36,0.40)"><span style="color:var(--amber)">💰 TP1 (${s.tp1ClosePct || 45}%) → ${s.tp1Reason || "структура"}</span><b style="color:var(--amber)">${fmtP(s.tp1Price)} 📋</b></div>` : ""}
-          ${Number(s.breakevenPrice||0)>0 ? `<div class="lvl" data-act="copy" data-val="${fmtP(s.breakevenPrice)}" data-lbl="SL→БУ" style="border-color:rgba(56,189,248,0.35)"><span style="color:var(--blue)">🛡️ Після TP1: SL → БУ</span><b style="color:var(--blue)">${fmtP(s.breakevenPrice)} 📋</b></div>` : ""}
-          ${Number(s.tp2Price||0)>0 ? `<div class="lvl" data-act="copy" data-val="${fmtP(s.tp2Price)}" data-lbl="TP2" style="border-color:rgba(167,139,250,0.40)"><span style="color:#C4B5FD">💎 TP2 (${s.tp2ClosePct || 35}%) → ${s.tp2Reason || "магніт"}</span><b style="color:#C4B5FD">${fmtP(s.tp2Price)} 📋</b></div>` : ""}
-          <div class="lvl" data-act="copy" data-val="${fmtP(s.tpPrice)}" data-lbl="TP"><span>${Number(s.tp2Price||0)>0 ? "TP3" : (Number(s.tp1Price||0)>0 ? "TP2" : "TP")} → <b style="color:var(--green)">${s.tpReason || "Ціль"}</b> (1:${Number(s.targetRr||0.35).toFixed(2)})</span><b style="color:var(--green)">${fmtP(s.tpPrice)} 📋</b></div>
-          <div class="lvl" data-act="copy" data-val="${fmtP(s.slPrice)}" data-lbl="SL"><span>SL (${s.slReason || "ATR"})</span><b style="color:var(--red)">${fmtP(s.slPrice)} 📋</b></div>
-          ${s.tradeAdvisory ? `<div style="margin-top:6px;padding:6px 9px;border-radius:8px;background:var(--card2);font-size:11.5px;font-weight:700;color:${s.tradeAdvisory.includes("⚠️") ? "var(--red)" : "var(--green)"}">${s.tradeAdvisory}</div>` : ""}
+          <div class="lvl" data-act="copy" data-val="${fmtP(s.makerEntryPrice)}" data-lbl="Вхід"><span>${s.marketEntry ? "⚡ РИНОК (0.02%)" : "💰 ЛІМІТ (0%)"}</span><b style="color:var(--blue)">${fmtP(s.makerEntryPrice)} 📋</b></div>
+          <div class="lvl" data-act="copy" data-val="${fmtP(s.activeSlPrice > 0 ? s.activeSlPrice : s.slPrice)}" data-lbl="Stop-Market"><span>🛑 Stop-Market (${s.trailingSlActive ? "📈 Трейл 2.6" : (s.slReason || "ATR")})</span><b style="color:var(--red)">${fmtP(s.activeSlPrice > 0 ? s.activeSlPrice : s.slPrice)} 📋</b></div>
+          <div class="lvl" style="border-color:rgba(0,230,118,0.32)"><span>📈 Вихід: <b style="color:var(--green)">БЕЗ ФІКС. TP • Трейл 2.6 ATR</b></span><b style="color:var(--amber)">${s.pyramid2Triggered ? "✅ Пір1+2" : (s.pyramidTriggered ? "🔥 Пір1 ON" : "2-крок Пір.")}</b></div>
+          ${s.tradeAdvisory ? `<div style="margin-top:6px;padding:6px 9px;border-radius:8px;background:var(--card2);font-size:11.5px;font-weight:700;color:${s.tradeAdvisory.includes("⚠️") ? "var(--red)" : "var(--green)"}">${s.tradeAdvisory}</div>` : ""}${s.userEntered && s.status === "ACTIVE_USER" && s.pyramid1AlertSent && !s.pyramidTriggered ? `<button style="width:100%;margin-top:6px;background:var(--amber);color:#1C1202;border:none;border-radius:9px;padding:8px;font-weight:800;cursor:pointer" data-act="pyramid" data-id="${s.id}" data-step="1" data-price="${livePx}">🔥 Підтвердити Пір1 (+50%)</button>` : ""}${s.userEntered && s.status === "ACTIVE_USER" && s.pyramidTriggered && s.pyramid2AlertSent && !s.pyramid2Triggered ? `<button style="width:100%;margin-top:6px;background:var(--purple);color:#fff;border:none;border-radius:9px;padding:8px;font-weight:800;cursor:pointer" data-act="pyramid" data-id="${s.id}" data-step="2" data-price="${livePx}">🚀 Підтвердити Пір2 (+35%)</button>` : ""}
           <div class="row" style="margin-top:10px">
             <button class="btn-mexc" style="flex:1" data-act="mexc" data-mexc="${mSym}">🚀 ${exNamePc}</button>
             <button data-act="widget" data-id="${s.id}">🪟 У віджет</button>
@@ -624,7 +628,6 @@ function renderDashboard(force = false) {
             ? `<div style="margin-top:8px;text-align:center;padding:7px;border-radius:8px;background:var(--card2);font-weight:700;color:${s.pnlPct >= 0 ? 'var(--green)' : 'var(--red)'}">Підсумок: ${s.status} (${Number(s.pnlPct || 0).toFixed(2)}% | ${Number(s.pnlR || 0).toFixed(2)}R)</div>`
             : `<div class="row" style="margin-top:8px">
                 <button class="btn-green" style="flex:1" data-act="enter" data-id="${s.id}" data-price="${livePx}">${s.userEntered ? '✅ У позиції' : '✅ Зайшов'}</button>
-                ${s.userEntered && Number(s.tp1Price||0)>0 && !s.tp1HitRecorded ? `<button class="btn-mexc" style="flex:1" data-act="partial_tp" data-step="1" data-id="${s.id}" data-price="${livePx}">💰 TP1→БУ</button>` : (s.userEntered && s.tp1HitRecorded && Number(s.tp2Price||0)>0 && !s.tp2HitRecorded ? `<button class="btn-pip" style="flex:1" data-act="partial_tp" data-step="2" data-id="${s.id}" data-price="${livePx}">💎 TP2</button>` : "")}
                 <button class="btn-red" style="flex:1" data-act="exit" data-id="${s.id}" data-price="${livePx}">🏁 Вийшов</button>
               </div>`
           }

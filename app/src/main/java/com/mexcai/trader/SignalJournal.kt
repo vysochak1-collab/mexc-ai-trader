@@ -333,7 +333,7 @@ class SignalJournal(context: Context) {
     }
 
     /**
-     * Global Coin-Memory (v28.7): pauses a coin across engines when its last `maxConsecSl` (default 2)
+     * Global Coin-Memory (v28.8): pauses a coin across engines when its last `maxConsecSl` (default 2)
      * closed trades within rolling `windowDays` (default 120d) all ended in SL (pnlR <= -0.25).
      * Automatically clears once the oldest loss in that streak ages past `windowDays` or user resets DD/3-SL shield.
      */
@@ -606,6 +606,36 @@ class SignalJournal(context: Context) {
             pyramid2EntryPrice = addEntryPrice,
             tradeAdvisory = "🚀 ПІРАМІДА 2 (+35%) @ $fmtPx • Трейл ≥+1R — докинь +35% під спільний SL!"
         )
+        records[idx] = updated
+        persistAllLocked()
+        updated.copy()
+    }
+
+    /**
+     * For manual user trades (userEntered == true), records that pyramid step 1 or 2 is ready
+     * WITHOUT setting pyramidTriggered/pyramid2Triggered so journal PnL is never inflated unless
+     * the user explicitly confirms they added size on the exchange.
+     */
+    fun markPyramidAlertSent(id: String, step: Int, suggestedPx: Double): SignalRecord? = synchronized(lock) {
+        val idx = records.indexOfFirst { it.id == id }
+        if (idx < 0) return null
+        val cur = records[idx]
+        if (step == 1 && (cur.pyramid1AlertSent || cur.pyramidTriggered)) return null
+        if (step >= 2 && (!cur.pyramidTriggered || cur.pyramid2AlertSent || cur.pyramid2Triggered)) return null
+        val fmtPx = if (suggestedPx >= 1000.0) String.format(Locale.US, "%.2f", suggestedPx)
+        else if (suggestedPx >= 1.0) String.format(Locale.US, "%.4f", suggestedPx)
+        else String.format(Locale.US, "%.6f", suggestedPx)
+        val updated = if (step >= 2) {
+            cur.copy(
+                pyramid2AlertSent = true,
+                tradeAdvisory = "🚀 ПІРАМІДА 2 (+35%) готова @ $fmtPx — додай на біржі й натисни «Підтвердити Пір2»"
+            )
+        } else {
+            cur.copy(
+                pyramid1AlertSent = true,
+                tradeAdvisory = "🔥 ПІРАМІДА 1 (+50%) готова @ $fmtPx — додай на біржі й натисни «Підтвердити Пір1»"
+            )
+        }
         records[idx] = updated
         persistAllLocked()
         updated.copy()

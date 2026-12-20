@@ -63,6 +63,8 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
     private data class BtcContext(
         val bull: Boolean,
         val bear: Boolean,
+        val aboveEma50: Boolean,
+        val aboveEma200: Boolean,
         val r3: Double,
         val r24: Double,
         val er72: Double,
@@ -168,30 +170,36 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
         val closed = extractCompletedBars(btc1h, 3_600_000L, nowMs)
         val ctx = detectBtcContext(closed)
         val erStr = String.format(Locale.US, "%.2f", ctx.er72)
-        val lbl = when (ctx.m3State) {
-            "BULL" -> "🟢 БИЧИЙ ТРЕНД (ER72=$erStr) → Q2 LONG ×1.25 • S1 пауза"
-            "BEAR" -> "🔴 ВЕДМЕЖИЙ ТРЕНД (ER72=$erStr) → S1 SHORT ×1.25 • Q2 пауза"
+        val lbl = when {
+            ctx.m3State == "BULL" -> "🟢 БИЧИЙ ТРЕНД (ER72=$erStr) → Q2 LONG ×1.25 • S1 пауза"
+            ctx.m3State == "BEAR" -> "🔴 ВЕДМЕЖИЙ ТРЕНД (ER72=$erStr) → S1 SHORT ×1.25 • Q2 пауза"
+            ctx.bull -> "⚖️ БОКОВИК вище EMA (ER72=$erStr) → S1 і Q2 пауза"
             else -> "⚖️ БОКОВИК (ER72=$erStr) → S1 SHORT ×1.00 • Q2 пауза"
         }
         return M3MarketState(
             state = ctx.m3State,
             er72 = ctx.er72,
-            btcAboveEma50 = ctx.bull,
-            btcAboveEma200 = ctx.bull,
+            btcAboveEma50 = ctx.aboveEma50,
+            btcAboveEma200 = ctx.aboveEma200,
             labelUk = lbl
         )
     }
 
     private fun detectBtcContext(closedBtc: List<Candle>): BtcContext {
         if (closedBtc.size < 73) {
-            return BtcContext(bull = false, bear = false, r3 = 0.0, r24 = 0.0, er72 = 0.0, m3State = "SIDEWAYS", regime = "SIDEWAYS")
+            return BtcContext(
+                bull = false, bear = false, aboveEma50 = false, aboveEma200 = false,
+                r3 = 0.0, r24 = 0.0, er72 = 0.0, m3State = "SIDEWAYS", regime = "SIDEWAYS"
+            )
         }
         val n = closedBtc.size
         val c = closedBtc.last().close.coerceAtLeast(1e-6)
         val ema50 = calcEma(closedBtc, 50)
         val ema200 = calcEma(closedBtc, min(200, n - 1))
 
-        val bull = c > ema200 && c > ema50
+        val above50 = c > ema50
+        val above200 = c > ema200
+        val bull = above200 && above50
         val bear = c < ema200 && c < ema50
         val r3 = ln(c / closedBtc[max(0, n - 4)].close.coerceAtLeast(1e-6))
         val r24 = ln(c / closedBtc[max(0, n - 25)].close.coerceAtLeast(1e-6))
@@ -210,7 +218,10 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
             er72 >= 0.20 && bear -> "BEAR"
             else -> "SIDEWAYS"
         }
-        return BtcContext(bull = bull, bear = bear, r3 = r3, r24 = r24, er72 = er72, m3State = m3State, regime = m3State)
+        return BtcContext(
+            bull = bull, bear = bear, aboveEma50 = above50, aboveEma200 = above200,
+            r3 = r3, r24 = r24, er72 = er72, m3State = m3State, regime = m3State
+        )
     }
 
     /**
@@ -298,7 +309,7 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
         // Raw S1 breakdown confirmed -> notify 4h market breadth counter BEFORE Anti-Oversold filter!
         onRawS1Breakdown?.invoke()
 
-        // Forensic Anti-Oversold 4H Guard (v28.7): block capitulation bottom shorts (RSI_4H < 30 or dist_EMA50_4H <= -10%)
+        // Forensic Anti-Oversold 4H Guard (v28.8): block capitulation bottom shorts (RSI_4H < 30 or dist_EMA50_4H <= -10%)
         val rsi4h = calcRsiWilder(closed4h, 14)
         val distE50Pct = ((c4 / max(e50, 1e-9)) - 1.0) * 100.0
         if (rsi4h < 30.0 || distE50Pct <= -10.0) return null
@@ -363,7 +374,7 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
     ): EngineCandidate? {
         val topRank = dynamicTop10Ranks[symbol] ?: return null
         if (btcCtx.bear || closed4h.size < 50) return null
-        // M3 Regime Core Gate (v28.7): Q2_LONG_BO fires ONLY in confirmed BULL (ER72 >= 0.20, BTC > EMA50 & EMA200)
+        // M3 Regime Core Gate (v28.8): Q2_LONG_BO fires ONLY in confirmed BULL (ER72 >= 0.20, BTC > EMA50 & EMA200)
         if (regimeRouterEnabled && btcCtx.m3State != "BULL") return null
         // Forensic Guard #1: Block solo alt pumps when BTC 24h <= +0.5% (PF 0.53 / -0.283R in BOTH 2024-25 & 2026!)
         val btcRet24Pct = (kotlin.math.exp(btcCtx.r24) - 1.0) * 100.0
@@ -487,8 +498,11 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
         val session = detectCurrentSession(nowMs)
         val btcCtx = detectBtcContext(closedBtc)
 
+        val fundCycleH = (ticker?.fundingCycleHours ?: 8).coerceIn(1, 24)
+        val normFundingBps8h = (ticker?.fundingRate ?: 0.0) * 10_000.0 * (8.0 / fundCycleH.toDouble())
+
         val picked = (if (settings.engineS1ShortEnabled) evaluateS1Short(closed4h, close, livePrice, altAtrPct, btcCtx, nowMs, settings.useMarketEntry, onRawS1Breakdown) else null)
-            ?: (if (settings.engineQ2LongEnabled) evaluateQ2LongBo(normSym, closed4h, livePrice, btcCtx, (ticker?.fundingRate ?: 0.0) * 10_000.0, dynamicTop10RanksQ2, btcDailyBull, settings.regimeRouterEnabled, nowMs) else null)
+            ?: (if (settings.engineQ2LongEnabled) evaluateQ2LongBo(normSym, closed4h, livePrice, btcCtx, normFundingBps8h, dynamicTop10RanksQ2, btcDailyBull, settings.regimeRouterEnabled, nowMs) else null)
             ?: return null
 
         val btcClose = closedBtc.lastOrNull()?.close ?: 1.0
@@ -518,9 +532,9 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
         val bePx = if (isLong) picked.entryPx * 1.0006 else picked.entryPx * 0.9994
         val activeRegime = btcCtx.m3State
         val noteTxt = when {
-            picked.strategy == "Q2_LONG_BO" -> "🔭 Q2 PRO v28.7 • M3 BULL • трейл 2.6 ATR • Пір +0.5R • TS 24h"
-            settings.pyramidEnabled -> "🔥 S1 G-Core v28.7 • Піраміда +0.5R на +1.8R (SL у БУ)"
-            else -> "⚡ S1 G-Core v28.7 • Вільний трейл 2.6 ATR"
+            picked.strategy == "Q2_LONG_BO" -> "🔭 Q2 PRO v28.8 • M3 BULL • трейл 2.6 ATR • Пір +0.5R • TS 24h"
+            settings.pyramidEnabled -> "🔥 S1 G-Core v28.8 • Піраміда +0.5R на +1.8R (SL у БУ)"
+            else -> "⚡ S1 G-Core v28.8 • Вільний трейл 2.6 ATR"
         }
 
         return SignalRecord(
@@ -543,7 +557,7 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
             breakevenPrice = bePx,
             activeSlPrice = picked.slPrice,
             structuralConfluence = picked.rankScore,
-            fundingBps = (ticker?.fundingRate ?: 0.0) * 10_000.0,
+            fundingBps = normFundingBps8h,
             nextFundingTime = ticker?.nextFundingTime ?: 0L,
             btcCorr24 = btcMetrics.corr24,
             btcCorr72 = btcMetrics.corr72,
@@ -585,7 +599,7 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
 
     fun exportExperienceBundle(journal: SignalJournal, settings: AppSettings): String = synchronized(lock) {
         JSONObject().apply {
-            put("bundleVersion", "v28.7_UNIFIED_PRO")
+            put("bundleVersion", "v28.8_UNIFIED_PRO")
             put("exportedAt", System.currentTimeMillis())
             put("stats", journal.getSummaryStats(settings))
             put("journal", journal.toJsonArray())

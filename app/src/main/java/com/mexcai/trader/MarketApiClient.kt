@@ -193,6 +193,7 @@ class MarketApiClient {
 
 
     @Volatile private var lastTradFiCatalogSyncMs: Long = 0L
+    @Volatile private var mexcFundingCycles: Map<String, Int> = emptyMap()
 
     /**
      * Dynamically fetches MEXC Futures contract/detail catalog (cached 6h) and extracts every
@@ -210,12 +211,15 @@ class MarketApiClient {
             val root = JSONObject(raw)
             val arr = root.optJSONArray("data") ?: return AssetFilter.dynamicTradFiCount()
             val found = HashSet<String>()
+            val cycles = HashMap<String, Int>()
             val tradfiKeywords = listOf("tradfi", "stock", "equit", "etf", "commodit", "forex", "metal", "index", "pre-ipo", "pre_ipo")
             for (i in 0 until arr.length()) {
                 val item = arr.optJSONObject(i) ?: continue
                 val mSym = item.optString("symbol", "")
                 if (!mSym.endsWith("_USDT")) continue
                 val normSym = mSym.replace("_", "").uppercase(Locale.US)
+                val cyc = item.optInt("collectCycle", item.optInt("fundingInterval", 8))
+                if (cyc in 1..24) cycles[normSym] = cyc
                 if (normSym == "SPXUSDT") continue // SPX6900 crypto token
                 val platesSb = StringBuilder()
                 val cpArr = item.optJSONArray("conceptPlate")
@@ -233,6 +237,9 @@ class MarketApiClient {
             }
             if (found.isNotEmpty()) {
                 AssetFilter.updateDynamicTradFi(found)
+            }
+            if (cycles.isNotEmpty()) {
+                mexcFundingCycles = cycles
             }
             lastTradFiCatalogSyncMs = now
             AssetFilter.dynamicTradFiCount()
@@ -270,6 +277,7 @@ class MarketApiClient {
                         val vol24 = item.optDouble("amount24", item.optDouble("volume24", 0.0))
                         val riseFall = item.optDouble("riseFallRate", 0.0) * 100.0
                         if (holdVol > 0.0) recordOiSample(normSym, holdVol, now, ExchangeConfig.MEXC)
+                        val cycH = item.optInt("collectCycle", 0).takeIf { it in 1..24 } ?: (mexcFundingCycles[normSym] ?: 8)
                         result[normSym] = TickerSnapshot(
                             symbol = normSym,
                             mexcSymbol = mSym,
@@ -278,7 +286,8 @@ class MarketApiClient {
                             nextFundingTime = estimateNextFundingUtc(),
                             openInterest = holdVol,
                             volume24h = vol24,
-                            change24hPct = riseFall
+                            change24hPct = riseFall,
+                            fundingCycleHours = cycH
                         )
                     }
                 }
@@ -328,6 +337,7 @@ class MarketApiClient {
                         val vol24 = item.optString("turnover24h", "0").toDoubleOrNull() ?: 0.0
                         val chgPct = (item.optString("price24hPcnt", "0").toDoubleOrNull() ?: 0.0) * 100.0
                         if (oi > 0.0) recordOiSample(sym, oi, now, ExchangeConfig.BYBIT)
+                        val bybCyc = item.optString("fundingIntervalHour", "8").toIntOrNull()?.coerceIn(1, 24) ?: 8
                         result[sym] = TickerSnapshot(
                             symbol = sym,
                             mexcSymbol = sym,
@@ -336,7 +346,8 @@ class MarketApiClient {
                             nextFundingTime = nextFt,
                             openInterest = oi,
                             volume24h = vol24,
-                            change24hPct = chgPct
+                            change24hPct = chgPct,
+                            fundingCycleHours = bybCyc
                         )
                     }
                 }
@@ -780,7 +791,8 @@ class MarketApiClient {
                     nextFundingTime = estimateNextFundingUtc(),
                     openInterest = item.optDouble("holdVol", 0.0),
                     volume24h = item.optDouble("amount24", item.optDouble("volume24", 0.0)),
-                    change24hPct = item.optDouble("riseFallRate", 0.0) * 100.0
+                    change24hPct = item.optDouble("riseFallRate", 0.0) * 100.0,
+                    fundingCycleHours = item.optInt("collectCycle", 0).takeIf { it in 1..24 } ?: (mexcFundingCycles[normSym] ?: 8)
                 )
             } catch (_: Exception) { null }
         }
@@ -802,7 +814,8 @@ class MarketApiClient {
                         ?: estimateNextFundingUtc(),
                     openInterest = item.optString("openInterest", "0").toDoubleOrNull() ?: 0.0,
                     volume24h = item.optString("turnover24h", "0").toDoubleOrNull() ?: 0.0,
-                    change24hPct = (item.optString("price24hPcnt", "0").toDoubleOrNull() ?: 0.0) * 100.0
+                    change24hPct = (item.optString("price24hPcnt", "0").toDoubleOrNull() ?: 0.0) * 100.0,
+                    fundingCycleHours = item.optString("fundingIntervalHour", "8").toIntOrNull()?.coerceIn(1, 24) ?: 8
                 )
             } catch (_: Exception) { null }
         }
@@ -824,7 +837,8 @@ class MarketApiClient {
                     nextFundingTime = prev?.nextFundingTime ?: estimateNextFundingUtc(),
                     openInterest = prev?.openInterest ?: 0.0,
                     volume24h = obj.optString("quoteVolume", "0").toDoubleOrNull() ?: 0.0,
-                    change24hPct = obj.optString("priceChangePercent", "0").toDoubleOrNull() ?: 0.0
+                    change24hPct = obj.optString("priceChangePercent", "0").toDoubleOrNull() ?: 0.0,
+                    fundingCycleHours = prev?.fundingCycleHours ?: 8
                 )
             } catch (_: Exception) { null }
         }

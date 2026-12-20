@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>MEXC AI Trader v28.7 — S1 G-Core</title>
+<title>MEXC AI Trader v28.8 — S1 G-Core</title>
 <style>
   :root {
     /* Theme 1 Dark: Carbon TradingView */
@@ -482,7 +482,7 @@
     background: rgba(255,82,99,0.14); border: 1.2px solid var(--red); color: var(--red);
   }
 
-  /* === v28.7 M3 Dual-Engine PRO UI === */
+  /* === v28.8 M3 Dual-Engine PRO UI === */
   .alarm-bar {
     display: none; align-items: center; justify-content: space-between; gap: 8px;
     padding: 10px 12px; border-radius: 13px; margin-bottom: 10px;
@@ -564,7 +564,7 @@
   <div class="brand">
     <div class="brand-logo">⚡</div>
     <span id="brandTitleTxt">MEXC AI</span>
-    <span class="ver-chip" id="verLbl">v28.7</span>
+    <span class="ver-chip" id="verLbl">v28.8</span>
   </div>
   <div class="row" style="gap:5px">
     <button class="theme-toggle-btn" id="themeQuickBtn" onclick="toggleBothThemes()" title="Темна / Світла тема">🌙</button>
@@ -578,7 +578,7 @@
   <div class="card">
     <div class="between" style="margin-bottom:8px">
       <div style="min-width:0;flex:1;padding-right:6px">
-        <div class="card-title" style="margin-bottom:2px">⚡ M3 + S1/Q2 PRO + 2-Step Pyr v28.7</div>
+        <div class="card-title" style="margin-bottom:2px">⚡ M3 + S1/Q2 PRO + 2-Step Pyr v28.8</div>
         <div class="muted" id="scanStatusTxt">Готовий до запуску</div>
       </div>
       <span class="pill" id="thrPill">2.50%</span>
@@ -703,7 +703,7 @@
     </div>
   </div>
 
-  <!-- Clean v28.7 Risk Telemetry Strip -->
+  <!-- Clean v28.8 Risk Telemetry Strip -->
   <div class="risk-strip">
     <div class="risk-chip">🎯 Ризик-слоти: <b id="rkSlots" style="color:var(--blue)">0/4</b></div>
     <div class="risk-chip">🌊 Шир4h: <b id="rkBreadth" style="color:var(--amber)">0/3</b></div>
@@ -944,7 +944,7 @@
 
   <div class="card">
     <div class="card-title">🔄 Оновлення з телефону (GitHub Releases OTA)</div>
-    <div class="muted" id="otaStatusTxt">Поточна версія: v28.7</div>
+    <div class="muted" id="otaStatusTxt">Поточна версія: v28.8</div>
     <div class="row" style="margin-top:8px">
       <button class="btn-blue" style="flex:1" onclick="checkOta()">🔄 Перевірити оновлення</button>
       <button class="btn-green" id="otaInstallBtn" style="display:none;flex:1" onclick="installOta()">⬇ Завантажити APK</button>
@@ -953,7 +953,7 @@
   </div>
 
   <div class="card">
-    <div class="card-title">⚙️ Налаштування S1 G-Core v28.7, Ризик і Telegram</div>
+    <div class="card-title">⚙️ Налаштування S1 G-Core v28.8, Ризик і Telegram</div>
     <label>🏛 Активна біржа (перемикає API, WebSocket, монети і віджет)</label>
     <select id="setExchange" onchange="selectExchange(this.value)">
       <option value="MEXC">MEXC Futures (Web/App 0% Maker)</option>
@@ -989,7 +989,7 @@
 
     <!-- 3-Engine Core Switches -->
     <div style="margin-top:10px;padding:9px;background:rgba(56,189,248,0.06);border:1px solid rgba(56,189,248,0.28);border-radius:11px">
-      <div style="font-weight:800;font-size:12px;color:var(--blue);margin-bottom:4px">🎯 Ядро стратегій v28.7 (M3 + Варіант #2 + 2-крок Піраміда)</div>
+      <div style="font-weight:800;font-size:12px;color:var(--blue);margin-bottom:4px">🎯 Ядро стратегій v28.8 (M3 + Варіант #2 + 2-крок Піраміда)</div>
       <div class="switch-row">
         <span style="font-weight:700">📉 S1_SHORT (×1.15 • Anti-OS + Хвіст4H B2 • ≥$10M • Шир4h≥3)</span>
         <input type="checkbox" id="setEngS1" checked />
@@ -1086,7 +1086,7 @@
       <label>Стандарт частки нового прибутку в роботу (решта → у Сейф)</label>
       <select id="setWeeklyShare">
         <option value="25">25% у роботу / 75% у Сейф (консервативно)</option>
-        <option value="50" selected>50% у роботу / 50% у Сейф (⭐ стандарт v28.7)</option>
+        <option value="50" selected>50% у роботу / 50% у Сейф (⭐ стандарт v28.8)</option>
         <option value="100">100% у роботу / 0% у Сейф (макс. розгін)</option>
       </select>
 
@@ -1636,6 +1636,24 @@ function toggleEngineUi(engine) {
   callBridge("toggleEngine", engine, nextOn);
 }
 
+function quickConfirmPyramid(id, step, defaultPx) {
+  const sig = (appState && appState.signals || []).find(s => s.id === id);
+  const pxDef = Number(defaultPx || (sig && (sig.livePrice || sig.entryPrice)) || 0);
+  const sym = sig ? sig.symbol : "";
+  const lbl = step >= 2 ? "🚀 Підтвердити Піраміду 2 (+35%)" : "🔥 Підтвердити Піраміду 1 (+50%)";
+  openPriceModal({
+    title: `${lbl} — ${sym}`,
+    subtitle: "Фактична ціна добору позиції на біржі (додасться в розрахунок PnL):",
+    defaultPrice: pxDef,
+    btnClass: "btn-amber",
+    btnLabel: lbl,
+    quickPrices: [{ lbl: "Live", val: pxDef }],
+    onConfirm: (px) => {
+      callBridge("confirmPyramid", id, Number(step || 1), Number(px || pxDef));
+    }
+  });
+}
+
 function quickPartialTp(id, step, price) {
   callBridge("confirmPartialTp", id, Number(step || 1), Number(price || 0));
 }
@@ -1737,7 +1755,7 @@ function renderState() {
   const st = appState.journalStats || {};
   const set = appState.settings || {};
 
-  document.getElementById("verLbl").textContent = "v" + (appState.appVersion || "28.7");
+  document.getElementById("verLbl").textContent = "v" + (appState.appVersion || "28.8");
   updateExchangeBrandingUi(appState.exchange || set.exchange || "MEXC");
   document.getElementById("sessPill").textContent = appState.currentSession || "--";
 
@@ -1991,7 +2009,7 @@ function renderState() {
     const tRaw = set.pcAuthToken || "";
     pcTokEl.textContent = tRaw ? (tRaw.slice(0, 6) + "••••" + tRaw.slice(-4)) : "--";
   }
-  document.getElementById("otaStatusTxt").textContent = "Поточна версія: v" + (appState.appVersion || "28.7");
+  document.getElementById("otaStatusTxt").textContent = "Поточна версія: v" + (appState.appVersion || "28.8");
 
   const sel = document.getElementById("chartSymbol");
   const wl = (set.watchlistCsv || "ETHUSDT,SOLUSDT,XRPUSDT,DOGEUSDT,SUIUSDT").split(",").filter(Boolean);
@@ -2115,6 +2133,10 @@ function renderState() {
             : `<button class="btn-red" onclick="quickExit('${s.id}', ${s.livePrice || s.entryPrice})">🏁 Вийшов</button>`}
           <button class="btn-ghost" onclick="callBridge('copyToClipboard', '${s.marketEntry ? fmtP(activeSl) : fmtP(s.makerEntryPrice)}')">${s.marketEntry ? "📋 Копія SL" : "📋 Копія Maker"}</button>
         </div>
+        ${s.userEntered && s.status === "ACTIVE_USER" && s.pyramid1AlertSent && !s.pyramidTriggered
+          ? `<button class="btn-amber btn-full" style="margin-top:7px" onclick="quickConfirmPyramid('${s.id}', 1, ${s.livePrice || s.entryPrice})">🔥 Підтвердити Пір1 (+50% • додав на біржі)</button>` : ""}
+        ${s.userEntered && s.status === "ACTIVE_USER" && s.pyramidTriggered && s.pyramid2AlertSent && !s.pyramid2Triggered
+          ? `<button class="btn-amber btn-full" style="margin-top:7px" onclick="quickConfirmPyramid('${s.id}', 2, ${s.livePrice || s.entryPrice})">🚀 Підтвердити Пір2 (+35% • додав на біржі)</button>` : ""}
       </div>`;
     }).join("");
   }

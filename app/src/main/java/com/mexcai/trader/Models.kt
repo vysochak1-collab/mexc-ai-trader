@@ -92,7 +92,7 @@ object ExchangeConfig {
 }
 
 object AssetFilter {
-    // Note: SPXUSDT (SPX6900 crypto token) is intentionally NOT blocked! SPX500USDT / US500USDT are blocked.
+    // Note: SPXUSDT, CVXUSDT, DIAUSDT, GASUSDT are real crypto tokens and are intentionally NOT blocked!
     val EXCLUDED_TRADFI = setOf(
         "PAXGUSDT", "XAUTUSDT", "USDCUSDT", "FDUSDUSDT", "TUSDUSDT", "USDPUSDT",
         "DAIUSDT", "EURUSDT", "GBPUSDT", "AUDUSDT", "JPYUSDT", "XAGUSDT", "USTCUSDT",
@@ -100,14 +100,14 @@ object AssetFilter {
         "UK100USDT", "GER40USDT", "EU50USDT", "FRA40USDT", "JPN225USDT", "HK50USDT", "CN50USDT",
         "KOSPIUSDT", "AU200USDT", "TW50USDT", "DXYUSDT",
         "USOILUSDT", "UKOILUSDT", "WTIUSDT", "BRENTUSDT", "CLUSDT", "BZUSDT",
-        "NATGASUSDT", "NGASUSDT", "NGUSDT", "GASUSDT",
+        "NATGASUSDT", "NGASUSDT", "NGUSDT",
         "XPTUSDT", "XPDUSDT", "GOLDUSDT", "SILVERUSDT", "COPPERUSDT", "ALUMINUMUSDT",
         "NICKELUSDT", "ZINCUSDT", "LEADUSDT", "TINUSDT", "PLATINUMUSDT", "PALLADIUMUSDT",
         "BTCSTUSDT", "BTCDOMUSDT", "DEFIUSDT",
         // Tokenized US/Asia Equities, ETFs & Pre-IPO Perps
         "NVIDIAUSDT", "NVDAUSDT", "NVDUSDT", "NVDLUSDT", "TSLAUSDT", "TESLAUSDT", "AAPLUSDT", "MSFTUSDT", "AMZNUSDT",
         "METAUSDT", "GOOGLUSDT", "GOOGUSDT", "COINUSDT", "COINBASEUSDT", "MSTRUSDT", "NFLXUSDT",
-        "AMDUSDT", "PLTRUSDT", "QQQUSDT", "SPYUSDT", "IVVUSDT", "VOOUSDT", "TLTUSDT", "DIAUSDT", "IWMUSDT",
+        "AMDUSDT", "PLTRUSDT", "QQQUSDT", "SPYUSDT", "IVVUSDT", "VOOUSDT", "TLTUSDT", "IWMUSDT",
         "GLDUSDT", "SLVUSDT", "ARKKUSDT", "SOXXUSDT", "SMHUSDT", "XLFUSDT", "XLEUSDT", "XLKUSDT", "EEMUSDT", "FXIUSDT", "EWJUSDT",
         "INTCUSDT", "HOODUSDT", "ROBINHOODUSDT",
         "KORUUSDT", "SOXLUSDT", "SOXSUSDT", "TQQQUSDT", "SQQQUSDT", "UVXYUSDT", "EWYUSDT",
@@ -118,7 +118,7 @@ object AssetFilter {
         "MRNAUSDT", "MUUSDT", "ORCLUSDT", "QCOMUSDT", "SAMSUNGUSDT", "SAMSUNGSUSDT", "TSMUSDT", "UNITREEUSDT",
         "WDCUSDT", "ASMLUSDT", "BABAUSDT", "UBERUSDT", "JPMUSDT", "DISUSDT", "LMTUSDT",
         "UNHUSDT", "SNOWUSDT", "PFEUSDT", "BAUSDT", "GSUSDT", "VUSDT", "MAUSDT", "BRKBUSDT", "LLYUSDT",
-        "XOMUSDT", "CVXUSDT", "NKEUSDT", "MCDUSDT", "SBUXUSDT", "SHOPUSDT", "SQUSDT", "ABNBUSDT",
+        "XOMUSDT", "NKEUSDT", "MCDUSDT", "SBUXUSDT", "SHOPUSDT", "SQUSDT", "ABNBUSDT",
         "SNAPUSDT", "PINSUSDT", "RBLXUSDT", "SPOTUSDT", "DKNGUSDT", "ROKUUSDT", "ZMUSDT", "DOCUUSDT",
         "OKTAUSDT", "DDOGUSDT", "NETUSDT", "MDBUSDT", "ZSUSDT",
         "COSTUSDT", "WMTUSDT", "KOUSDT", "PEPUSDT", "CRWDUSDT", "PANWUSDT", "TXNUSDT",
@@ -147,7 +147,7 @@ object AssetFilter {
         return dynamicTradFi.contains(norm) ||
             EXCLUDED_TRADFI.contains(norm) ||
             norm.endsWith("STOCKUSDT") || norm.endsWith("ETFUSDT") ||
-            norm.endsWith("OILUSDT") || norm.endsWith("GASUSDT") ||
+            norm.endsWith("OILUSDT") ||
             norm.startsWith("XAU") || norm.startsWith("XAG") || norm.startsWith("USD") ||
             norm.startsWith("EUR") || norm.startsWith("GBP") || norm.startsWith("JPY")
     }
@@ -167,6 +167,14 @@ object AssetFilter {
         isDelisted(symbol) -> "DELISTED"
         else -> ""
     }
+}
+
+
+fun kyivTimeZone(): java.util.TimeZone {
+    val tz = java.util.TimeZone.getTimeZone("Europe/Kyiv")
+    if (!tz.id.equals("GMT", ignoreCase = true)) return tz
+    val legacy = java.util.TimeZone.getTimeZone("Europe/Kiev")
+    return if (!legacy.id.equals("GMT", ignoreCase = true)) legacy else java.util.TimeZone.getTimeZone("GMT+2")
 }
 
 data class Candle(
@@ -195,7 +203,8 @@ data class TickerSnapshot(
     val nextFundingTime: Long,
     val openInterest: Double,
     val volume24h: Double,
-    val change24hPct: Double
+    val change24hPct: Double,
+    val fundingCycleHours: Int = 8
 )
 
 data class SignalRecord(
@@ -279,6 +288,8 @@ data class SignalRecord(
     var exitWarnSent: Boolean = false,
     var setupRiskMult: Double = 1.0,
     var setupRiskTag: String = "",
+    var pyramid1AlertSent: Boolean = false,
+    var pyramid2AlertSent: Boolean = false,
     var pyramidTriggered: Boolean = false,
     var pyramidEntryPrice: Double = 0.0,
     var pyramid2Triggered: Boolean = false,
@@ -542,6 +553,8 @@ data class SignalRecord(
         put("exitWarnSent", exitWarnSent)
         put("setupRiskMult", setupRiskMult)
         put("setupRiskTag", setupRiskTag)
+        put("pyramid1AlertSent", pyramid1AlertSent)
+        put("pyramid2AlertSent", pyramid2AlertSent)
         put("pyramidTriggered", pyramidTriggered)
         put("pyramidEntryPrice", pyramidEntryPrice)
         put("pyramid2Triggered", pyramid2Triggered)
@@ -642,7 +655,9 @@ data class SignalRecord(
                 tp1AlertSent = o.optBoolean("tp1AlertSent", false),
                 tp2AlertSent = o.optBoolean("tp2AlertSent", false),
                 exitWarnSent = o.optBoolean("exitWarnSent", false),
-                pyramidTriggered = o.optBoolean("pyramidTriggered", false),
+                pyramid1AlertSent = o.optBoolean("pyramid1AlertSent", false),
+            pyramid2AlertSent = o.optBoolean("pyramid2AlertSent", false),
+            pyramidTriggered = o.optBoolean("pyramidTriggered", false),
                 pyramidEntryPrice = o.optDouble("pyramidEntryPrice", 0.0),
                 pyramidTriggeredAt = o.optLong("pyramidTriggeredAt", 0L),
                 tradeAdvisory = o.optString("tradeAdvisory", ""),

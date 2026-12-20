@@ -112,7 +112,8 @@ object AppRuntime {
                 fundingRate = if (snap.fundingRate != 0.0) snap.fundingRate else prev.fundingRate,
                 nextFundingTime = if (snap.nextFundingTime > 0L) snap.nextFundingTime else prev.nextFundingTime,
                 openInterest = if (snap.openInterest > 0.0) snap.openInterest else prev.openInterest,
-                volume24h = if (snap.volume24h > 0.0) snap.volume24h else prev.volume24h
+                volume24h = if (snap.volume24h > 0.0) snap.volume24h else prev.volume24h,
+                fundingCycleHours = if (prev.fundingCycleHours in 1..24) prev.fundingCycleHours else snap.fundingCycleHours
             )
         } else snap
     }
@@ -130,7 +131,8 @@ object AppRuntime {
                     fundingRate = if (snap.fundingRate != 0.0) snap.fundingRate else prev.fundingRate,
                     nextFundingTime = if (snap.nextFundingTime > 0L) snap.nextFundingTime else prev.nextFundingTime,
                     openInterest = if (snap.openInterest > 0.0) snap.openInterest else prev.openInterest,
-                    volume24h = if (snap.volume24h > 0.0) snap.volume24h else prev.volume24h
+                    volume24h = if (snap.volume24h > 0.0) snap.volume24h else prev.volume24h,
+                    fundingCycleHours = if (prev.fundingCycleHours in 1..24) prev.fundingCycleHours else snap.fundingCycleHours
                 )
             } else snap
             latestTickers[snap.symbol] = merged
@@ -254,6 +256,30 @@ object AppRuntime {
         journal.resetDailyLossCap()
         lastScanStatus = "🛑 Денний стоп-ліміт скинуто — торгівлю відновлено"
         notifyListeners()
+    }
+
+
+    fun confirmUserPyramid(signalId: String, step: Int, fillPrice: Double): SignalRecord? {
+        val cur = journal.findById(signalId) ?: return null
+        val px = if (fillPrice.isFinite() && fillPrice > 0.0) fillPrice
+        else getTicker(cur.symbol)?.lastPrice?.takeIf { it > 0.0 } ?: cur.entryPrice
+        val updated = if (step >= 2) {
+            journal.markPyramid2Triggered(signalId, px)
+        } else {
+            journal.markPyramidTriggered(signalId, px)
+        } ?: return null
+        val settings = prefs.load()
+        ioExecutor.execute {
+            val stepLbl = if (step >= 2) "ПІРАМІДА 2 (+35%)" else "ПІРАМІДА 1 (+50%)"
+            val pxStr = if (px >= 1000.0) String.format(Locale.US, "%.2f", px) else if (px >= 1.0) String.format(Locale.US, "%.4f", px) else String.format(Locale.US, "%.6f", px)
+            telegram.sendTradeAdvisory(
+                settings, updated,
+                "✅ ПІДТВЕРДЖЕНО $stepLbl: ${updated.symbol} (${updated.direction})",
+                "Добір зафіксовано в журналі по ціні <code>$pxStr</code> — тепер враховується у PnL."
+            )
+        }
+        notifyListeners()
+        return updated
     }
 
     fun confirmPartialTp(signalId: String, step: Int, fillPrice: Double): SignalRecord? {

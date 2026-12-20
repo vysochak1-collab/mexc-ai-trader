@@ -132,7 +132,7 @@ class FloatingSignalService : Service() {
         }
 
         titleText = TextView(this).apply {
-            text = "⚡ ${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI v28.7 S1+Q2"
+            text = "⚡ ${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI v28.8 S1+Q2"
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
@@ -264,14 +264,14 @@ class FloatingSignalService : Service() {
             visibility = View.GONE
             setOnClickListener {
                 val sig = currentSignal ?: return@setOnClickListener
-                val step = if (sig.tp1HitRecorded && sig.tp2Price > 0.0 && !sig.tp2HitRecorded) 2 else 1
-                val live = AppRuntime.getTicker(sig.symbol)?.lastPrice ?: if (step == 2) sig.tp2Price else sig.tp1Price
+                val step = if (sig.pyramidTriggered && !sig.pyramid2Triggered) 2 else 1
+                val live = AppRuntime.getTicker(sig.symbol)?.lastPrice ?: sig.entryPrice
                 AppRuntime.ioExecutor.execute {
-                    AppRuntime.confirmPartialTp(sig.id, step, live)
+                    AppRuntime.confirmUserPyramid(sig.id, step, live)
                     mainHandler.post {
                         Toast.makeText(
                             this@FloatingSignalService,
-                            if (step == 2) "💎 TP2 зафіксовано • SL під TP1" else "💰 TP1 зафіксовано • SL→БУ",
+                            if (step == 2) "🚀 Піраміду 2 (+35%) підтверджено" else "🔥 Піраміду 1 (+50%) підтверджено",
                             Toast.LENGTH_SHORT
                         ).show()
                         refreshOverlayData()
@@ -448,7 +448,17 @@ class FloatingSignalService : Service() {
             entryRow?.text = "Запустіть сканер у додатку"
             tp1Row?.visibility = View.GONE
             tp2Row?.visibility = View.GONE
+            val showPyr1Btn = sized.userEntered && sized.pyramid1AlertSent && !sized.pyramidTriggered
+        val showPyr2Btn = sized.userEntered && sized.pyramidTriggered && sized.pyramid2AlertSent && !sized.pyramid2Triggered
+        if (showPyr1Btn) {
+            partialTpBtn?.visibility = View.VISIBLE
+            partialTpBtn?.text = "🔥 Підтвердити Пір1 (+50%)"
+        } else if (showPyr2Btn) {
+            partialTpBtn?.visibility = View.VISIBLE
+            partialTpBtn?.text = "🚀 Підтвердити Пір2 (+35%)"
+        } else {
             partialTpBtn?.visibility = View.GONE
+        }
             tpRow?.text = ""
             slRow?.text = ""
             return
