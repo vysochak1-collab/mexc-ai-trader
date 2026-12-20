@@ -448,17 +448,7 @@ class FloatingSignalService : Service() {
             entryRow?.text = "Запустіть сканер у додатку"
             tp1Row?.visibility = View.GONE
             tp2Row?.visibility = View.GONE
-            val showPyr1Btn = sized.userEntered && sized.pyramid1AlertSent && !sized.pyramidTriggered
-        val showPyr2Btn = sized.userEntered && sized.pyramidTriggered && sized.pyramid2AlertSent && !sized.pyramid2Triggered
-        if (showPyr1Btn) {
-            partialTpBtn?.visibility = View.VISIBLE
-            partialTpBtn?.text = "🔥 Підтвердити Пір1 (+50%)"
-        } else if (showPyr2Btn) {
-            partialTpBtn?.visibility = View.VISIBLE
-            partialTpBtn?.text = "🚀 Підтвердити Пір2 (+35%)"
-        } else {
             partialTpBtn?.visibility = View.GONE
-        }
             tpRow?.text = ""
             slRow?.text = ""
             return
@@ -519,7 +509,17 @@ class FloatingSignalService : Service() {
         entryRow?.text = "${if (sized.marketEntry) "⚡ РИНОК (0.02%)" else "💰 ЛІМІТКА (0%)"}: ${fmtPrice(sized.makerEntryPrice)}  📋"
         tp1Row?.visibility = View.GONE
         tp2Row?.visibility = View.GONE
-        partialTpBtn?.visibility = View.GONE
+        val showPyr1Btn = sized.userEntered && sized.pyramid1AlertSent && !sized.pyramidTriggered
+        val showPyr2Btn = sized.userEntered && sized.pyramidTriggered && sized.pyramid2AlertSent && !sized.pyramid2Triggered
+        if (showPyr1Btn) {
+            partialTpBtn?.visibility = View.VISIBLE
+            partialTpBtn?.text = "🔥 Підтвердити Пір1 (+50%)"
+        } else if (showPyr2Btn) {
+            partialTpBtn?.visibility = View.VISIBLE
+            partialTpBtn?.text = "🚀 Підтвердити Пір2 (+35%)"
+        } else {
+            partialTpBtn?.visibility = View.GONE
+        }
 
         val slDistF = kotlin.math.abs(sized.makerEntryPrice - sized.slPrice).coerceAtLeast(sized.makerEntryPrice * 0.005)
         val isLF = sized.direction == "LONG"
