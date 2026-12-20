@@ -1,4 +1,4 @@
-name: "Build & Release MEXC AI Trader APK v28.7"
+name: "Build & Release MEXC AI Trader APK v28.8"
 
 on:
   push:
@@ -48,11 +48,11 @@ jobs:
             echo "source=Temporary Debug Key (додайте KEYSTORE_BASE64 у Secrets!)" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: "Compile Kotlin & Validate Resources (v28.7.${{ github.run_number }})"
+      - name: "Compile Kotlin & Validate Resources (v28.8.${{ github.run_number }})"
         run: |
           gradle :app:compileReleaseKotlin --no-daemon
 
-      - name: "Build Release APK (v28.7.${{ github.run_number }})"
+      - name: "Build Release APK (v28.8.${{ github.run_number }})"
         env:
           KEYSTORE_FILE: ${{ steps.keystore.outputs.ks_path }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -60,31 +60,30 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           gradle assembleRelease --no-daemon --stacktrace
-          APK_OUT="mexc-ai-trader-v28.7.${{ github.run_number }}.apk"
+          APK_OUT="mexc-ai-trader-v28.8.${{ github.run_number }}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$APK_OUT"
           ls -lh "$APK_OUT"
 
       - name: "Upload APK Artifact"
         uses: actions/upload-artifact@v4
         with:
-          name: mexc-ai-trader-apk-v28.7.${{ github.run_number }}
-          path: mexc-ai-trader-v28.7.${{ github.run_number }}.apk
+          name: mexc-ai-trader-apk-v28.8.${{ github.run_number }}
+          path: mexc-ai-trader-v28.8.${{ github.run_number }}.apk
           retention-days: 30
 
       - name: "Publish GitHub Release (Phone OTA Auto-Update)"
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v28.7.${{ github.run_number }}
-          name: "MEXC AI Trader v28.7.${{ github.run_number }} — M3 + Variant #2 + 2-Step Pyr + Coin-Memory 120d"
+          tag_name: v28.8.${{ github.run_number }}
+          name: "MEXC AI Trader v28.8.${{ github.run_number }} — Audit-Verified Patch (5 Fixes)"
           body: |
-            MEXC AI Trader v28.7.${{ github.run_number }} (M3 Regime + Варіант #2 + 2-крокова Піраміда + Coin-Memory 120д)
-            - Адаптивна пам'ять по монетах Coin-Memory (Global, 120д / 2 SL підряд, налаштовується 30..365д):
-              • Якщо конкретна монета зловила 2 стопи підряд у вікні 120 днів (pnlR <= -0.25) — автоматично ставиться на паузу (віддаючи слоти чистим монетам)
-              • Живий список монет на паузі та залишок днів у вкладці Журнал; скидається кнопкою «Скинути DD/3-SL»
-              • За 3-річним тестом (5.53 млн свічок MEXC): PF 2.28 -> 2.44 (стрес), просадка -25.4% -> -23.8%, +24% до підсумку
-            - Ядро стану ринку M3 (BTC 1H ER72 >= 0.20 + EMA50/200): BULL -> Q2 ×1.25 | BEAR -> S1 ×1.25 | SIDEWAYS -> S1 ×1.00
-            - S1_SHORT G-Core + Anti-Oversold (RSI_4H >= 30, Dist > -10%) + B2 м'який хвіст 4H (<15% -> ×0.60, 15..30% -> ×1.20)
-            - Q2_LONG_BO PRO (Динам. Топ-10, M3 BULL, BTC24 > +0.5%, Fund <= +0.8bp, Dist < 12%) + Q5 ранг + Q4 м'який ризик + Тайм-стоп 24h
-            - 2-крокова безризикова Піраміда (+50%@1.8R у БУ + +35%@3.5R при трейлі >=+1R) + очищений інтерфейс і повна безпека
+            MEXC AI Trader v28.8.${{ github.run_number }} (Технічний патч за незалежним аудитом V287Tests)
+            - Виправлено 5 зауважень із незалежного набору тестів V287Tests:
+              1) Чесний підпис M3 у боковику вище EMA50/EMA200 («БОКОВИК вище EMA → S1 і Q2 пауза») + точні прапори btcAboveEma50 / btcAboveEma200
+              2) Нормалізація фандингу Q2 (і обліку фандингу PnL) до 8-годинного еквіваленту через fundingCycleHours (MEXC collectCycle / Bybit fundingIntervalHour)
+              3) Розблоковано справжні крипто-токени CVXUSDT, DIAUSDT, GASUSDT (прибрано помилкове правило endsWith("GASUSDT"))
+              4) Ручне підтвердження Піраміди 1 (+50%) та Піраміди 2 (+35%) для реальних угод користувача (журнал більше не завищує PnL, якщо добір не зроблено на біржі)
+              5) Безпечний fallback часового поясу kyivTimeZone(): Europe/Kyiv -> Europe/Kiev -> GMT+2 (для старих Android tzdata)
+            - Очищено залишкові старі мітки TP1/TP2 у PC Bridge та збережено повне ядро v28.7 (M3 + S1 Anti-OS/B2 + Q2 Q5/Q4/TS24 + 2-крокова Піраміда + Coin-Memory 120д + Повна безпека)
             - Підпис: ${{ steps.keystore.outputs.source }}
-          files: mexc-ai-trader-v28.7.${{ github.run_number }}.apk
+          files: mexc-ai-trader-v28.8.${{ github.run_number }}.apk
