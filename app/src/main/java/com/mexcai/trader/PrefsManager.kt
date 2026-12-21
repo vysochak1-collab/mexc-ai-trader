@@ -46,7 +46,47 @@ class PrefsManager(context: Context) {
 
     fun load(): AppSettings {
         val exchange = ExchangeConfig.normalize(prefs.getString("exchange", ExchangeConfig.MEXC))
-        if (!prefs.getBoolean("migratedV287CoinMemory120d", false)) {
+        if (!prefs.getBoolean("migratedV289Pro3Autonomous", false)) {
+            val wlKey = watchlistKey(exchange)
+            val existingDep = prefs.getFloat("depositUsdt", 1000.0f).toDouble().coerceIn(10.0, 10_000_000.0)
+            val existingHwm = prefs.getFloat("hwmDepositUsdt", existingDep.toFloat()).toDouble().coerceAtLeast(existingDep)
+            val tok = ensurePcAuthToken()
+            prefs.edit()
+                .putFloat("maxRiskPct", 1.50f)
+                .putFloat("maxMarginPctPerTrade", 30.0f)
+                .putInt("maxSlots", 4)
+                .putInt("maxSameDir", 4)
+                .putInt("dailyTarget", 6)
+                .putBoolean("engineS1ShortEnabled", true)
+                .putBoolean("engineQ2LongEnabled", true)
+                .putBoolean("useMarketEntry", true)
+                .putInt("minS1Breadth4h", 3)
+                .putBoolean("regimeRouterEnabled", true)
+                .putFloat("minVolume24hUsd", 5_000_000f)
+                .putBoolean("ddBrakeEnabled", false)
+                .putBoolean("engine3SlGuardEnabled", true)
+                .putBoolean("coinMemoryEnabled", false)
+                .putBoolean("beSlotUnlockEnabled", true)
+                .putBoolean("pyramidEnabled", false)
+                .putBoolean("trailingStopEnabled", true)
+                .putBoolean("macroNewsGuardEnabled", true)
+                .putBoolean("fundingInPnlEnabled", true)
+                .putBoolean("excludeTradFi", true)
+                .putBoolean("hotCoinsEnabled", true)
+                .putInt("hotCoinsLimit", 150)
+                .putBoolean("pcBroadcastEnabled", false)
+                .putString("pcAuthToken", tok)
+                .putBoolean("weeklyAutoCompoundEnabled", true)
+                .putFloat("weeklyCompoundSharePct", 50.0f)
+                .putFloat("hwmDepositUsdt", existingHwm.toFloat())
+                .putFloat("dailyLossCapR", 4.0f)
+                .putFloat("dailyLossCapPct", 10.0f)
+                .putString(wlKey, ExchangeConfig.defaultWatchlist(exchange))
+                .putBoolean("migratedV287CoinMemory120d", true)
+                .putBoolean("migratedV289Pro3Autonomous", true)
+                .apply()
+        }
+        if (false && !prefs.getBoolean("migratedV287CoinMemory120d", false)) {
             val wlKey = watchlistKey(exchange)
             val existingDep = prefs.getFloat("depositUsdt", 1000.0f).toDouble().coerceIn(10.0, 10_000_000.0)
             val existingHwm = prefs.getFloat("hwmDepositUsdt", existingDep.toFloat()).toDouble().coerceAtLeast(existingDep)
@@ -114,31 +154,31 @@ class PrefsManager(context: Context) {
             depositUsdt = dep,
             vaultUsdt = prefs.getFloat("vaultUsdt", 0.0f).toDouble().coerceIn(0.0, 100_000_000.0),
             hwmDepositUsdt = hwm,
-            maxRiskPct = prefs.getFloat("maxRiskPct", 2.50f).toDouble().coerceIn(0.25, 5.0),
+            maxRiskPct = prefs.getFloat("maxRiskPct", 1.50f).toDouble().coerceIn(0.25, 5.0),
             maxLeverage = prefs.getInt("maxLeverage", 20).coerceIn(1, 50),
             maxMarginPctPerTrade = prefs.getFloat("maxMarginPctPerTrade", 30.0f).toDouble().coerceIn(5.0, 50.0),
-            engineS1ShortEnabled = prefs.getBoolean("engineS1ShortEnabled", true),
-            engineQ2LongEnabled = prefs.getBoolean("engineQ2LongEnabled", true),
-            useMarketEntry = prefs.getBoolean("useMarketEntry", true),
-            minS1Breadth4h = prefs.getInt("minS1Breadth4h", 3).coerceIn(1, 10),
-            regimeRouterEnabled = prefs.getBoolean("regimeRouterEnabled", true),
-            ddBrakeEnabled = prefs.getBoolean("ddBrakeEnabled", false),
-            engine3SlGuardEnabled = prefs.getBoolean("engine3SlGuardEnabled", true),
-            coinMemoryEnabled = prefs.getBoolean("coinMemoryEnabled", true),
-            coinMemoryWindowDays = prefs.getInt("coinMemoryWindowDays", 120).coerceIn(30, 365),
-            coinMemoryMaxConsecSl = prefs.getInt("coinMemoryMaxConsecSl", 2).coerceIn(2, 5),
-            beSlotUnlockEnabled = prefs.getBoolean("beSlotUnlockEnabled", true),
-            pyramidEnabled = prefs.getBoolean("pyramidEnabled", true),
-            trailingStopEnabled = prefs.getBoolean("trailingStopEnabled", true),
+            engineS1ShortEnabled = true,
+            engineQ2LongEnabled = true,
+            useMarketEntry = true,
+            minS1Breadth4h = 3,
+            regimeRouterEnabled = true,
+            ddBrakeEnabled = false,
+            engine3SlGuardEnabled = true,
+            coinMemoryEnabled = false,
+            coinMemoryWindowDays = 120,
+            coinMemoryMaxConsecSl = 2,
+            beSlotUnlockEnabled = true,
+            pyramidEnabled = false,
+            trailingStopEnabled = true,
             dailyTarget = prefs.getInt("dailyTarget", 6).coerceIn(1, 25),
             maxSlots = prefs.getInt("maxSlots", 4).coerceIn(1, 10),
-            maxSameDir = prefs.getInt("maxSameDir", 2).coerceIn(1, 5),
-            strictMakerFill = prefs.getBoolean("strictMakerFill", true),
-            hotCoinsEnabled = prefs.getBoolean("hotCoinsEnabled", true),
-            hotCoinsLimit = prefs.getInt("hotCoinsLimit", 150).coerceIn(0, 200),
-            maxSpreadPct = prefs.getFloat("maxSpreadPct", 0.12f).toDouble().coerceIn(0.03, 0.50),
-            minVolume24hUsd = prefs.getFloat("minVolume24hUsd", 10_000_000f).toDouble().coerceIn(1_000_000.0, 200_000_000.0),
-            excludeTradFi = prefs.getBoolean("excludeTradFi", true),
+            maxSameDir = prefs.getInt("maxSameDir", 4).coerceIn(1, 5),
+            strictMakerFill = true,
+            hotCoinsEnabled = true,
+            hotCoinsLimit = 150,
+            maxSpreadPct = 0.12,
+            minVolume24hUsd = 5_000_000.0,
+            excludeTradFi = true,
             dailyLossCapEnabled = prefs.getBoolean("dailyLossCapEnabled", true),
             dailyLossCapR = prefs.getFloat("dailyLossCapR", 4.0f).toDouble().coerceIn(1.0, 12.0),
             dailyLossCapPct = prefs.getFloat("dailyLossCapPct", 10.0f).toDouble().coerceIn(1.0, 25.0),
@@ -168,6 +208,12 @@ class PrefsManager(context: Context) {
 
     fun setScannerRunningPersisted(running: Boolean) {
         prefs.edit().putBoolean("wasScannerRunning", running).apply()
+    }
+
+    fun getSpotSchmittOn(): Boolean = prefs.getBoolean("pro3SpotSchmittOn", false)
+
+    fun setSpotSchmittOn(on: Boolean) {
+        prefs.edit().putBoolean("pro3SpotSchmittOn", on).apply()
     }
 
     fun wasScannerRunning(): Boolean = prefs.getBoolean("wasScannerRunning", false)

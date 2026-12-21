@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>MEXC AI Trader v28.8 S1+Q2 PRO — PC Bridge & Mini-Widget</title>
+<title>MEXC AI Trader v28.9 PRO-3 Автопілот — PC Bridge & Mini-Widget</title>
 <style>
   :root {
     --bg: #0B0E14; --card: #131722; --card2: #1E222D; --surface: rgba(11,14,20,0.88);
@@ -89,7 +89,7 @@
 <div id="fullView">
   <div class="header">
     <div>
-      <h2 style="margin:0;font-size:19px" id="pcHeaderTitle">⚡ MEXC AI Trader v28.8 S1+Q2 PRO — PC Bridge</h2>
+      <h2 style="margin:0;font-size:19px" id="pcHeaderTitle">🤖 MEXC AI Trader v28.9 PRO-3 Автопілот — PC Bridge</h2>
       <div style="color:var(--muted);font-size:12px;margin-top:2px" id="connStatus">Підключення до телефону...</div>
     </div>
     <div class="row">
@@ -126,7 +126,7 @@
 
 <div id="miniOnlyView" style="display:none">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border)">
-    <b style="font-size:13px;color:var(--blue)" id="miniHeaderBrand">⚡ MEXC AI v28.8 S1+Q2 PRO</b>
+    <b style="font-size:13px;color:var(--blue)" id="miniHeaderBrand">🤖 MEXC AI v28.9 PRO-3</b>
     <span id="miniConnDot" style="font-size:11px;color:var(--green)">● LIVE</span>
   </div>
   <div id="miniOnlyBody"></div>
@@ -405,7 +405,7 @@ function buildMiniWidgetHtml(sig) {
       <span>🛑 Stop-Market (${sig.trailingSlActive ? "📈 Трейл 2.6" : (sig.slReason || "ATR")})</span><b>${fmtP(sig.activeSlPrice > 0 ? sig.activeSlPrice : sig.slPrice)} 📋</b>
     </div>
     <div style="display:flex;justify-content:space-between;background:#132038;padding:6px 9px;border-radius:8px;margin-bottom:7px;font-family:monospace;font-size:11px;color:#00E676">
-      <span>📈 БЕЗ ФІКС. TP • Трейл 2.6 ATR</span><b style="color:#FBBF24">${sig.pyramid2Triggered ? "✅ Пір1+2" : (sig.pyramidTriggered ? "🔥 Пір1 ON" : "2-крок Пір.")}</b>
+      <span>${(sig.strategy==="S1_SHORT" && Number(sig.tpPrice||0)>0) ? "🎯 TP 6.0R (Maker 0%)" : "🐢 БЕЗ ФІКС. TP • BE @ +2R"}</span><b style="color:#FBBF24">${(sig.strategy==="S1_SHORT" && Number(sig.tpPrice||0)>0) ? fmtP(sig.tpPrice) : "Don-10D Low"}</b>
     </div>
     ${sig.userEntered && sig.pyramid1AlertSent && !sig.pyramidTriggered ? `<button data-act="pyramid" data-step="1" data-id="${sig.id}" data-price="${livePx}" style="width:100%;margin-bottom:6px;padding:7px;border:none;border-radius:8px;background:linear-gradient(135deg,#FBBF24,#F59E0B);color:#1C1202;font-weight:800;cursor:pointer">🔥 Підтвердити Пір1 (+50%)</button>` : ""}
     ${sig.userEntered && sig.pyramidTriggered && sig.pyramid2AlertSent && !sig.pyramid2Triggered ? `<button data-act="pyramid" data-step="2" data-id="${sig.id}" data-price="${livePx}" style="width:100%;margin-bottom:6px;padding:7px;border:none;border-radius:8px;background:linear-gradient(135deg,#A78BFA,#7C3AED);color:#fff;font-weight:800;cursor:pointer">🚀 Підтвердити Пір2 (+35%)</button>` : ""}
@@ -511,7 +511,7 @@ function renderDashboard(force = false) {
   document.getElementById("pcWr").textContent = "Live WR: " + Number(st.winrate || 0).toFixed(1) + "%";
   document.getElementById("pcPf").textContent = "PF: " + Number(st.profitFactor || 0).toFixed(2);
   document.getElementById("pcSlots").textContent = `Ризик-слоти: ${st.openSlots || 0}/${set.maxSlots || 4}` + (st.openBeUnlocked ? ` (+${st.openBeUnlocked}🔓БУ)` : "") + ` • 24h: ${st.dailyCount24h || 0}/${set.dailyTarget || 6}`;
-  const m3p = state.m3State || {}; document.getElementById("pcShield").textContent = `🧭 M3: ${m3p.state || "SIDEWAYS"} (${Number(m3p.er72||0).toFixed(2)}) • 🌊 Шир4h: ${state.s1Breadth4h || 0}/${set.minS1Breadth4h || 3}`;
+  const sbTop = state.spotBarbell || {}; document.getElementById("pcShield").textContent = `🤖 Автопілот: ${sbTop.activeBaton || "AUTO"} • Vol30: ${Number(sbTop.btcVol30dPct||0).toFixed(0)}% • Шир4h: ${state.s1Breadth4h || 0}/3`;
   const macPc = state.macroNews || {};
   const pcMacEl = document.getElementById("pcMacro");
   if (pcMacEl) {
@@ -553,20 +553,20 @@ function renderDashboard(force = false) {
     pcWsEl.style.color = "var(--amber)";
   }
   const ram = state.ram || {};
-  document.getElementById("pcRam").textContent = `RAM: ${Number(ram.usedMb||0).toFixed(0)}/${Number(ram.maxMb||0).toFixed(0)}MB • Ризик ${Number(set.maxRiskPct||2.5).toFixed(2)}%`;
+  document.getElementById("pcRam").textContent = `RAM: ${Number(ram.usedMb||0).toFixed(0)}/${Number(ram.maxMb||0).toFixed(0)}MB • Ризик ${Number(set.maxRiskPct||1.5).toFixed(2)}%`;
   const rs = state.riskSummary || {};
   const dep = Number(rs.depositUsdt ?? set.depositUsdt ?? 500);
   const sbPc = state.spotBarbell || {};
-  document.getElementById("pcRrMode").textContent = sbPc.btcDailyBull
-    ? `📊 Спот-штанга: 🟢 БИК (BTC +${Number(sbPc.distPct||0).toFixed(1)}% до EMA50 1D)`
-    : `📊 Спот-штанга: 🛡️ EARN (BTC ${Number(sbPc.distPct||0).toFixed(1)}% до EMA50 1D)`;
+  document.getElementById("pcRrMode").textContent = sbPc.spotTriggerOn
+    ? `📊 CLEAN C+ Спот: 🟢 75% ON (40% BTC / 60% ${sbPc.volRsTop3 || "Top-3"})`
+    : `📊 CLEAN C+ Спот: 🛡️ USDT EARN (${sbPc.phaseNameUk || "Очікування"} • Альти ${sbPc.nQualSpot || 0}/6)`;
   const vltPc = Number(rs.vaultUsdt ?? set.vaultUsdt ?? 0);
   document.getElementById("pcDepositBadge").textContent = `💵 У роботі: $${dep.toFixed(0)} • 🏦 Сейф: $${vltPc.toFixed(0)} (${Math.round(Number(set.weeklyCompoundSharePct||50))}% HWM)`;
   const exCodePc = getActiveExchange();
   const exNamePc = getExchangeName(exCodePc);
-  const hdrT = document.getElementById("pcHeaderTitle"); if (hdrT) hdrT.textContent = `⚡ ${exNamePc} AI Trader v28.8 S1+Q2 PRO — PC Bridge`;
+  const hdrT = document.getElementById("pcHeaderTitle"); if (hdrT) hdrT.textContent = `🤖 ${exNamePc} AI Trader v28.9 PRO-3 Автопілот — PC Bridge`;
   const hdrBtn = document.getElementById("btnHeaderMexc"); if (hdrBtn) hdrBtn.textContent = `🚀 Перейти в ${exNamePc}`;
-  const miniBrand = document.getElementById("miniHeaderBrand"); if (miniBrand) miniBrand.textContent = `⚡ ${exNamePc} AI v28.8 S1+Q2 PRO`;
+  const miniBrand = document.getElementById("miniHeaderBrand"); if (miniBrand) miniBrand.textContent = `🤖 ${exNamePc} AI v28.9 PRO-3`;
   const exSel = document.getElementById("pcExchangeSelect"); if (exSel && document.activeElement !== exSel) exSel.value = exCodePc;
   const depInp = document.getElementById("pcDepositInput");
   if (depInp && document.activeElement !== depInp) depInp.value = Math.round(dep * 100) / 100;
@@ -601,7 +601,7 @@ function renderDashboard(force = false) {
           </div>
           <div class="row" style="margin-top:8px">
             <span class="badge">🎯 ${s.strategy}</span>
-            <span class="badge" style="color:#38BDF8;border-color:rgba(56,189,248,0.45)">${s.strategy==="Q2_LONG_BO" ? "🔭 Q2 4H LONG (TS 24h)" : "📉 S1 4H SHORT"}</span>
+            <span class="badge" style="color:#38BDF8;border-color:rgba(56,189,248,0.45)">${s.strategy==="TURTLE_C4" ? "🐢 C4 4H LONG (CONFIRM_4H)" : "📉 S1 4H SHORT (TP 6R)"}</span>
             <span class="badge SESS">🕒 ${s.session}</span>
             <span class="badge">🔗 BTC r=${Math.max(Number(s.btcCorr24 || 0), Number(s.btcCorr72 || 0)).toFixed(2)} • β-${Number(s.btcBetaDown || s.btcBeta24 || 1).toFixed(1)}</span>
             <span class="badge">OI ${Number(s.oiDeltaPct || 0) >= 0 ? "+" : ""}${Number(s.oiDeltaPct || 0).toFixed(1)}%</span>
@@ -618,7 +618,7 @@ function renderDashboard(force = false) {
           ${!s.userEntered && s.status === "TRACKING" ? `<div class="lvl" style="border-color:${s.entryTimingStatus === "PLACE_NOW" ? "var(--green)" : (s.entryTimingStatus === "APPROACHING" ? "var(--amber)" : "var(--border)")};background:${s.entryTimingStatus === "PLACE_NOW" ? "rgba(38,166,154,0.16)" : "var(--surface)"}"><b style="color:${s.entryTimingStatus === "PLACE_NOW" ? "var(--green)" : (s.entryTimingStatus === "APPROACHING" ? "var(--amber)" : "var(--muted)")};font-size:11.5px">${s.entryTimingLabel || "⏳ Чекай підходу до Maker"}</b><span>${Number(s.entryTimingScore || 50)}%</span></div>` : ""}
           <div class="lvl" data-act="copy" data-val="${fmtP(s.makerEntryPrice)}" data-lbl="Вхід"><span>${s.marketEntry ? "⚡ РИНОК (0.02%)" : "💰 ЛІМІТ (0%)"}</span><b style="color:var(--blue)">${fmtP(s.makerEntryPrice)} 📋</b></div>
           <div class="lvl" data-act="copy" data-val="${fmtP(s.activeSlPrice > 0 ? s.activeSlPrice : s.slPrice)}" data-lbl="Stop-Market"><span>🛑 Stop-Market (${s.trailingSlActive ? "📈 Трейл 2.6" : (s.slReason || "ATR")})</span><b style="color:var(--red)">${fmtP(s.activeSlPrice > 0 ? s.activeSlPrice : s.slPrice)} 📋</b></div>
-          <div class="lvl" style="border-color:rgba(0,230,118,0.32)"><span>📈 Вихід: <b style="color:var(--green)">БЕЗ ФІКС. TP • Трейл 2.6 ATR</b></span><b style="color:var(--amber)">${s.pyramid2Triggered ? "✅ Пір1+2" : (s.pyramidTriggered ? "🔥 Пір1 ON" : "2-крок Пір.")}</b></div>
+          <div class="lvl" style="border-color:rgba(0,230,118,0.32)"><span>📈 Вихід: <b style="color:var(--green)">${(s.strategy==="S1_SHORT" && Number(s.tpPrice||0)>0) ? ("🎯 TP 6.0R (0%): " + fmtP(s.tpPrice)) : "🐢 БЕЗ ФІКС. TP • BE @ +2R"}</b></span><b style="color:var(--amber)">${s.strategy==="TURTLE_C4" ? "Don-10D Low" : "Трейл 2.6 ATR"}</b></div>
           ${s.tradeAdvisory ? `<div style="margin-top:6px;padding:6px 9px;border-radius:8px;background:var(--card2);font-size:11.5px;font-weight:700;color:${s.tradeAdvisory.includes("⚠️") ? "var(--red)" : "var(--green)"}">${s.tradeAdvisory}</div>` : ""}${s.userEntered && s.status === "ACTIVE_USER" && s.pyramid1AlertSent && !s.pyramidTriggered ? `<button style="width:100%;margin-top:6px;background:var(--amber);color:#1C1202;border:none;border-radius:9px;padding:8px;font-weight:800;cursor:pointer" data-act="pyramid" data-id="${s.id}" data-step="1" data-price="${livePx}">🔥 Підтвердити Пір1 (+50%)</button>` : ""}${s.userEntered && s.status === "ACTIVE_USER" && s.pyramidTriggered && s.pyramid2AlertSent && !s.pyramid2Triggered ? `<button style="width:100%;margin-top:6px;background:var(--purple);color:#fff;border:none;border-radius:9px;padding:8px;font-weight:800;cursor:pointer" data-act="pyramid" data-id="${s.id}" data-step="2" data-price="${livePx}">🚀 Підтвердити Пір2 (+35%)</button>` : ""}
           <div class="row" style="margin-top:10px">
             <button class="btn-mexc" style="flex:1" data-act="mexc" data-mexc="${mSym}">🚀 ${exNamePc}</button>

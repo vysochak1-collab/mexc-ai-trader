@@ -100,28 +100,19 @@ object RiskManager {
     private fun safePositive(v: Double, fallback: Double): Double =
         if (v.isFinite() && v > 0.0) v else fallback
 
-    fun engineAsymmetryMult(strategy: String): Double = when (strategy) {
-        "S1_SHORT", "S1_4H_SQUEEZE" -> 1.15
-        "Q2_LONG_BO" -> 0.85
-        else -> 1.00
-    }
+    // Intentional v28.9 design (6y OOS verified): flat 1.00x sizing; unfavorable regimes are fully gated (0% entries)
+    // by the autonomous PRO-3 baton router in AiBrainEngine/MonitorService instead of overfitted M3 multipliers.
+    fun engineAsymmetryMult(@Suppress("UNUSED_PARAMETER") strategy: String): Double = 1.00
 
-
-    fun regimeRiskMultiplier(strategy: String, marketRegime: String, enabled: Boolean): Double {
-        if (!enabled) return 1.0
-        val canon = when (strategy) {
-            "S1_SHORT", "S1_4H_SQUEEZE" -> "S1_SHORT"
-            else -> strategy
-        }
-        return when (marketRegime.uppercase(Locale.US)) {
-            "BULL", "BULL_TREND" -> if (canon == "Q2_LONG_BO") 1.25 else 1.0
-            "BEAR", "BEAR_TREND" -> if (canon == "S1_SHORT") 1.25 else 1.0
-            else -> 1.0
-        }
-    }
+    fun regimeRiskMultiplier(
+        @Suppress("UNUSED_PARAMETER") strategy: String,
+        @Suppress("UNUSED_PARAMETER") marketRegime: String,
+        @Suppress("UNUSED_PARAMETER") enabled: Boolean
+    ): Double = 1.00
 
     fun engineShortTag(strategy: String): String = when (strategy) {
         "S1_SHORT", "S1_4H_SQUEEZE" -> "S1"
+        "TURTLE_C4", "TURTLE_C4_LONG", "4H_TURTLE_C4" -> "C4"
         "Q2_LONG_BO" -> "Q2"
         else -> strategy
     }
@@ -142,7 +133,7 @@ object RiskManager {
         setupRiskTag: String = ""
     ): RiskPlan {
         val deposit = safePositive(settings.depositUsdt, 1000.0).coerceIn(10.0, 10_000_000.0)
-        val baseRiskPct = safePositive(settings.maxRiskPct, 2.5).coerceIn(0.25, 5.0)
+        val baseRiskPct = safePositive(settings.maxRiskPct, 1.5).coerceIn(0.25, 5.0)
         val maxLevCap = settings.maxLeverage.coerceIn(1, 50)
         val maxMarginFrac = (safePositive(settings.maxMarginPctPerTrade, 30.0) / 100.0).coerceIn(0.05, 0.50)
 
@@ -186,20 +177,24 @@ object RiskManager {
 
         val posQty = safeFinite(notionalUsdt / safeEntry, 0.0).coerceAtLeast(0.0)
         val realRiskPct = safeFinite((riskUsdt / deposit) * 100.0, targetRiskPct).coerceIn(0.0, 10.0)
-        val estProfitUsdt = if (strategy == "Q2_LONG_BO") riskUsdt * 2.2 else riskUsdt * 3.2
+        val estProfitUsdt = when (strategy) {
+            "S1_SHORT", "S1_4H_SQUEEZE" -> riskUsdt * 6.0
+            "TURTLE_C4", "TURTLE_C4_LONG", "4H_TURTLE_C4" -> riskUsdt * 4.5
+            else -> riskUsdt * 3.0
+        }
         val liqDist = max(slDistPct * 1.15, (0.94 / leverage.toDouble()) - 0.004)
         val estLiqPrice = if (direction == "LONG") max(0.0, safeEntry * (1.0 - liqDist)) else safeEntry * (1.0 + liqDist)
 
         val grade = when {
-            engineState.guard3SlActive && settings.engine3SlGuardEnabled -> "🛡 3-SL ×0.5"
+            engineState.guard3SlActive -> "🛡 3-SL ×0.5"
             strategy == "S1_SHORT" || strategy == "S1_4H_SQUEEZE" -> "A+ S1 SHORT"
-            strategy == "Q2_LONG_BO" -> "B+ Q2 LONG"
-            else -> "A PRO"
+            strategy == "TURTLE_C4" || strategy == "TURTLE_C4_LONG" -> "A+ C4 LONG"
+            else -> "A PRO-3"
         }
 
         val reasonParts = ArrayList<String>(4)
-        reasonParts.add("${engineShortTag(strategy)} ×${String.format(Locale.US, "%.2f", asymMult)}")
-        reasonParts.add(if (settings.useMarketEntry) "Ринок" else "Ліміт")
+        reasonParts.add("${engineShortTag(strategy)} PRO-3")
+        reasonParts.add("Ринок")
         if (settings.regimeRouterEnabled && regMult > 1.01) {
             reasonParts.add("M3 ×${String.format(Locale.US, "%.2f", regMult)}")
         }

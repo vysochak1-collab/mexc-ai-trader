@@ -132,7 +132,7 @@ class FloatingSignalService : Service() {
         }
 
         titleText = TextView(this).apply {
-            text = "⚡ ${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI v28.8 S1+Q2"
+            text = "⚡ ${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI v28.9 PRO-3"
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
@@ -521,16 +521,12 @@ class FloatingSignalService : Service() {
             partialTpBtn?.visibility = View.GONE
         }
 
-        val slDistF = kotlin.math.abs(sized.makerEntryPrice - sized.slPrice).coerceAtLeast(sized.makerEntryPrice * 0.005)
-        val isLF = sized.direction == "LONG"
-        val pyr1PxF = if (isLF) sized.makerEntryPrice + slDistF * 1.80 else (sized.makerEntryPrice - slDistF * 1.80).coerceAtLeast(0.0)
-        val pyr2PxF = if (isLF) sized.makerEntryPrice + slDistF * 3.50 else (sized.makerEntryPrice - slDistF * 3.50).coerceAtLeast(0.0)
-        val pyrTxt = when {
-            sized.pyramid2Triggered -> "✅ Пір1+2 ON • Трейл 2.6 ATR"
-            sized.pyramidTriggered -> "🚀 Пір2 (+35%): ${fmtPrice(pyr2PxF)} • Трейл 2.6 ATR"
-            else -> "🔥 Пір1 (+50%): ${fmtPrice(pyr1PxF)} • БЕЗ TP (Трейл 2.6)"
+        val exitTxt = if (sized.canonicalEngine() == "S1_SHORT" && sized.tpPrice > 0.0) {
+            "🎯 TP 6.0R (Maker 0%): ${fmtPrice(sized.tpPrice)} • Трейл 2.6 ATR"
+        } else {
+            "🐢 БЕЗ TP • BE @ +2.0R • Трейл Don-10D Low"
         }
-        tpRow?.text = "📈 $pyrTxt"
+        tpRow?.text = exitTxt
         val (pIdx, pTot) = AppRuntime.getOverlayPositionInfo()
         pagerTxt?.text = "$pIdx/$pTot"
         val showNav = pTot > 1

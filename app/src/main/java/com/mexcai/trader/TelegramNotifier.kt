@@ -101,7 +101,7 @@ class TelegramNotifier {
         val dirEmoji = if (s.direction == "LONG") "🟢 LONG" else "🔴 SHORT"
         val exName = ExchangeConfig.displayName(settings.exchange)
         val msg = buildString {
-            append("<b>⚡ ${exName.uppercase(Locale.US)} v28.8 S1+Q2 PRO: ${s.symbol} $dirEmoji (${s.aiLeverage}x)</b>\n")
+            append("<b>⚡ ${exName.uppercase(Locale.US)} v28.9 PRO-3: ${s.symbol} $dirEmoji (${s.aiLeverage}x)</b>\n")
             append("🎯 Двигун: <code>${s.canonicalEngine()}</code> | ⭐ <b>${s.riskGrade}</b> | 🕒 <b>${s.session}</b>\n")
             val qtyFmt = when {
                 s.positionQty >= 1000.0 -> fmt(s.positionQty, 1)
@@ -109,29 +109,16 @@ class TelegramNotifier {
                 s.positionQty >= 1.0 -> fmt(s.positionQty, 3)
                 else -> fmt(s.positionQty, 4)
             }
-            val slDist = kotlin.math.abs(s.makerEntryPrice - s.slPrice).coerceAtLeast(s.makerEntryPrice * 0.005)
-            val isL = s.direction == "LONG"
-            val pyr1Px = if (isL) s.makerEntryPrice + slDist * 1.80 else (s.makerEntryPrice - slDist * 1.80).coerceAtLeast(0.0)
-            val pyr2Px = if (isL) s.makerEntryPrice + slDist * 3.50 else (s.makerEntryPrice - slDist * 3.50).coerceAtLeast(0.0)
-
-            append("🧭 Стан ринку M3: <b>${s.marketRegime}</b> | Депо в роботі: <b>$${fmt(settings.depositUsdt, 0)}</b> (Сейф: $${fmt(settings.vaultUsdt, 0)})\n")
+            append("🤖 Автопілот: <b>${s.marketRegime}</b> | У роботі: <b>$${fmt(settings.depositUsdt, 0)}</b> (Сейф: $${fmt(settings.vaultUsdt, 0)})\n")
             append("⚖️ <b>1. Плече та Сума (від депозиту):</b>\n")
             append("   • Плече: <b>${s.aiLeverage}x</b> | Маржа: <code>$${fmt(s.marginUsdt, 2)}</code> | Позиція: <code>$${fmt(s.positionSizeUsdt, 2)}</code>\n")
             append("   • К-сть монет: <code>$qtyFmt</code> | Ризик (SL): <b>-$${fmt(s.riskUsdt, 2)}</b> (${fmt(s.riskPct, 2)}% • ${s.aiRiskReason})\n")
-            append("🚪 <b>2. Як заходити:</b>\n")
-            if (s.marketEntry) {
-                append("   • <b>⚡ РИНКОВИЙ ОРДЕР (Market, 0.02% Taker) ЗАРАЗ</b> ≈ <code>${fmtPrice(s.makerEntryPrice)}</code>\n")
-            } else {
-                append("   • <b>💰 ЛІМІТНИЙ ОРДЕР (Maker 0%)</b> по <code>${fmtPrice(s.makerEntryPrice)}</code> (TTL 60 хв)\n")
-            }
+            append("🚪 <b>2. Вхід:</b> <b>⚡ РИНКОВИЙ ОРДЕР (0.02% Taker) ЗАРАЗ</b> ≈ <code>${fmtPrice(s.makerEntryPrice)}</code>\n")
             append("🛑 <b>3. Stop-Loss (Stop-Market):</b> <code>${fmtPrice(s.slPrice)}</code> (${s.slReason}) | Лікв: ~${fmtPrice(s.estLiqPrice)}\n")
-            append("📈 <b>4. Тейк і Вихід:</b> <b>БЕЗ ФІКС. TP</b> — вільний трейлінг-стоп <b>2.6 ATR</b> (до ${s.maxHoldHours}h)\n")
-            if (settings.pyramidEnabled && s.isPyramidEligible()) {
-                append("🔥 <b>Піраміда 1 (+50%):</b> на <code>${fmtPrice(pyr1Px)}</code> (+1.8R, коли SL у БУ)\n")
-                append("🚀 <b>Піраміда 2 (+35%):</b> на <code>${fmtPrice(pyr2Px)}</code> (+3.5R, коли трейл ≥+1R)\n")
-            }
-            if (s.canonicalEngine() == "Q2_LONG_BO") {
-                append("⏳ <b>Тайм-стоп 24h:</b> якщо через 24 год ≤ +0.1R — закривай по ринку!\n")
+            if (s.canonicalEngine() == "S1_SHORT" && s.tpPrice > 0.0) {
+                append("🎯 <b>4. Тейк і Вихід:</b> лімітка <b>TP 6.0R (Maker 0%)</b> на <code>${fmtPrice(s.tpPrice)}</code> + трейлінг <b>2.6 ATR1H</b> (до 10д)\n")
+            } else {
+                append("🐢 <b>4. Тейк і Вихід:</b> <b>БЕЗ ФІКС. TP</b> — авто-БУ (+0.1%) на +2.0R + трейл <b>Donchian-10D Low (60×4H)</b> (до 60д)\n")
             }
             if (s.belowMinNotional) {
                 append("⚠️ <i>Позиція &lt;$5 (мін. ліміт $exName) — збільште депозит або ризик%</i>\n")

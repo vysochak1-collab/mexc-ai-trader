@@ -232,6 +232,7 @@ class SignalJournal(context: Context) {
     fun countOpenRiskByEngine(engine: String, beSlotUnlockEnabled: Boolean): Int = synchronized(lock) {
         val canon = when (engine) {
             "S1_SHORT", "S1_4H_SQUEEZE" -> "S1_SHORT"
+            "TURTLE_C4", "TURTLE_C4_LONG", "4H_TURTLE_C4" -> "TURTLE_C4"
             else -> engine
         }
         records.count {
@@ -245,8 +246,13 @@ class SignalJournal(context: Context) {
         records.count { (it.status == "TRACKING" || it.status == "ACTIVE_USER") && it.direction == direction }
     }
 
+    private fun closedRecordsByExitTimeLocked(): List<SignalRecord> =
+        records
+            .filter { it.status == "WIN" || it.status == "LOSS" || it.status == "CLOSED_MANUAL" }
+            .sortedWith(compareBy<SignalRecord>({ if (it.exitAt > 0L) it.exitAt else it.createdAt }, { it.createdAt }))
+
     fun getEngineLearningStates(): Map<String, EngineRiskState> = synchronized(lock) {
-        val engines = listOf("S1_SHORT", "Q2_LONG_BO")
+        val engines = listOf("S1_SHORT", "TURTLE_C4")
         val tradesMap = HashMap<String, Int>()
         val winsMap = HashMap<String, Int>()
         val lossesMap = HashMap<String, Int>()
@@ -260,8 +266,7 @@ class SignalJournal(context: Context) {
             sumRMap[e] = 0.0; grossWMap[e] = 0.0; grossLMap[e] = 0.0
         }
 
-        for (r in records) {
-            if (r.status != "WIN" && r.status != "LOSS" && r.status != "CLOSED_MANUAL") continue
+        for (r in closedRecordsByExitTimeLocked()) {
             val canon = r.canonicalEngine()
             if (canon !in engines) continue
             val isWin = r.status == "WIN" || (r.status == "CLOSED_MANUAL" && r.pnlR > 0.0)
@@ -312,6 +317,7 @@ class SignalJournal(context: Context) {
     fun getEngineState(strategy: String): EngineRiskState {
         val canon = when (strategy) {
             "S1_SHORT", "S1_4H_SQUEEZE" -> "S1_SHORT"
+            "TURTLE_C4", "TURTLE_C4_LONG", "4H_TURTLE_C4" -> "TURTLE_C4"
             else -> strategy
         }
         return getEngineLearningStates()[canon] ?: EngineRiskState(canon)
@@ -396,8 +402,7 @@ class SignalJournal(context: Context) {
     fun getDdBrakeStatus(settings: AppSettings): DdBrakeStatus = synchronized(lock) {
         var peakR = 0.0
         var cumR = 0.0
-        for (r in records) {
-            if (r.status != "WIN" && r.status != "LOSS" && r.status != "CLOSED_MANUAL") continue
+        for (r in closedRecordsByExitTimeLocked()) {
             val refTs = if (r.exitAt > 0L) r.exitAt else r.createdAt
             if (refTs < ddResetAt) continue
             cumR += r.pnlR
@@ -865,32 +870,34 @@ class SignalJournal(context: Context) {
                 }
             } else if (r.status == "EXPIRED") {
                 expired++
-            } else if (r.status == "WIN" || r.status == "LOSS" || r.status == "CLOSED_MANUAL") {
-                total++
-                val isWin = r.status == "WIN" || (r.status == "CLOSED_MANUAL" && r.pnlR > 0.0)
-                if (isWin) {
-                    wins++; grossWinR += kotlin.math.abs(r.pnlR)
-                } else {
-                    losses++; grossLossR += kotlin.math.abs(r.pnlR)
-                }
-                sumR += r.pnlR
-                sumPnlUsdt += r.pnlUsdt
-                val exKey = ExchangeConfig.normalize(r.exchange)
-                if (isWin) {
-                    exWins[exKey] = (exWins[exKey] ?: 0) + 1
-                    exGrossW[exKey] = (exGrossW[exKey] ?: 0.0) + kotlin.math.abs(r.pnlR)
-                } else {
-                    exLosses[exKey] = (exLosses[exKey] ?: 0) + 1
-                    exGrossL[exKey] = (exGrossL[exKey] ?: 0.0) + kotlin.math.abs(r.pnlR)
-                }
-                exSumR[exKey] = (exSumR[exKey] ?: 0.0) + r.pnlR
-                exPnlUsdt[exKey] = (exPnlUsdt[exKey] ?: 0.0) + r.pnlUsdt
-                runningR += r.pnlR
-                equityArr.put(runningR)
-                if (r.userEntered) {
-                    userTotal++
-                    if (isWin) userWins++
-                }
+            }
+        }
+        // Traverse resolved trades strictly in chronological exit order for accurate equity curve & stats
+        for (r in closedRecordsByExitTimeLocked()) {
+            total++
+            val isWin = r.status == "WIN" || (r.status == "CLOSED_MANUAL" && r.pnlR > 0.0)
+            if (isWin) {
+                wins++; grossWinR += kotlin.math.abs(r.pnlR)
+            } else {
+                losses++; grossLossR += kotlin.math.abs(r.pnlR)
+            }
+            sumR += r.pnlR
+            sumPnlUsdt += r.pnlUsdt
+            val exKey = ExchangeConfig.normalize(r.exchange)
+            if (isWin) {
+                exWins[exKey] = (exWins[exKey] ?: 0) + 1
+                exGrossW[exKey] = (exGrossW[exKey] ?: 0.0) + kotlin.math.abs(r.pnlR)
+            } else {
+                exLosses[exKey] = (exLosses[exKey] ?: 0) + 1
+                exGrossL[exKey] = (exGrossL[exKey] ?: 0.0) + kotlin.math.abs(r.pnlR)
+            }
+            exSumR[exKey] = (exSumR[exKey] ?: 0.0) + r.pnlR
+            exPnlUsdt[exKey] = (exPnlUsdt[exKey] ?: 0.0) + r.pnlUsdt
+            runningR += r.pnlR
+            equityArr.put(runningR)
+            if (r.userEntered) {
+                userTotal++
+                if (isWin) userWins++
             }
         }
         val wr = if (total > 0) (wins * 100.0 / total) else 0.0

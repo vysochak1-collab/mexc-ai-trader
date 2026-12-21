@@ -157,9 +157,11 @@ object AssetFilter {
         return EXCLUDED_DELISTED.contains(norm)
     }
 
-    fun isExcluded(symbol: String): Boolean {
+    fun isExcluded(symbol: String): Boolean = isExcludedForTrading(symbol, allowBtc = false)
+
+    fun isExcludedForTrading(symbol: String, allowBtc: Boolean = false): Boolean {
         val norm = symbol.trim().uppercase(Locale.US).replace("_", "")
-        return norm == "BTCUSDT" || isTradFi(norm) || isDelisted(norm)
+        return (!allowBtc && norm == "BTCUSDT") || isTradFi(norm) || isDelisted(norm)
     }
 
     fun exclusionTag(symbol: String): String = when {
@@ -310,15 +312,18 @@ data class SignalRecord(
 
     fun canonicalEngine(): String = when (strategy) {
         "S1_SHORT", "S1_4H_SQUEEZE" -> "S1_SHORT"
+        "TURTLE_C4", "TURTLE_C4_LONG", "4H_TURTLE_C4" -> "TURTLE_C4"
         "Q2_LONG_BO" -> "Q2_LONG_BO"
         else -> strategy
     }
 
     fun isOpenTrailStrategy(): Boolean =
-        strategy == "S1_SHORT" || strategy == "S1_4H_SQUEEZE" || strategy == "Q2_LONG_BO"
+        canonicalEngine() == "S1_SHORT" || canonicalEngine() == "TURTLE_C4" || canonicalEngine() == "Q2_LONG_BO"
 
-    fun isPyramidEligible(): Boolean =
-        strategy == "S1_SHORT" || strategy == "S1_4H_SQUEEZE" || strategy == "Q2_LONG_BO"
+    fun hasFixedTakeProfit(): Boolean =
+        canonicalEngine() == "S1_SHORT" && tpPrice > 0.0
+
+    fun isPyramidEligible(): Boolean = false
 
     fun isFlush24hStrategy(): Boolean = false
 
@@ -355,12 +360,13 @@ data class SignalRecord(
         }
         if (startTs <= 0L || exitTsMs <= startTs || !fundingBps.isFinite() || fundingBps == 0.0) return 0.0
         val eightH = 8L * 3600L * 1000L
-        val payments = ((exitTsMs / eightH) - (startTs / eightH)).coerceIn(0L, 30L).toInt()
+        // Support up to 60-day (180 x 8h) holding periods for 4H Turtle-Bull C4
+        val payments = ((exitTsMs / eightH) - (startTs / eightH)).coerceIn(0L, 180L).toInt()
         if (payments <= 0) return 0.0
         val dirSign = if (direction == "LONG") -1.0 else 1.0
         val avgWeight = (1.0 + remainingWeightFrac()) * 0.5 + (if (pyramidTriggered) 0.25 else 0.0)
         val perPaymentPct = fundingBps / 100.0
-        return (dirSign * perPaymentPct * payments.toDouble() * avgWeight).coerceIn(-3.0, 3.0)
+        return (dirSign * perPaymentPct * payments.toDouble() * avgWeight).coerceIn(-15.0, 15.0)
     }
 
     fun computeWeightedOutcome(
@@ -690,33 +696,33 @@ data class AppSettings(
     val depositUsdt: Double = 1000.0,
     val vaultUsdt: Double = 0.0,
     val hwmDepositUsdt: Double = 1000.0,
-    val maxRiskPct: Double = 2.5,
+    val maxRiskPct: Double = 1.5,
     val maxLeverage: Int = 20,
     val maxMarginPctPerTrade: Double = 30.0,
-    // Dual-Phase Core: S1_SHORT (G-Core) ON by default; Q2_LONG_BO optional OFF by default
+    // Autonomous PRO-3 Core (v28.9): app automatically selects S1_SHORT / TURTLE_C4 / CLEAN C+ Spot / USDT Shield
     val engineS1ShortEnabled: Boolean = true,
     val engineQ2LongEnabled: Boolean = true,
     val useMarketEntry: Boolean = true,
     val minS1Breadth4h: Int = 3,
     val regimeRouterEnabled: Boolean = true,
-    // Risk Guards: 3-SL Guard ON, DD-Brake OFF by default (-15R alarm always active!)
+    // Verified 6y Risk Guards: 3-SL Guard ON, BE Slot Unlock ON, Trailing ON; overfitted layers OFF
     val ddBrakeEnabled: Boolean = false,
     val engine3SlGuardEnabled: Boolean = true,
-    val coinMemoryEnabled: Boolean = true,
+    val coinMemoryEnabled: Boolean = false,
     val coinMemoryWindowDays: Int = 120,
     val coinMemoryMaxConsecSl: Int = 2,
     val beSlotUnlockEnabled: Boolean = true,
-    val pyramidEnabled: Boolean = true,
+    val pyramidEnabled: Boolean = false,
     val trailingStopEnabled: Boolean = true,
     val dailyTarget: Int = 6,
     val maxSlots: Int = 4,
-    val maxSameDir: Int = 2,
+    val maxSameDir: Int = 4,
     val strictMakerFill: Boolean = true,
-    // Clean High-Liquidity Crypto Universe (>= $10M/24h default in Config G)
+    // Clean High-Liquidity Crypto Universe (>= $5M/24h scale-invariant verified floor)
     val hotCoinsEnabled: Boolean = true,
     val hotCoinsLimit: Int = 150,
     val maxSpreadPct: Double = 0.12,
-    val minVolume24hUsd: Double = 10_000_000.0,
+    val minVolume24hUsd: Double = 5_000_000.0,
     val excludeTradFi: Boolean = true,
     // Daily Loss Cap, Monthly 50% HWM Reinvest & Safety Guards
     val dailyLossCapEnabled: Boolean = true,

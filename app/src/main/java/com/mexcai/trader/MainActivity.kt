@@ -447,15 +447,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun toggleEngine(engine: String, enabled: Boolean) {
-            AppRuntime.ioExecutor.execute {
-                AppRuntime.updateEngineToggle(engine, enabled)
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) {
-                        val st = if (enabled) "УВІМКНЕНО" else "ВИМКНЕНО"
-                        Toast.makeText(this@MainActivity, "⚙️ $engine: $st", Toast.LENGTH_SHORT).show()
-                        pushStateToJs()
-                    }
+        fun toggleEngine(@Suppress("UNUSED_PARAMETER") engine: String, @Suppress("UNUSED_PARAMETER") enabled: Boolean) {
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    Toast.makeText(this@MainActivity, "🤖 Автопілот PRO-3 сам перемикає стратегії за фазою ринку", Toast.LENGTH_SHORT).show()
                 }
             }
         }

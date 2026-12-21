@@ -10,6 +10,8 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
+import androidx.core.content.ContextCompat
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +38,7 @@ class MonitorService : Service() {
     private var scanJob: Job? = null
     private var pcServer: PcBridgeServer? = null
     private var wsClient: MexcWebSocketClient? = null
+    private var wakeLock: PowerManager.WakeLock? = null
     private val scanInProgress = AtomicBoolean(false)
     @Volatile private var pendingRescanAfterSwitch = false
 
@@ -48,10 +51,12 @@ class MonitorService : Service() {
     @Volatile private var lastAssistRunMs: Long = 0L
     @Volatile private var lastTickEvalMs: Long = 0L
     @Volatile private var lastRestFundingSyncMs: Long = 0L
-    @Volatile private var lastSpotBarbellBull: Boolean? = null
     @Volatile private var lastAlarm15RSentAt: Long = 0L
     @Volatile private var lastVolRsSyncMs: Long = 0L
-    @Volatile private var cachedVolRsTop3: List<String> = emptyList()
+    @Volatile private var cachedSpotCandidates: List<SpotCoinCandidate> = emptyList()
+    @Volatile private var cachedSpotNQual: Int = 0
+    @Volatile private var lastActiveBaton: String? = null
+    @Volatile private var lastSpotEma25AlertKey: String = ""
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -117,13 +122,14 @@ class MonitorService : Service() {
             AppRuntime.notifyListeners()
         }
 
-        val notif = buildForegroundNotification("⚡ ${ExchangeConfig.displayName(settings.exchange)} WS v28.8 PRO • ${AppRuntime.brain.detectCurrentSession()}")
+        val notif = buildForegroundNotification("⚡ ${ExchangeConfig.displayName(settings.exchange)} WS v28.9 PRO • ${AppRuntime.brain.detectCurrentSession()}")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(FG_NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
             startForeground(FG_NOTIF_ID, notif)
         }
 
+        acquireWakeLockSafe()
         AppRuntime.prefs.setScannerRunningPersisted(true)
         if (AppRuntime.scannerRunning.compareAndSet(false, true)) {
             startLoops()
@@ -269,6 +275,7 @@ class MonitorService : Service() {
      * - Performs 15m Candle Reconciliation after network gaps
      */
     private fun runLowPowerHousekeeping(reconcileCandles: Boolean) {
+        acquireWakeLockSafe()
         val now = System.currentTimeMillis()
         val settings = AppRuntime.prefs.load()
         val activeEx = ExchangeConfig.normalize(settings.exchange)
@@ -370,25 +377,41 @@ class MonitorService : Service() {
                     var workTrailSig = sig
                     val closedRNow = if (isL) (lastClosedPx - baseIn) / origSlDist else (baseIn - lastClosedPx) / origSlDist
 
-                    val candidateSl: Double
-                    val reasonLbl: String
-                    if (isFlush) {
-                        if (closedRNow < 1.80) continue
-                        candidateSl = lastClosedPx - atr * 1.6
-                        reasonLbl = "FLUSH 1.6 ATR"
-                    } else if (isOpenTrail) {
+                    val canonEng = sig.canonicalEngine()
+                    var candidateSl = 0.0
+                    var reasonLbl = ""
+                    var validTrail = false
+
+                    if (canonEng == "TURTLE_C4") {
+                        var bestSl = sig.effectiveSlPrice()
+                        if (!sig.isInBreakeven() && closedRNow >= 2.0) {
+                            val bePx = baseIn * 1.0010
+                            if (bePx > bestSl && bePx < lastClosedPx && bePx < curPx) {
+                                bestSl = bePx
+                                candidateSl = bePx
+                                reasonLbl = "C4 БУ (+2.0R)"
+                                validTrail = true
+                            }
+                        }
+                        val c4h = AppRuntime.api.fetchKlines(sig.symbol, "4h", 70, exchange = sig.exchange)
+                        val closed4h = if (c4h.size >= 3 && c4h.last().time + 14_400_000L > now - 5_000L) c4h.dropLast(1) else c4h
+                        if (closed4h.size >= 60) {
+                            val lo60 = closed4h.takeLast(60).minOf { it.low }
+                            if (lo60 > bestSl * 1.0005 && lo60 < lastClosedPx && lo60 < curPx) {
+                                candidateSl = lo60
+                                reasonLbl = "C4 Donchian-10D Low"
+                                validTrail = true
+                            }
+                        }
+                    } else {
                         val trMult = 2.6
                         candidateSl = if (isL) lastClosedPx - atr * trMult else lastClosedPx + atr * trMult
-                        reasonLbl = "${RiskManager.engineShortTag(sig.strategy)} ${String.format(Locale.US, "%.1f", trMult)} ATR"
-                    } else {
-                        candidateSl = if (isL) curPx - atr * 1.2 else curPx + atr * 1.2
-                        reasonLbl = "Трейл 1.2 ATR"
-                    }
-
-                    val validTrail = if (isL) {
-                        (curPx - candidateSl >= atr * 0.35) && (isOpenTrail || isFlush || sig.tpPrice <= 0.0 || candidateSl < sig.tpPrice)
-                    } else {
-                        (candidateSl - curPx >= atr * 0.35) && (isOpenTrail || isFlush || sig.tpPrice <= 0.0 || candidateSl > sig.tpPrice)
+                        reasonLbl = "${RiskManager.engineShortTag(sig.strategy)} 2.6 ATR"
+                        validTrail = if (isL) {
+                            (curPx - candidateSl >= atr * 0.35)
+                        } else {
+                            (candidateSl - curPx >= atr * 0.35)
+                        }
                     }
 
                     if (validTrail) {
@@ -410,7 +433,7 @@ class MonitorService : Service() {
                         }
                     }
 
-                    // v28.8 2-Step Risk-Free Pyramid Step 1 (+50% at >= +1.80R & SL >= BE):
+                    // v28.9 2-Step Risk-Free Pyramid Step 1 (+50% at >= +1.80R & SL >= BE):
                     // Auto-evaluated paper signals record immediately; user-entered trades alert first and wait for manual confirm!
                     val needPyr1 = workTrailSig.isPyramidEligible() && settings.pyramidEnabled &&
                         !workTrailSig.pyramidTriggered && (!workTrailSig.userEntered || !workTrailSig.pyramid1AlertSent)
@@ -443,7 +466,7 @@ class MonitorService : Service() {
                         }
                     }
 
-                    // v28.8 2-Step Risk-Free Pyramid Step 2 (+35% at >= +3.50R & trail locked >= +1.0R):
+                    // v28.9 2-Step Risk-Free Pyramid Step 2 (+35% at >= +3.50R & trail locked >= +1.0R):
                     val needPyr2 = workTrailSig.isPyramidEligible() && settings.pyramidEnabled &&
                         workTrailSig.pyramidTriggered && !workTrailSig.pyramid2Triggered &&
                         (!workTrailSig.userEntered || !workTrailSig.pyramid2AlertSent)
@@ -659,7 +682,12 @@ class MonitorService : Service() {
 
             var workSig = freshSig
             var effSl = workSig.effectiveSlPrice()
-            var hitTp = if (workSig.isOpenTrailStrategy() || workSig.isFlush24hStrategy()) false else if (workSig.direction == "LONG") price >= workSig.tpPrice else price <= workSig.tpPrice
+            var hitTp = when {
+                workSig.hasFixedTakeProfit() -> if (workSig.direction == "LONG") price >= workSig.tpPrice else price <= workSig.tpPrice
+                workSig.isOpenTrailStrategy() || workSig.isFlush24hStrategy() -> false
+                workSig.tpPrice > 0.0 -> if (workSig.direction == "LONG") price >= workSig.tpPrice else price <= workSig.tpPrice
+                else -> false
+            }
             var hitSl = if (workSig.direction == "LONG") price <= effSl else price >= effSl
             var evalPrice = price
             var reconciledNote = ""
@@ -674,7 +702,12 @@ class MonitorService : Service() {
                     if (bSl) {
                         hitSl = true; evalPrice = effSl; reconciledNote = if (workSig.trailingSlActive) "15m Reconcile 📈 Трейл" else if (workSig.slMovedToBe) "15m Reconcile BE" else "15m Reconcile SL"; break
                     }
-                    val bTp = if (workSig.isOpenTrailStrategy() || workSig.isFlush24hStrategy()) false else if (isL) bar.high >= workSig.tpPrice else bar.low <= workSig.tpPrice
+                    val bTp = when {
+                        workSig.hasFixedTakeProfit() -> if (isL) bar.high >= workSig.tpPrice else bar.low <= workSig.tpPrice
+                        workSig.isOpenTrailStrategy() || workSig.isFlush24hStrategy() -> false
+                        workSig.tpPrice > 0.0 -> if (isL) bar.high >= workSig.tpPrice else bar.low <= workSig.tpPrice
+                        else -> false
+                    }
                     if (bTp) {
                         hitTp = true; evalPrice = workSig.tpPrice; reconciledNote = "15m Reconcile TP"; break
                     }
@@ -763,7 +796,7 @@ class MonitorService : Service() {
                 stateChanged = true
             }
 
-            val sigMaxHoldMs = freshSig.maxHoldHours.coerceIn(24, 240).toLong() * 3600L * 1000L
+            val sigMaxHoldMs = freshSig.maxHoldHours.coerceIn(24, 1440).toLong() * 3600L * 1000L
             val expiredHold = (ageMs >= sigMaxHoldMs) || (q2TimeStop24h && !workSig.userEntered)
 
             if (hitTp || hitSl || expiredHold) {
@@ -899,39 +932,64 @@ class MonitorService : Service() {
             val m3State = AppRuntime.brain.computeM3MarketState(btc1h, nowScanMs)
             AppRuntime.m3MarketState = m3State
 
-            val btc1d = AppRuntime.api.fetchKlines("BTCUSDT", "1d", 70, exchange = scanExchange)
+            val btc1d = AppRuntime.api.fetchKlines("BTCUSDT", "1d", 220, exchange = scanExchange)
             val liveBtcPx = AppRuntime.getTicker("BTCUSDT")?.lastPrice ?: closedBtcForRegime.lastOrNull()?.close ?: 0.0
-            if (btc1d.size >= 35) {
-                if (nowScanMs - lastVolRsSyncMs >= 6L * 3600L * 1000L || cachedVolRsTop3.isEmpty()) {
-                    val top25Liq = tickersSnap.values
+            if (btc1d.size >= 55) {
+                if (nowScanMs - lastVolRsSyncMs >= 6L * 3600L * 1000L || cachedSpotCandidates.isEmpty()) {
+                    val top30Alts = tickersSnap.values
                         .asSequence()
-                        .filter { it.symbol.endsWith("USDT") && it.symbol != "BTCUSDT" && !AssetFilter.isExcluded(it.symbol) && it.volume24h >= 20_000_000.0 }
+                        .filter { it.symbol.endsWith("USDT") && it.symbol != "BTCUSDT" && !AssetFilter.isExcluded(it.symbol) && it.volume24h >= 5_000_000.0 }
                         .sortedByDescending { it.volume24h }
-                        .take(25)
-                        .map { it.symbol }
+                        .take(30)
                         .toList()
-                    val scoredRs = ArrayList<Pair<Double, String>>()
-                    for (rsSym in top25Liq) {
-                        val c1d = AppRuntime.api.fetchKlines(rsSym, "1d", 60, exchange = scanExchange)
-                        val sc = AppRuntime.brain.scoreVolRs1d(c1d, nowScanMs)
-                        if (sc != null && sc.isFinite()) scoredRs.add(Pair(sc, rsSym))
+                    val scored = ArrayList<SpotCoinCandidate>()
+                    for (tkAlt in top30Alts) {
+                        val c1d = AppRuntime.api.fetchKlines(tkAlt.symbol, "1d", 65, exchange = scanExchange)
+                        val fBps8h = tkAlt.fundingRate * 10_000.0 * (8.0 / tkAlt.fundingCycleHours.coerceIn(1, 24).toDouble())
+                        val cand = AppRuntime.brain.scoreCleanCPro1d(tkAlt.symbol, c1d, fBps8h, nowScanMs)
+                        if (cand != null) scored.add(cand)
                     }
-                    scoredRs.sortByDescending { it.first }
-                    cachedVolRsTop3 = scoredRs.take(3).map { it.second }
+                    scored.sortByDescending { it.score }
+                    cachedSpotNQual = scored.size
+                    cachedSpotCandidates = scored
                     lastVolRsSyncMs = nowScanMs
                 }
-                val sb = AppRuntime.brain.computeSpotBarbellStatus(btc1d, liveBtcPx, cachedVolRsTop3, nowScanMs)
+                val prevSchmitt = AppRuntime.prefs.getSpotSchmittOn()
+                val sb = AppRuntime.brain.computePro3AutopilotState(
+                    btc1d = btc1d,
+                    liveBtcPrice = liveBtcPx,
+                    prevSpotTriggerOn = prevSchmitt,
+                    spotCandidates = cachedSpotCandidates,
+                    nQualSpot = cachedSpotNQual,
+                    nowMs = nowScanMs
+                )
+                if (sb.spotTriggerOn != prevSchmitt) {
+                    AppRuntime.prefs.setSpotSchmittOn(sb.spotTriggerOn)
+                }
                 AppRuntime.spotBarbell = sb
-                val prevBull = lastSpotBarbellBull
-                if (prevBull != null && prevBull != sb.btcDailyBull) {
+                val prevBaton = lastActiveBaton
+                if (prevBaton != null && prevBaton != sb.activeBaton) {
                     AppRuntime.ioExecutor.execute {
                         AppRuntime.telegram.sendHtml(
                             settings,
-                            "<b>📊 ЗМІНА РЕЖИМУ СПОТ-ШТАНГИ (BTC 1D):</b>\n${sb.labelUk}"
+                            "<b>🤖 АВТОПІЛОТ PRO-3 — ЗМІНА АКТИВНОЇ СТРАТЕГІЇ:</b>\n${sb.activeBatonUk}\n${sb.labelUk}"
                         )
                     }
                 }
-                lastSpotBarbellBull = sb.btcDailyBull
+                lastActiveBaton = sb.activeBaton
+                if (sb.activeBaton == "SPOT_CC" && sb.spotExitAlertsUk.isNotBlank()) {
+                    val dayKey = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date(nowScanMs))
+                    val alertKey = "$dayKey:${sb.spotExitAlertsUk}"
+                    if (alertKey != lastSpotEma25AlertKey) {
+                        lastSpotEma25AlertKey = alertKey
+                        AppRuntime.ioExecutor.execute {
+                            AppRuntime.telegram.sendHtml(
+                                settings,
+                                "<b>📊 CLEAN C+ PRO v2 (00:00 UTC Перевірка EMA25_1D):</b>\n${sb.spotExitAlertsUk}"
+                            )
+                        }
+                    }
+                }
             }
 
             val ddBrake = AppRuntime.journal.getDdBrakeStatus(settings)
@@ -956,18 +1014,18 @@ class MonitorService : Service() {
                 rawWatchlist.filter { it != "BTCUSDT" }
             }
 
-            val dynamicTop10RanksQ2: Map<String, Int> = tickersSnap.values
+            val dynamicTop10RanksC4: Map<String, Int> = tickersSnap.values
                 .asSequence()
                 .filter { t ->
                     t.symbol.endsWith("USDT") &&
-                        t.symbol != "BTCUSDT" &&
-                        !AssetFilter.isExcluded(t.symbol) &&
+                        !AssetFilter.isExcludedForTrading(t.symbol, allowBtc = true) &&
                         t.volume24h >= 2_000_000.0
                 }
                 .sortedByDescending { it.volume24h }
                 .take(10)
                 .mapIndexed { idx, t -> t.symbol to (idx + 1) }
                 .toMap()
+            val activeBatonNow = AppRuntime.spotBarbell.activeBaton
 
             var hotAddedCount = 0
             val watchlist = if (settings.hotCoinsEnabled && tickersSnap.isNotEmpty()) {
@@ -989,82 +1047,74 @@ class MonitorService : Service() {
             } else {
                 baseWatchlist
             }.let { wl ->
-                if (settings.engineQ2LongEnabled && dynamicTop10RanksQ2.isNotEmpty()) {
-                    (wl + dynamicTop10RanksQ2.keys).distinct()
-                } else wl
+                when (activeBatonNow) {
+                    "TURTLE_C4" -> dynamicTop10RanksC4.keys.toList()
+                    "S1_SHORT" -> wl
+                    else -> emptyList()
+                }
             }
 
             val sem = Semaphore(10)
-            val candidates = coroutineScope {
-                watchlist.map { sym ->
-                    async(Dispatchers.IO) {
-                        sem.withPermit {
-                            if (!AppRuntime.scannerRunning.get() || AppRuntime.activeExchange() != scanExchange) return@withPermit null
-                            if (AssetFilter.isDelisted(sym)) return@withPermit null
-                            val onCooldown = AppRuntime.journal.hasRecentSignal(sym)
+            val candidates = if (watchlist.isEmpty()) {
+                mutableListOf()
+            } else {
+                coroutineScope {
+                    watchlist.map { sym ->
+                        async(Dispatchers.IO) {
+                            sem.withPermit {
+                                if (!AppRuntime.scannerRunning.get() || AppRuntime.activeExchange() != scanExchange) return@withPermit null
+                                if (AssetFilter.isDelisted(sym)) return@withPermit null
+                                val onCooldown = AppRuntime.journal.hasRecentSignal(sym)
 
-                            val preTick = tickersSnap[sym] ?: tickersSnap[ExchangeConfig.toLinearContractSymbol(sym)]
-                            if (tickersSnap.size >= 40 && (preTick == null || preTick.lastPrice <= 0.0)) return@withPermit null
-                            val breadthVolFloor = minOf(2_000_000.0, settings.minVolume24hUsd)
-                            if (preTick != null && preTick.volume24h > 0.0 && preTick.volume24h < breadthVolFloor) return@withPermit null
+                                val preTick = tickersSnap[sym] ?: tickersSnap[ExchangeConfig.toLinearContractSymbol(sym)]
+                                if (tickersSnap.size >= 40 && (preTick == null || preTick.lastPrice <= 0.0)) return@withPermit null
+                                if (activeBatonNow == "S1_SHORT" && preTick != null && preTick.volume24h > 0.0 && preTick.volume24h < 2_000_000.0) return@withPermit null
 
-                            val c1h = AppRuntime.api.fetchKlines(sym, "1h", 210, exchange = scanExchange)
-                            if (c1h.size < 60) return@withPermit null
-                            val c4h = AppRuntime.api.fetchKlines(sym, "4h", 120, exchange = scanExchange)
-                            val mexcSym = preTick?.mexcSymbol ?: AppRuntime.api.toExchangePair(sym, settings.exchange)
+                                val c1h = AppRuntime.api.fetchKlines(sym, "1h", 210, exchange = scanExchange)
+                                if (c1h.size < 60) return@withPermit null
+                                val c4h = AppRuntime.api.fetchKlines(sym, "4h", 120, exchange = scanExchange)
+                                val mexcSym = preTick?.mexcSymbol ?: AppRuntime.api.toExchangePair(sym, settings.exchange)
 
-                            val preCand = AppRuntime.brain.evaluateSymbol(
-                                symbol = sym,
-                                mexcSymbol = mexcSym,
-                                candles1h = c1h,
-                                candles4h = c4h,
-                                btc1h = btc1h,
-                                ticker = preTick,
-                                settings = settings,
-                                ddBrake = ddBrake,
-                                engineStates = engineStates,
-                                macroRegime = macroRegime,
-                                btcLivePrice = liveBtcPx,
-                                dynamicTop10RanksQ2 = dynamicTop10RanksQ2,
-                                btcDailyBull = AppRuntime.spotBarbell.btcDailyBull,
-                                onRawS1Breakdown = { AppRuntime.recordS1Breakout(sym, nowScanMs) }
-                            )
-                            delay(10L)
-                            if (preCand != null) {
-                                // Skip admission if symbol is on cooldown (breadth was already recorded above!)
-                                if (onCooldown) return@withPermit null
-                                // Enforce user's liquidity threshold (default >= $10M for S1; Q2 already filtered to Top-10 >=$2M)
-                                if (preCand.canonicalEngine() == "S1_SHORT" && preTick != null && preTick.volume24h > 0.0 && preTick.volume24h < settings.minVolume24hUsd) {
-                                    return@withPermit null
-                                }
-                                val obSnap = AppRuntime.api.fetchOrderBookSnapshot(sym, scanExchange)
-                                if (obSnap.spreadPct > 0.0 && obSnap.spreadPct > settings.maxSpreadPct) {
-                                    return@withPermit null
-                                }
-                                val oiDelta = AppRuntime.api.fetchOiDelta1hPct(sym, scanExchange)
-                                preCand.copy(
-                                    obImbalance = obSnap.imbalance,
-                                    spreadPct = obSnap.spreadPct,
-                                    oiDeltaPct = oiDelta
+                                val preCand = AppRuntime.brain.evaluateSymbol(
+                                    symbol = sym,
+                                    mexcSymbol = mexcSym,
+                                    candles1h = c1h,
+                                    candles4h = c4h,
+                                    btc1h = btc1h,
+                                    ticker = preTick,
+                                    settings = settings,
+                                    ddBrake = ddBrake,
+                                    engineStates = engineStates,
+                                    activeBaton = activeBatonNow,
+                                    macroRegime = macroRegime,
+                                    btcLivePrice = liveBtcPx,
+                                    dynamicTop10Ranks = dynamicTop10RanksC4,
+                                    onRawS1Breakdown = { AppRuntime.recordS1Breakout(sym, nowScanMs) }
                                 )
-                            } else null
+                                delay(10L)
+                                if (preCand != null) {
+                                    if (onCooldown) return@withPermit null
+                                    if (preCand.canonicalEngine() == "S1_SHORT" && preTick != null && preTick.volume24h > 0.0 && preTick.volume24h < 5_000_000.0) {
+                                        return@withPermit null
+                                    }
+                                    val obSnap = AppRuntime.api.fetchOrderBookSnapshot(sym, scanExchange)
+                                    if (obSnap.spreadPct > 0.0 && obSnap.spreadPct > 0.12) {
+                                        return@withPermit null
+                                    }
+                                    val oiDelta = AppRuntime.api.fetchOiDelta1hPct(sym, scanExchange)
+                                    preCand.copy(
+                                        obImbalance = obSnap.imbalance,
+                                        spreadPct = obSnap.spreadPct,
+                                        oiDeltaPct = oiDelta
+                                    )
+                                } else null
+                            }
                         }
-                    }
-                }.awaitAll().filterNotNull().toMutableList()
+                    }.awaitAll().filterNotNull().toMutableList()
+                }
             }
 
             if (AppRuntime.activeExchange() != scanExchange) return
-            val q2ClusterCnt = candidates.count { it.canonicalEngine() == "Q2_LONG_BO" }
-            if (q2ClusterCnt >= 2 && AppRuntime.spotBarbell.btcDailyBull) {
-                for (i in candidates.indices) {
-                    val c = candidates[i]
-                    if (c.canonicalEngine() == "Q2_LONG_BO") {
-                        val boosted = c.copy(setupRiskMult = 1.20, setupRiskTag = "Кластер ${q2ClusterCnt}× ×1.20")
-                        val engSt = engineStates[boosted.strategy] ?: EngineRiskState(boosted.strategy)
-                        candidates[i] = boosted.withRiskPlan(RiskManager.calculateForSignal(boosted, settings, ddBrake, engSt))
-                    }
-                }
-            }
             candidates.sortByDescending { AppRuntime.brain.rankScore(it) }
 
             val hardCap = effMaxSlots + (if (settings.beSlotUnlockEnabled) 3 else 0)
@@ -1120,7 +1170,7 @@ class MonitorService : Service() {
             val dCapTag = if (dailyCapBlocked) " • 🛑 ДЕНЬ СТОП (${String.format(Locale.US, "%.1f", dailyLossState.sumR24h)}R)" else ""
             val macroTag = if (macroBlocked) " • 📰 МАКРО-ПАУЗА (${macroStatus.activeEventName})" else ""
             val sleepTag = if (sleepBlocked) " • 🌙 СОН 00–08 (Київ)" else ""
-            val breadthTag = " • M3:${m3State.state} • 🌊 Шир4h: $s1BreadthNow/${settings.minS1Breadth4h}"
+            val breadthTag = " • 🤖 $activeBatonNow • Vol30:${String.format(Locale.US, "%.0f", AppRuntime.spotBarbell.btcVol30dPct)}% • 🌊 Шир4h:$s1BreadthNow/3"
             val secTxt = String.format(Locale.US, "%.1fс", durMs / 1000.0)
             val cmTag = if (settings.coinMemoryEnabled && coinMemPausedMap.isNotEmpty()) " • 🧊 CM:${coinMemPausedMap.size}" else ""
             val skipTag = (if (skippedTradFi > 0) " • Блок TradFi: $skippedTradFi" else "") + cmTag
@@ -1140,8 +1190,45 @@ class MonitorService : Service() {
         }
     }
 
+    private fun acquireWakeLockSafe() {
+        try {
+            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+            val wl = wakeLock ?: pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MexcAiTrader::MonitorWakeLock").apply {
+                setReferenceCounted(false)
+                wakeLock = this
+            }
+            // Refresh 12-hour safety-capped partial wakelock so Doze mode does not freeze WS/scanner loops
+            wl.acquire(12L * 3600L * 1000L)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun releaseWakeLockSafe() {
+        try {
+            wakeLock?.let { if (it.isHeld) it.release() }
+        } catch (_: Exception) {
+        } finally {
+            wakeLock = null
+        }
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        try {
+            val settings = AppRuntime.prefs.load()
+            if (settings.autoRestartOnBoot && AppRuntime.prefs.wasScannerRunning()) {
+                val restartIntent = Intent(applicationContext, MonitorService::class.java).apply {
+                    action = ACTION_START
+                }
+                ContextCompat.startForegroundService(applicationContext, restartIntent)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
     private fun stopEverything() {
         AppRuntime.scannerRunning.set(false)
+        releaseWakeLockSafe()
         wsClient?.stop()
         trackerJob?.cancel()
         scanJob?.cancel()
@@ -1186,7 +1273,7 @@ class MonitorService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CH_FOREGROUND)
-            .setContentTitle("${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI Trader v28.8 S1+Q2 PRO")
+            .setContentTitle("${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI Trader v28.9 PRO-3 Автопілот")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setOngoing(true)
