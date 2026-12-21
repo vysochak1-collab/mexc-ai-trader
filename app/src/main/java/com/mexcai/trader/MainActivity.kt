@@ -539,10 +539,15 @@ class MainActivity : AppCompatActivity() {
                         settings = settings,
                         ddBrake = ddBrake,
                         engineStates = engineStates,
+                        activeBaton = AppRuntime.spotBarbell.activeBaton,
                         macroRegime = macroRegime,
                         btcLivePrice = AppRuntime.getTicker("BTCUSDT")?.lastPrice ?: 0.0,
-                        dynamicTop10RanksQ2 = tickersSnap.values.asSequence().filter { it.symbol.endsWith("USDT") && it.symbol != "BTCUSDT" && !AssetFilter.isExcluded(it.symbol) }.sortedByDescending { it.volume24h }.take(10).mapIndexed { idx, t -> t.symbol to (idx + 1) }.toMap(),
-                        btcDailyBull = AppRuntime.spotBarbell.btcDailyBull
+                        dynamicTop10Ranks = tickersSnap.values.asSequence()
+                            .filter { it.symbol.endsWith("USDT") && !AssetFilter.isExcludedForTrading(it.symbol, allowBtc = true) && it.volume24h >= 2_000_000.0 }
+                            .sortedByDescending { it.volume24h }
+                            .take(10)
+                            .mapIndexed { idx, t -> t.symbol to (idx + 1) }
+                            .toMap()
                     )?.copy(obImbalance = obImb, spreadPct = obSnap.spreadPct, oiDeltaPct = oiDelta)
 
                     val activeUserSig = AppRuntime.journal.getActiveUserTrades().firstOrNull { it.symbol == norm }

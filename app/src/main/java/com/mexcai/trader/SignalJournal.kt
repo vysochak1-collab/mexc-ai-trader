@@ -73,7 +73,7 @@ class SignalJournal(context: Context) {
 
     private fun purgeInvalidLegacyTracking() = synchronized(lock) {
         val before = records.size
-        records.removeAll { (it.status == "TRACKING" || it.status == "ACTIVE_USER") && AssetFilter.isExcluded(it.symbol) }
+        records.removeAll { (it.status == "TRACKING" || it.status == "ACTIVE_USER") && AssetFilter.isExcludedForTrading(it.symbol, allowBtc = (it.canonicalEngine() == "TURTLE_C4")) }
         if (records.size != before) {
             persistAllLocked()
         }
