@@ -1,4 +1,4 @@
-name: "Build & Release MEXC AI Trader APK v28.8"
+name: "Build & Release MEXC AI Trader APK v28.9"
 
 on:
   push:
@@ -48,11 +48,11 @@ jobs:
             echo "source=Temporary Debug Key (додайте KEYSTORE_BASE64 у Secrets!)" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: "Compile Kotlin & Validate Resources (v28.8.${{ github.run_number }})"
+      - name: "Compile Kotlin & Validate Resources (v28.9.${{ github.run_number }})"
         run: |
           gradle :app:compileReleaseKotlin --no-daemon
 
-      - name: "Build Release APK (v28.8.${{ github.run_number }})"
+      - name: "Build Release APK (v28.9.${{ github.run_number }})"
         env:
           KEYSTORE_FILE: ${{ steps.keystore.outputs.ks_path }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -60,30 +60,30 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           gradle assembleRelease --no-daemon --stacktrace
-          APK_OUT="mexc-ai-trader-v28.8.${{ github.run_number }}.apk"
+          APK_OUT="mexc-ai-trader-v28.9.${{ github.run_number }}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$APK_OUT"
           ls -lh "$APK_OUT"
 
       - name: "Upload APK Artifact"
         uses: actions/upload-artifact@v4
         with:
-          name: mexc-ai-trader-apk-v28.8.${{ github.run_number }}
-          path: mexc-ai-trader-v28.8.${{ github.run_number }}.apk
+          name: mexc-ai-trader-apk-v28.9.${{ github.run_number }}
+          path: mexc-ai-trader-v28.9.${{ github.run_number }}.apk
           retention-days: 30
 
       - name: "Publish GitHub Release (Phone OTA Auto-Update)"
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v28.8.${{ github.run_number }}
-          name: "MEXC AI Trader v28.8.${{ github.run_number }} — Audit-Verified Patch (5 Fixes)"
+          tag_name: v28.9.${{ github.run_number }}
+          name: "MEXC AI Trader v28.9.${{ github.run_number }} (Patch 1) — Autonomous PRO-3 Core"
           body: |
-            MEXC AI Trader v28.8.${{ github.run_number }} (Технічний патч за незалежним аудитом V287Tests)
-            - Виправлено 5 зауважень із незалежного набору тестів V287Tests:
-              1) Чесний підпис M3 у боковику вище EMA50/EMA200 («БОКОВИК вище EMA → S1 і Q2 пауза») + точні прапори btcAboveEma50 / btcAboveEma200
-              2) Нормалізація фандингу Q2 (і обліку фандингу PnL) до 8-годинного еквіваленту через fundingCycleHours (MEXC collectCycle / Bybit fundingIntervalHour)
-              3) Розблоковано справжні крипто-токени CVXUSDT, DIAUSDT, GASUSDT (прибрано помилкове правило endsWith("GASUSDT"))
-              4) Ручне підтвердження Піраміди 1 (+50%) та Піраміди 2 (+35%) для реальних угод користувача (журнал більше не завищує PnL, якщо добір не зроблено на біржі)
-              5) Безпечний fallback часового поясу kyivTimeZone(): Europe/Kyiv -> Europe/Kiev -> GMT+2 (для старих Android tzdata)
-            - Очищено залишкові старі мітки TP1/TP2 у PC Bridge та збережено повне ядро v28.7 (M3 + S1 Anti-OS/B2 + Q2 Q5/Q4/TS24 + 2-крокова Піраміда + Coin-Memory 120д + Повна безпека)
+            MEXC AI Trader v28.9.${{ github.run_number }} (Повністю автономне ядро PRO-3, перевірене на 6 роках 2021-2026)
+            - Без ручних перемикачів стратегій — програма сама визначає фазу ринку (BTC 1D EMA50/EMA200, Vol30_1D, n_qual) і почергово активує лише одну стратегію (SOFT handoff):
+              1) S1_SHORT (ведмежа фаза <=0%, Vol30 < 65%): >=$5M, Anti-Oversold, Шир4h>=3, TP 6.0R (Maker 0%) + трейл 2.6 ATR1H
+              2) 4H Turtle-Bull PRO (C4) (рання/вузька бичка >0%, Vol30 < 65%): Топ-10 (з BTC), Donchian-42 + CONFIRM_4H, SL 2.0 ATR, авто-БУ @ +2.0R + трейл Donchian-10D Low (60x4H, до 60д)
+              3) CLEAN C+ PRO v2 (Спот 1x, тригер Шмітта: вхід dist>=+4% & EMA50>EMA200 & n_qual>=6, вихід dist<=0%): 75% капіталу (40% BTC + 60% Top-3 за 0.5*Sh14+0.5*Sh30, vol20<160%, ваги 1/vol20), Maker -1.5% (24h -> Ринок), щоденний алерт EMA25_1D
+              4) USDT Cash Shield: автоматична пауза нових ф'ючерсних входів у штормі (Vol30 >= 65%)
+            - Видалено перенавчені шари (B2, Q4, M3 x1.25, 2-крок піраміда, Coin-Memory 120д); чистий ризик 1.5% + Engine 3-SL Guard + 50% щомісячний HWM реінвест із Сейфом
+            - Patch 1 фікси: розблоковано BTCUSDT для Turtle-C4; додано захист bePx < curPx при переводі C4 у БУ; розширено облік фандингу до 60 днів (180 виплат); свіжість S1 90 хв + структурний SL від c4; хронологічне сортування журналу SignalJournal; PARTIAL_WAKE_LOCK + onTaskRemoved() для стабільного фону
             - Підпис: ${{ steps.keystore.outputs.source }}
-          files: mexc-ai-trader-v28.8.${{ github.run_number }}.apk
+          files: mexc-ai-trader-v28.9.${{ github.run_number }}.apk
