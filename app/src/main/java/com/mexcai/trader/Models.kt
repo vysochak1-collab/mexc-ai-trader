@@ -692,11 +692,11 @@ data class AppSettings(
     val telegramBotToken: String = "",
     val telegramChatId: String = "",
     val telegramEnabled: Boolean = false,
-    // Capital, Vault & 50% HWM Reinvest
+    // Capital, Vault, Monthly HWM (40% work / 60% Safe) & Annual Safe->Work (70%)
     val depositUsdt: Double = 1000.0,
     val vaultUsdt: Double = 0.0,
     val hwmDepositUsdt: Double = 1000.0,
-    val maxRiskPct: Double = 1.5,
+    val maxRiskPct: Double = 2.2,
     val maxLeverage: Int = 20,
     val maxMarginPctPerTrade: Double = 30.0,
     // Autonomous PRO-3 Core (v28.9): app automatically selects S1_SHORT / TURTLE_C4 / CLEAN C+ Spot / USDT Shield
@@ -724,16 +724,20 @@ data class AppSettings(
     val maxSpreadPct: Double = 0.12,
     val minVolume24hUsd: Double = 5_000_000.0,
     val excludeTradFi: Boolean = true,
-    // Daily Loss Cap, Monthly 50% HWM Reinvest & Safety Guards
+    // Daily Loss Cap, Monthly HWM (40% work / 60% Safe), Annual Safe Transfer (70%) & Safety Guards
     val dailyLossCapEnabled: Boolean = true,
     val dailyLossCapR: Double = 4.0,
     val dailyLossCapPct: Double = 10.0,
     val weeklyAutoCompoundEnabled: Boolean = true,
-    val weeklyCompoundSharePct: Double = 50.0,
+    val weeklyCompoundSharePct: Double = 40.0,
     val lastWeeklyCompoundKey: String = "",
     val lastWeeklyAddedUsdt: Double = 0.0,
     val lastWeeklyVaultAddedUsdt: Double = 0.0,
     val lastWeeklyCompoundAt: Long = 0L,
+    val annualVaultTransferEnabled: Boolean = true,
+    val annualVaultTransferPct: Double = 70.0,
+    val lastAnnualVaultTransferYear: Int = 0,
+    val lastAnnualVaultMovedUsdt: Double = 0.0,
     val macroNewsGuardEnabled: Boolean = true,
     val sleepGuardEnabled: Boolean = false,
     val fundingInPnlEnabled: Boolean = true,
@@ -794,6 +798,10 @@ data class AppSettings(
         put("lastWeeklyAddedUsdt", lastWeeklyAddedUsdt)
         put("lastWeeklyVaultAddedUsdt", lastWeeklyVaultAddedUsdt)
         put("lastWeeklyCompoundAt", lastWeeklyCompoundAt)
+        put("annualVaultTransferEnabled", annualVaultTransferEnabled)
+        put("annualVaultTransferPct", annualVaultTransferPct)
+        put("lastAnnualVaultTransferYear", lastAnnualVaultTransferYear)
+        put("lastAnnualVaultMovedUsdt", lastAnnualVaultMovedUsdt)
         put("macroNewsGuardEnabled", macroNewsGuardEnabled)
         put("sleepGuardEnabled", sleepGuardEnabled)
         put("fundingInPnlEnabled", fundingInPnlEnabled)

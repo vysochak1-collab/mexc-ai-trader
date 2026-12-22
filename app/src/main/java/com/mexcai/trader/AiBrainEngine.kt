@@ -152,6 +152,7 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
         prevSpotTriggerOn: Boolean = false,
         spotCandidates: List<SpotCoinCandidate> = emptyList(),
         nQualSpot: Int = 0,
+        brokenEma25Symbols: List<String> = emptyList(),
         nowMs: Long = System.currentTimeMillis()
     ): SpotBarbellStatus {
         val closed = extractCompletedBars(btc1d, 86_400_000L, nowMs)
@@ -202,15 +203,17 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
             distPct <= -10.0 -> Pair(1, "1. Глибока ведмежка")
             distPct <= 0.0 && dd14d < 0.0 -> Pair(2, "2. Стійке падіння")
             distPct <= 0.0 -> Pair(3, "3. Відскок із дна")
-            distPct < 4.0 -> Pair(4, "4. Рання бичка")
+            distPct < 6.0 -> Pair(4, "4. Рання бичка")
             distPct < 15.0 -> Pair(5, "5. Сильна бичка")
             else -> Pair(6, "6. Ейфорія")
         }
 
+        // PRO-3 Spot Fix (6y + 2027 verified): enter only in healthy bull corridor [+6%..+15%),
+        // exit cleanly on BTC <= EMA50_1D OR golden-cross loss (EMA50 <= EMA200).
         val nextSpotOn = if (!prevSpotTriggerOn) {
-            distPct >= 4.0 && ema50Above200 && nQualSpot >= 6
+            distPct >= 6.0 && distPct < 15.0 && ema50Above200 && nQualSpot >= 6
         } else {
-            distPct > 0.0
+            distPct > 0.0 && ema50Above200
         }
 
         val activeBaton = when {
@@ -221,7 +224,10 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
 
         val eligibleTop3 = spotCandidates.filter { it.passesVolCap }.sortedByDescending { it.score }.take(3)
         val top3Str = eligibleTop3.joinToString(" / ") { it.symbol.removeSuffix("USDT") }
-        val ema25Alerts = spotCandidates.filter { it.closedBelowEma25 }.take(4).joinToString(", ") { it.symbol.removeSuffix("USDT") }
+        // Independent EMA25_1D check across Top-30 alts (even if coin already dropped out of scoreCleanCPro1d)
+        val ema25Alerts = (
+            brokenEma25Symbols + spotCandidates.filter { it.closedBelowEma25 }.map { it.symbol }
+        ).distinct().take(6).joinToString(", ") { it.removeSuffix("USDT") }
 
         val spotPlanUk = if (nextSpotOn) {
             if (nQualSpot >= 6 && eligibleTop3.isNotEmpty()) {
@@ -238,7 +244,7 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
                 "75% у BTC Спот (вузький ринок альтів: n=$nQualSpot/6) + 25% USDT резерв"
             }
         } else {
-            "100% USDT Earn (очікування входу: BTC ≥ +4%, EMA50>EMA200, n_qual ≥ 6)"
+            "100% USDT Earn (очікування входу: BTC +6%..+15%, EMA50>EMA200, n_qual ≥ 6)"
         }
 
         val distFmt = String.format(Locale.US, "%+.1f%%", distPct)
@@ -323,6 +329,15 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
             closedBelowEma25 = c < ema25,
             passesVolCap = vol20Ann < 1.60
         )
+    }
+
+    fun isClosedBelowEma25_1d(candles1d: List<Candle>, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val closed = extractCompletedBars(candles1d, 86_400_000L, nowMs)
+        if (closed.size < 26) return false
+        val c = closed.last().close
+        if (!c.isFinite() || c <= 0.0) return false
+        val ema25 = calcEma(closed, 25)
+        return c < ema25
     }
 
     fun scoreVolRs1d(candles1d: List<Candle>, nowMs: Long = System.currentTimeMillis()): Double? =
@@ -635,7 +650,7 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
 
         val engState = engineStates[picked.strategy] ?: EngineRiskState(picked.strategy)
         // Intentional v28.9 design (6y verified): DD-Brake stays OFF (avoids double-cutting with 3-SL Guard; -15R alarm stays ON),
-        // flat 1.5% risk + Engine 3-SL Guard (x0.50) + Storm Shield (Vol30 >= 65%) provide capital protection.
+        // flat risk (default 2.2%) + Engine 3-SL Guard (x0.50) + Storm Shield (Vol30 >= 65%) provide capital protection.
         val effSettingsForRisk = settings.copy(useMarketEntry = true, ddBrakeEnabled = false, engine3SlGuardEnabled = true)
         val riskPlan = RiskManager.calculate(
             direction = picked.direction,

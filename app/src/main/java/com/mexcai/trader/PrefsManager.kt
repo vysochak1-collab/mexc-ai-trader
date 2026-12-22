@@ -3,7 +3,9 @@ package com.mexcai.trader
 import android.content.Context
 import org.json.JSONObject
 import java.security.SecureRandom
+import java.util.Calendar
 import java.util.Locale
+import java.util.TimeZone
 
 class PrefsManager(context: Context) {
     private val prefs = context.getSharedPreferences("mexc_ai_trader_prefs", Context.MODE_PRIVATE)
@@ -46,13 +48,14 @@ class PrefsManager(context: Context) {
 
     fun load(): AppSettings {
         val exchange = ExchangeConfig.normalize(prefs.getString("exchange", ExchangeConfig.MEXC))
+        val curUtcYear = Calendar.getInstance(TimeZone.getTimeZone("UTC")).get(Calendar.YEAR)
         if (!prefs.getBoolean("migratedV289Pro3Autonomous", false)) {
             val wlKey = watchlistKey(exchange)
             val existingDep = prefs.getFloat("depositUsdt", 1000.0f).toDouble().coerceIn(10.0, 10_000_000.0)
             val existingHwm = prefs.getFloat("hwmDepositUsdt", existingDep.toFloat()).toDouble().coerceAtLeast(existingDep)
             val tok = ensurePcAuthToken()
             prefs.edit()
-                .putFloat("maxRiskPct", 1.50f)
+                .putFloat("maxRiskPct", 2.20f)
                 .putFloat("maxMarginPctPerTrade", 30.0f)
                 .putInt("maxSlots", 4)
                 .putInt("maxSameDir", 4)
@@ -77,13 +80,29 @@ class PrefsManager(context: Context) {
                 .putBoolean("pcBroadcastEnabled", false)
                 .putString("pcAuthToken", tok)
                 .putBoolean("weeklyAutoCompoundEnabled", true)
-                .putFloat("weeklyCompoundSharePct", 50.0f)
+                .putFloat("weeklyCompoundSharePct", 40.0f)
+                .putBoolean("annualVaultTransferEnabled", true)
+                .putFloat("annualVaultTransferPct", 70.0f)
+                .putInt("lastAnnualVaultTransferYear", curUtcYear)
                 .putFloat("hwmDepositUsdt", existingHwm.toFloat())
                 .putFloat("dailyLossCapR", 4.0f)
                 .putFloat("dailyLossCapPct", 10.0f)
                 .putString(wlKey, ExchangeConfig.defaultWatchlist(exchange))
                 .putBoolean("migratedV287CoinMemory120d", true)
                 .putBoolean("migratedV289Pro3Autonomous", true)
+                .putBoolean("migratedV289SpotFix22_60_70", true)
+                .apply()
+        }
+        if (!prefs.getBoolean("migratedV289SpotFix22_60_70", false)) {
+            val savedYear = prefs.getInt("lastAnnualVaultTransferYear", 0)
+            prefs.edit()
+                .putFloat("maxRiskPct", 2.20f)
+                .putBoolean("weeklyAutoCompoundEnabled", true)
+                .putFloat("weeklyCompoundSharePct", 40.0f)
+                .putBoolean("annualVaultTransferEnabled", true)
+                .putFloat("annualVaultTransferPct", 70.0f)
+                .putInt("lastAnnualVaultTransferYear", if (savedYear > 0) savedYear else curUtcYear)
+                .putBoolean("migratedV289SpotFix22_60_70", true)
                 .apply()
         }
         if (false && !prefs.getBoolean("migratedV287CoinMemory120d", false)) {
@@ -135,12 +154,8 @@ class PrefsManager(context: Context) {
         val savedWl = loadWatchlistForExchange(exchange)
         val dep = prefs.getFloat("depositUsdt", 1000.0f).toDouble().coerceIn(10.0, 10_000_000.0)
         val hwm = prefs.getFloat("hwmDepositUsdt", dep.toFloat()).toDouble().coerceIn(10.0, 10_000_000.0)
-        val shareRaw = prefs.getFloat("weeklyCompoundSharePct", 50.0f).toDouble()
-        val normShare = when {
-            shareRaw <= 37.5 -> 25.0
-            shareRaw <= 75.0 -> 50.0
-            else -> 100.0
-        }
+        val shareRaw = prefs.getFloat("weeklyCompoundSharePct", 40.0f).toDouble()
+        val normShare = if (shareRaw.isFinite()) shareRaw.coerceIn(25.0, 100.0) else 40.0
         val pcTok = ensurePcAuthToken()
 
         return AppSettings(
@@ -154,7 +169,7 @@ class PrefsManager(context: Context) {
             depositUsdt = dep,
             vaultUsdt = prefs.getFloat("vaultUsdt", 0.0f).toDouble().coerceIn(0.0, 100_000_000.0),
             hwmDepositUsdt = hwm,
-            maxRiskPct = prefs.getFloat("maxRiskPct", 1.50f).toDouble().coerceIn(0.25, 5.0),
+            maxRiskPct = prefs.getFloat("maxRiskPct", 2.20f).toDouble().coerceIn(0.25, 5.0),
             maxLeverage = prefs.getInt("maxLeverage", 20).coerceIn(1, 50),
             maxMarginPctPerTrade = prefs.getFloat("maxMarginPctPerTrade", 30.0f).toDouble().coerceIn(5.0, 50.0),
             engineS1ShortEnabled = true,
@@ -188,6 +203,10 @@ class PrefsManager(context: Context) {
             lastWeeklyAddedUsdt = prefs.getFloat("lastWeeklyAddedUsdt", 0.0f).toDouble(),
             lastWeeklyVaultAddedUsdt = prefs.getFloat("lastWeeklyVaultAddedUsdt", 0.0f).toDouble(),
             lastWeeklyCompoundAt = prefs.getLong("lastWeeklyCompoundAt", 0L),
+            annualVaultTransferEnabled = prefs.getBoolean("annualVaultTransferEnabled", true),
+            annualVaultTransferPct = prefs.getFloat("annualVaultTransferPct", 70.0f).toDouble().coerceIn(0.0, 100.0),
+            lastAnnualVaultTransferYear = prefs.getInt("lastAnnualVaultTransferYear", 0),
+            lastAnnualVaultMovedUsdt = prefs.getFloat("lastAnnualVaultMovedUsdt", 0.0f).toDouble(),
             macroNewsGuardEnabled = prefs.getBoolean("macroNewsGuardEnabled", true),
             sleepGuardEnabled = prefs.getBoolean("sleepGuardEnabled", false),
             fundingInPnlEnabled = prefs.getBoolean("fundingInPnlEnabled", true),
@@ -230,11 +249,7 @@ class PrefsManager(context: Context) {
     }
 
     fun updateReinvestShare(sharePct: Double): AppSettings {
-        val norm = when {
-            sharePct <= 37.5 -> 25.0
-            sharePct <= 75.0 -> 50.0
-            else -> 100.0
-        }
+        val norm = if (sharePct.isFinite()) sharePct.coerceIn(25.0, 100.0) else 40.0
         prefs.edit().putFloat("weeklyCompoundSharePct", norm.toFloat()).apply()
         return load()
     }
@@ -263,6 +278,28 @@ class PrefsManager(context: Context) {
     fun resetHwmToCurrentDeposit(): AppSettings {
         val cur = load()
         prefs.edit().putFloat("hwmDepositUsdt", cur.depositUsdt.toFloat()).apply()
+        return load()
+    }
+
+    fun recordAnnualVaultTransfer(
+        year: Int,
+        movedUsdt: Double,
+        newDepositUsdt: Double,
+        newVaultUsdt: Double,
+        newHwmUsdt: Double
+    ): AppSettings {
+        val cur = load()
+        val safeDep = if (newDepositUsdt.isFinite()) newDepositUsdt.coerceIn(10.0, 10_000_000.0) else cur.depositUsdt
+        val safeVault = if (newVaultUsdt.isFinite()) newVaultUsdt.coerceIn(0.0, 100_000_000.0) else cur.vaultUsdt
+        val safeHwm = if (newHwmUsdt.isFinite()) newHwmUsdt.coerceIn(10.0, 10_000_000.0) else maxOf(cur.hwmDepositUsdt, safeDep)
+        val safeMoved = if (movedUsdt.isFinite()) movedUsdt.coerceAtLeast(0.0) else 0.0
+        prefs.edit()
+            .putFloat("depositUsdt", safeDep.toFloat())
+            .putFloat("vaultUsdt", safeVault.toFloat())
+            .putFloat("hwmDepositUsdt", safeHwm.toFloat())
+            .putInt("lastAnnualVaultTransferYear", year)
+            .putFloat("lastAnnualVaultMovedUsdt", safeMoved.toFloat())
+            .apply()
         return load()
     }
 
@@ -313,11 +350,9 @@ class PrefsManager(context: Context) {
         val nextVault = o.optDouble("vaultUsdt", cur.vaultUsdt).coerceIn(0.0, 100_000_000.0)
         val nextHwm = o.optDouble("hwmDepositUsdt", maxOf(cur.hwmDepositUsdt, nextDep)).coerceIn(10.0, 10_000_000.0)
         val rawShare = o.optDouble("weeklyCompoundSharePct", cur.weeklyCompoundSharePct)
-        val normShare = when {
-            rawShare <= 37.5 -> 25.0
-            rawShare <= 75.0 -> 50.0
-            else -> 100.0
-        }
+        val normShare = if (rawShare.isFinite()) rawShare.coerceIn(25.0, 100.0) else cur.weeklyCompoundSharePct
+        val rawAnnPct = o.optDouble("annualVaultTransferPct", cur.annualVaultTransferPct)
+        val normAnnPct = if (rawAnnPct.isFinite()) rawAnnPct.coerceIn(0.0, 100.0) else cur.annualVaultTransferPct
 
         val updated = AppSettings(
             exchange = nextExchange,
@@ -366,6 +401,10 @@ class PrefsManager(context: Context) {
             lastWeeklyAddedUsdt = cur.lastWeeklyAddedUsdt,
             lastWeeklyVaultAddedUsdt = cur.lastWeeklyVaultAddedUsdt,
             lastWeeklyCompoundAt = cur.lastWeeklyCompoundAt,
+            annualVaultTransferEnabled = o.optBoolean("annualVaultTransferEnabled", cur.annualVaultTransferEnabled),
+            annualVaultTransferPct = normAnnPct,
+            lastAnnualVaultTransferYear = cur.lastAnnualVaultTransferYear,
+            lastAnnualVaultMovedUsdt = cur.lastAnnualVaultMovedUsdt,
             macroNewsGuardEnabled = o.optBoolean("macroNewsGuardEnabled", cur.macroNewsGuardEnabled),
             sleepGuardEnabled = o.optBoolean("sleepGuardEnabled", cur.sleepGuardEnabled),
             fundingInPnlEnabled = o.optBoolean("fundingInPnlEnabled", cur.fundingInPnlEnabled),
@@ -418,6 +457,8 @@ class PrefsManager(context: Context) {
             .putFloat("dailyLossCapPct", updated.dailyLossCapPct.toFloat())
             .putBoolean("weeklyAutoCompoundEnabled", updated.weeklyAutoCompoundEnabled)
             .putFloat("weeklyCompoundSharePct", updated.weeklyCompoundSharePct.toFloat())
+            .putBoolean("annualVaultTransferEnabled", updated.annualVaultTransferEnabled)
+            .putFloat("annualVaultTransferPct", updated.annualVaultTransferPct.toFloat())
             .putBoolean("macroNewsGuardEnabled", updated.macroNewsGuardEnabled)
             .putBoolean("sleepGuardEnabled", updated.sleepGuardEnabled)
             .putBoolean("fundingInPnlEnabled", updated.fundingInPnlEnabled)

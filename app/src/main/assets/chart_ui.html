@@ -676,7 +676,9 @@
       <div style="font-weight:800;font-size:11px;color:var(--text)">💎 HWM Реінвест:</div>
       <div class="reinv-pills" id="reinvPills" style="flex:1">
         <button class="reinv-btn" data-share="25" onclick="selectReinvestShare(25)">25%</button>
-        <button class="reinv-btn active" data-share="50" onclick="selectReinvestShare(50)">50% ⭐</button>
+        <button class="reinv-btn active" data-share="40" onclick="selectReinvestShare(40)">40% ⭐</button>
+        <button class="reinv-btn" data-share="50" onclick="selectReinvestShare(50)">50%</button>
+        <button class="reinv-btn" data-share="60" onclick="selectReinvestShare(60)">60%</button>
         <button class="reinv-btn" data-share="100" onclick="selectReinvestShare(100)">100%</button>
       </div>
     </div>
@@ -692,8 +694,8 @@
 
     <div class="wk-row">
       <div style="flex:1;min-width:140px">
-        <div style="font-weight:800;font-size:11px;color:var(--text)" id="wkTitleTxt">📅 Місяць: +$0.00 (50% HWM авто ON)</div>
-        <div class="muted" style="font-size:10px" id="wkMetaTxt">1-го числа: 50% нового профіту в роботу, 50% у Сейф</div>
+        <div style="font-weight:800;font-size:11px;color:var(--text)" id="wkTitleTxt">📅 Місяць: +$0.00 (40% HWM авто ON)</div>
+        <div class="muted" style="font-size:10px" id="wkMetaTxt">1-го числа: 40% нового профіту в роботу, 60% у Сейф • 1 січ: 70% Сейфу в роботу</div>
       </div>
       <div class="row" style="gap:4px">
         <input id="weeklyProfitInput" class="wk-input" type="number" step="1" placeholder="+$" title="Місячний прибуток ($)" />
@@ -863,7 +865,7 @@
       <span id="aiDdRTxt" style="color:var(--muted)">DD: 0.0R</span>
     </div>
     <div class="muted" id="aiPro3RulesTxt" style="font-size:10.5px;margin-top:4px;line-height:1.45">
-      🤖 Автономний роутер: S1_SHORT (≤0%, Vol30&lt;65%) • Turtle-C4 (&gt;0%, Vol30&lt;65%) • CLEAN C+ Spot (≥+4%, E50&gt;200, n≥6) • Шторм-щит (Vol30≥65%).
+      🤖 Автономний роутер: S1_SHORT (≤0%, Vol30&lt;65%) • Turtle-C4 (&gt;0%, Vol30&lt;65%) • CLEAN C+ Spot (+6%..+15%, E50&gt;200, n≥6) • Шторм-щит (Vol30≥65%).
     </div>
     <div class="grid3" style="margin-top:8px">
       <button class="btn-blue btn-sm" onclick="callBridge('exportAiBundle')">📤 Бекап JSON</button>
@@ -992,14 +994,14 @@
       <div style="margin-top:5px">
         • <b>Ведмежа фаза</b> (BTC ≤ EMA50, Vol30 &lt; 65%) → <b>S1_SHORT</b> (≥$5M, Шир4h≥3, TP 6.0R + Трейл 2.6 ATR)<br/>
         • <b>Рання/вузька бичка</b> (BTC &gt; EMA50, Vol30 &lt; 65%) → <b>4H Turtle-C4 LONG</b> (Топ-10, CONFIRM_4H, BE +2R, Don-10D Low)<br/>
-        • <b>Широкий бичий тренд</b> (BTC ≥ +4%, EMA50&gt;200, n≥6 → вихід ≤0%) → <b>CLEAN C+ PRO v2 Спот</b> (75%: 40% BTC + 60% Top-3, Maker −1.5%, EMA25)<br/>
+        • <b>Широкий бичий тренд</b> (BTC +6%..+15%, EMA50&gt;200, n≥6 → вихід ≤0% або EMA50≤200) → <b>CLEAN C+ PRO v2 Спот</b> (75%: 40% BTC + 60% Top-3, Maker −1.5%, незалежний чек EMA25 о 00:00 UTC)<br/>
         • <b>Шторм</b> (Vol30 ≥ 65% без Споту) → <b>USDT Cash Shield</b> (пауза нових ф'ючерсів)
       </div>
     </div>
 
     <!-- Capital, Risk & 50% HWM Reinvest -->
     <div style="margin-top:10px;padding:9px;background:rgba(251,191,36,0.06);border:1px solid rgba(251,191,36,0.28);border-radius:11px">
-      <div style="font-weight:800;font-size:12px;color:var(--amber)">⚖️ Капітал, Ризик, Сейф і 50% HWM-Реінвест</div>
+      <div style="font-weight:800;font-size:12px;color:var(--amber)">⚖️ Капітал, Ризик (2.2%), Сейф (60%) і Щорічний реінвест (70%)</div>
       <div class="grid2">
         <div>
           <label>У роботі (USDT)</label>
@@ -1012,8 +1014,8 @@
       </div>
       <div class="grid3">
         <div>
-          <label>Ризик % (станд. 1.5)</label>
-          <input id="setMaxRisk" type="number" step="0.25" min="0.25" max="5" value="1.5" />
+          <label>Ризик % (станд. 2.2)</label>
+          <input id="setMaxRisk" type="number" step="0.1" min="0.25" max="5" value="2.2" />
         </div>
         <div>
           <label>Макс. плече (x)</label>
@@ -1043,11 +1045,27 @@
         <span style="font-weight:700">📅 Щомісячний HWM-реінвест (1-го числа)</span>
         <input type="checkbox" id="setWeeklyAuto" checked />
       </div>
-      <label>Частка нового прибутку в роботу (решта → у Сейф назавжди)</label>
+      <label>Щомісячний розподіл нового прибутку вище HWM (робота / Сейф)</label>
       <select id="setWeeklyShare">
-        <option value="25">25% у роботу / 75% у Сейф (консервативно)</option>
-        <option value="50" selected>50% у роботу / 50% у Сейф (⭐ стандарт v28.9)</option>
+        <option value="25">25% у роботу / 75% у Сейф (ультра-захист)</option>
+        <option value="35">35% у роботу / 65% у Сейф (посилений Сейф)</option>
+        <option value="40" selected>40% у роботу / 60% у Сейф (⭐ стандарт Spot Fix)</option>
+        <option value="50">50% у роботу / 50% у Сейф (класичний)</option>
+        <option value="60">60% у роботу / 40% у Сейф (прискорений)</option>
+        <option value="70">70% у роботу / 30% у Сейф (агресивний)</option>
         <option value="100">100% у роботу / 0% у Сейф (макс. розгін)</option>
+      </select>
+
+      <div class="switch-row">
+        <span style="font-weight:700">🎆 Щорічний реінвест із Сейфу в роботу (1 січня UTC)</span>
+        <input type="checkbox" id="setAnnualVaultOn" checked />
+      </div>
+      <label>Частка Сейфу, що переноситься в роботу 1 січня (решта лишається в резерві)</label>
+      <select id="setAnnualVaultPct">
+        <option value="0">0% — Сейф назавжди недоторканний</option>
+        <option value="50">50% у роботу / 50% лишається у Сейфі</option>
+        <option value="70" selected>70% у роботу / 30% лишається у Сейфі (⭐ стандарт)</option>
+        <option value="100">100% у роботу (повне обнулення Сейфу щороку)</option>
       </select>
 
       <div class="switch-row">
@@ -1513,7 +1531,7 @@ function applyWeeklyProfitUi(mode) {
     alert("Введіть коректну суму місячного результату в USDT (наприклад, 180.5)");
     return;
   }
-  const share = Math.round(Number((appState && appState.settings && appState.settings.weeklyCompoundSharePct) || 50));
+  const share = Math.round(Number((appState && appState.settings && appState.settings.weeklyCompoundSharePct) || 40));
   const msg = mode === "EDIT_LAST"
     ? `Скоригувати останній місячний HWM-перерахунок на $${val.toFixed(2)} (реінвест ${share}% / сейф ${100 - share}%)?`
     : `Зафіксувати місячний результат $${val.toFixed(2)} по HWM (${share}% нового прибутку в роботу, ${100 - share}% у Сейф)?`;
@@ -1523,7 +1541,7 @@ function applyWeeklyProfitUi(mode) {
 }
 
 function selectReinvestShare(share) {
-  const s = Number(share) || 50;
+  const s = Number(share) || 40;
   const sel = document.getElementById("setWeeklyShare");
   if (sel) sel.value = String(s);
   callBridge("setReinvestShare", s);
@@ -1720,7 +1738,7 @@ function renderState() {
     }
   }
   document.getElementById("scanStatusTxt").textContent = appState.lastScanStatus || "";
-  document.getElementById("thrPill").textContent = Number(set.maxRiskPct || 2.5).toFixed(2) + "%";
+  document.getElementById("thrPill").textContent = Number(set.maxRiskPct || 2.2).toFixed(2) + "%";
 
   const ddb = appState.ddBrake || st.ddBrake || {};
   const alarmBar = document.getElementById("alarm15RBar");
@@ -1755,7 +1773,7 @@ function renderState() {
     sbBar.className = "spot-barbell-bar " + (spOn ? "BULL" : "BEAR");
     document.getElementById("spotBarbellTitle").textContent = spOn
       ? `📊 CLEAN C+ PRO v2: 🟢 АКТИВНИЙ (75% капіталу • 25% USDT резерв)`
-      : `📊 CLEAN C+ PRO v2: 🛡️ USDT EARN (очікування ≥+4% & E50>200 & n≥6)`;
+      : `📊 CLEAN C+ PRO v2: 🛡️ USDT EARN (очікування +6%..+15% & E50>200 & n≥6)`;
     const exAlert = sb.spotExitAlertsUk ? (" • " + sb.spotExitAlertsUk) : "";
     document.getElementById("spotBarbellSub").textContent = (sb.spotPlanUk || sb.labelUk || "Очікування 1D даних BTC...") + exAlert;
     const sbPill = document.getElementById("spotBarbellPill");
@@ -1819,7 +1837,7 @@ function renderState() {
   document.getElementById("depMetaTxt").textContent =
     `Вільно: $${Number(rs.freeDepositUsdt ?? depVal).toFixed(0)} • У маржі: $${Number(rs.usedMarginUsdt || 0).toFixed(0)} • Ризик: -$${Number(rs.openRiskUsdt || 0).toFixed(1)}`;
 
-  const curShare = Math.round(Number(set.weeklyCompoundSharePct ?? 50));
+  const curShare = Math.round(Number(set.weeklyCompoundSharePct ?? 40));
   document.querySelectorAll("#reinvPills .reinv-btn").forEach(btn => {
     btn.classList.toggle("active", Number(btn.getAttribute("data-share")) === curShare);
   });
@@ -1835,12 +1853,15 @@ function renderState() {
     wkTitleEl.textContent = `📅 Місяць ${wk.currentWeekKey || "--"}: ${signW}$${curWkUsdt.toFixed(2)} (${wk.currentWeekUserTrades || 0} уг. • ${curShare}% HWM ${wk.enabled !== false ? "ON" : "OFF"})`;
   }
   if (wkMetaEl) {
+    const annTag = (set.annualVaultTransferEnabled !== false && Number(set.annualVaultTransferPct ?? 70) > 0)
+      ? ` • 1 січ: ${Math.round(Number(set.annualVaultTransferPct ?? 70))}% Сейфу в роботу`
+      : "";
     if (wk.lastSettledKey) {
       const sLast = Number(wk.lastAddedUsdt || 0) >= 0 ? "+" : "";
       const vLast = Number(wk.lastVaultAddedUsdt || 0);
-      wkMetaEl.textContent = `За ${wk.lastSettledKey}: у роботу ${sLast}$${Number(wk.lastAddedUsdt || 0).toFixed(2)} • у Сейф +$${vLast.toFixed(2)}`;
+      wkMetaEl.textContent = `За ${wk.lastSettledKey}: у роботу ${sLast}$${Number(wk.lastAddedUsdt || 0).toFixed(2)} • у Сейф +$${vLast.toFixed(2)}${annTag}`;
     } else {
-      wkMetaEl.textContent = `1-го числа: ${curShare}% прибутку вище HWM в роботу, ${100 - curShare}% у Сейф`;
+      wkMetaEl.textContent = `1-го числа: ${curShare}% вище HWM в роботу, ${100 - curShare}% у Сейф${annTag}`;
     }
   }
   if (wkInp && document.activeElement !== wkInp) {
@@ -2128,14 +2149,16 @@ function renderState() {
     document.getElementById("setTgOn").checked = !!s.telegramEnabled;
     document.getElementById("setDeposit").value = s.depositUsdt ?? 1000;
     document.getElementById("setVault").value = s.vaultUsdt ?? 0;
-    document.getElementById("setMaxRisk").value = s.maxRiskPct ?? 1.5;
+    document.getElementById("setMaxRisk").value = s.maxRiskPct ?? 2.2;
     document.getElementById("setMaxLev").value = s.maxLeverage ?? 20;
     document.getElementById("setMaxMarginPct").value = s.maxMarginPctPerTrade ?? 30.0;
     document.getElementById("setDaily").value = s.dailyTarget ?? 6;
     document.getElementById("setSlots").value = s.maxSlots ?? 4;
     document.getElementById("setSameDir").value = s.maxSameDir ?? 4;
     document.getElementById("setWeeklyAuto").checked = s.weeklyAutoCompoundEnabled !== false;
-    document.getElementById("setWeeklyShare").value = String(Math.round(Number(s.weeklyCompoundSharePct ?? 50)));
+    document.getElementById("setWeeklyShare").value = String(Math.round(Number(s.weeklyCompoundSharePct ?? 40)));
+    document.getElementById("setAnnualVaultOn").checked = s.annualVaultTransferEnabled !== false;
+    document.getElementById("setAnnualVaultPct").value = String(Math.round(Number(s.annualVaultTransferPct ?? 70)));
     document.getElementById("setDailyLossOn").checked = s.dailyLossCapEnabled !== false;
     document.getElementById("setDailyLossR").value = Number(s.dailyLossCapR ?? 4.0).toFixed(1);
     document.getElementById("setDailyLossPct").value = Number(s.dailyLossCapPct ?? 10.0).toFixed(1);
@@ -3377,14 +3400,16 @@ function saveSettingsForm() {
     telegramEnabled: document.getElementById("setTgOn").checked,
     depositUsdt: parseFloat(document.getElementById("setDeposit").value) || 1000,
     vaultUsdt: parseFloat(document.getElementById("setVault").value) || 0,
-    maxRiskPct: parseFloat(document.getElementById("setMaxRisk").value) || 1.5,
+    maxRiskPct: parseFloat(document.getElementById("setMaxRisk").value) || 2.2,
     maxLeverage: parseInt(document.getElementById("setMaxLev").value, 10) || 20,
     maxMarginPctPerTrade: parseFloat(document.getElementById("setMaxMarginPct").value) || 30.0,
     dailyTarget: parseInt(document.getElementById("setDaily").value, 10) || 6,
     maxSlots: parseInt(document.getElementById("setSlots").value, 10) || 4,
     maxSameDir: parseInt(document.getElementById("setSameDir").value, 10) || 4,
     weeklyAutoCompoundEnabled: document.getElementById("setWeeklyAuto").checked,
-    weeklyCompoundSharePct: parseFloat(document.getElementById("setWeeklyShare").value) || 50.0,
+    weeklyCompoundSharePct: parseFloat(document.getElementById("setWeeklyShare").value) || 40.0,
+    annualVaultTransferEnabled: document.getElementById("setAnnualVaultOn").checked,
+    annualVaultTransferPct: parseFloat(document.getElementById("setAnnualVaultPct").value) || 0.0,
     dailyLossCapEnabled: document.getElementById("setDailyLossOn").checked,
     dailyLossCapR: parseFloat(document.getElementById("setDailyLossR").value) || 4.0,
     dailyLossCapPct: parseFloat(document.getElementById("setDailyLossPct").value) || 10.0,

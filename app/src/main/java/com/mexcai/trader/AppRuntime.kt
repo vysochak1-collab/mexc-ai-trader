@@ -298,6 +298,48 @@ object AppRuntime {
         return updated
     }
 
+    fun checkAndApplyAnnualVaultTransfer(): Pair<Boolean, String> {
+        if (!initialized) return Pair(false, "")
+        val settings = prefs.load()
+        val curYear = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).get(java.util.Calendar.YEAR)
+        if (settings.lastAnnualVaultTransferYear <= 0) {
+            prefs.recordAnnualVaultTransfer(curYear, 0.0, settings.depositUsdt, settings.vaultUsdt, settings.hwmDepositUsdt)
+            return Pair(false, "")
+        }
+        if (!settings.annualVaultTransferEnabled) return Pair(false, "")
+        if (curYear <= settings.lastAnnualVaultTransferYear) return Pair(false, "")
+
+        val pct = settings.annualVaultTransferPct.coerceIn(0.0, 100.0) / 100.0
+        if (pct <= 0.0 || settings.vaultUsdt <= 0.01) {
+            prefs.recordAnnualVaultTransfer(curYear, 0.0, settings.depositUsdt, settings.vaultUsdt, settings.hwmDepositUsdt)
+            return Pair(false, "")
+        }
+
+        val moved = settings.vaultUsdt * pct
+        val newVault = (settings.vaultUsdt - moved).coerceAtLeast(0.0)
+        val newDep = (settings.depositUsdt + moved).coerceIn(10.0, 10_000_000.0)
+        // Raise HWM to the new working deposit so transferred Safe funds are not re-skimmed on Feb 1
+        val newHwm = maxOf(settings.hwmDepositUsdt, newDep)
+
+        val updated = prefs.recordAnnualVaultTransfer(
+            year = curYear,
+            movedUsdt = moved,
+            newDepositUsdt = newDep,
+            newVaultUsdt = newVault,
+            newHwmUsdt = newHwm
+        )
+        journal.recalculateOpenRiskPlans(updated)
+        val pctInt = updated.annualVaultTransferPct.toInt()
+        val msg = "🎆 Щорічний перенос із Сейфу ($curYear, $pctInt%): +$${String.format(Locale.US, "%.2f", moved)} у роботу → $${String.format(Locale.US, "%.2f", updated.depositUsdt)} | залишок у Сейфі: $${String.format(Locale.US, "%.2f", updated.vaultUsdt)}"
+        lastScanStatus = msg
+        ioExecutor.execute {
+            telegram.sendHtml(updated, "<b>$msg</b>
+Оновлено HWM до $${String.format(Locale.US, "%.2f", updated.hwmDepositUsdt)} та базу ризику (${String.format(Locale.US, "%.2f", updated.maxRiskPct)}%).")
+        }
+        notifyListeners()
+        return Pair(true, msg)
+    }
+
     fun checkAndApplyMonthlyHwmCompound(): Pair<Boolean, String> {
         if (!initialized) return Pair(false, "")
         val settings = prefs.load()

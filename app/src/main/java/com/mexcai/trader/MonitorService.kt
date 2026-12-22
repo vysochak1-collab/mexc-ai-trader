@@ -53,7 +53,9 @@ class MonitorService : Service() {
     @Volatile private var lastRestFundingSyncMs: Long = 0L
     @Volatile private var lastAlarm15RSentAt: Long = 0L
     @Volatile private var lastVolRsSyncMs: Long = 0L
+    @Volatile private var lastSpotSyncUtcDay: String = ""
     @Volatile private var cachedSpotCandidates: List<SpotCoinCandidate> = emptyList()
+    @Volatile private var cachedBrokenEma25: List<String> = emptyList()
     @Volatile private var cachedSpotNQual: Int = 0
     @Volatile private var lastActiveBaton: String? = null
     @Volatile private var lastSpotEma25AlertKey: String = ""
@@ -280,6 +282,7 @@ class MonitorService : Service() {
         val settings = AppRuntime.prefs.load()
         val activeEx = ExchangeConfig.normalize(settings.exchange)
         AppRuntime.checkAndApplyMonthlyHwmCompound()
+        AppRuntime.checkAndApplyAnnualVaultTransfer()
 
         val openSignals = AppRuntime.journal.getOpenForTracking()
         val btcTick = AppRuntime.getTicker("BTCUSDT")
@@ -321,6 +324,7 @@ class MonitorService : Service() {
         if (now - lastAssistRunMs < 55_000L) return false
         lastAssistRunMs = now
         AppRuntime.checkAndApplyMonthlyHwmCompound()
+        AppRuntime.checkAndApplyAnnualVaultTransfer()
 
         val freshOpen = AppRuntime.journal.getOpenForTracking()
         if (freshOpen.isEmpty()) return false
@@ -935,7 +939,13 @@ class MonitorService : Service() {
             val btc1d = AppRuntime.api.fetchKlines("BTCUSDT", "1d", 220, exchange = scanExchange)
             val liveBtcPx = AppRuntime.getTicker("BTCUSDT")?.lastPrice ?: closedBtcForRegime.lastOrNull()?.close ?: 0.0
             if (btc1d.size >= 55) {
-                if (nowScanMs - lastVolRsSyncMs >= 6L * 3600L * 1000L || cachedSpotCandidates.isEmpty()) {
+                val utcDayNow = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US)
+                    .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+                    .format(java.util.Date(nowScanMs))
+                val needSpotSync = (utcDayNow != lastSpotSyncUtcDay) ||
+                    (nowScanMs - lastVolRsSyncMs >= 6L * 3600L * 1000L) ||
+                    cachedSpotCandidates.isEmpty()
+                if (needSpotSync) {
                     val top30Alts = tickersSnap.values
                         .asSequence()
                         .filter { it.symbol.endsWith("USDT") && it.symbol != "BTCUSDT" && !AssetFilter.isExcluded(it.symbol) && it.volume24h >= 5_000_000.0 }
@@ -943,8 +953,12 @@ class MonitorService : Service() {
                         .take(30)
                         .toList()
                     val scored = ArrayList<SpotCoinCandidate>()
+                    val brokenE25 = ArrayList<String>()
                     for (tkAlt in top30Alts) {
                         val c1d = AppRuntime.api.fetchKlines(tkAlt.symbol, "1d", 65, exchange = scanExchange)
+                        if (AppRuntime.brain.isClosedBelowEma25_1d(c1d, nowScanMs)) {
+                            brokenE25.add(tkAlt.symbol)
+                        }
                         val fBps8h = tkAlt.fundingRate * 10_000.0 * (8.0 / tkAlt.fundingCycleHours.coerceIn(1, 24).toDouble())
                         val cand = AppRuntime.brain.scoreCleanCPro1d(tkAlt.symbol, c1d, fBps8h, nowScanMs)
                         if (cand != null) scored.add(cand)
@@ -952,6 +966,8 @@ class MonitorService : Service() {
                     scored.sortByDescending { it.score }
                     cachedSpotNQual = scored.size
                     cachedSpotCandidates = scored
+                    cachedBrokenEma25 = brokenE25
+                    lastSpotSyncUtcDay = utcDayNow
                     lastVolRsSyncMs = nowScanMs
                 }
                 val prevSchmitt = AppRuntime.prefs.getSpotSchmittOn()
@@ -961,6 +977,7 @@ class MonitorService : Service() {
                     prevSpotTriggerOn = prevSchmitt,
                     spotCandidates = cachedSpotCandidates,
                     nQualSpot = cachedSpotNQual,
+                    brokenEma25Symbols = cachedBrokenEma25,
                     nowMs = nowScanMs
                 )
                 if (sb.spotTriggerOn != prevSchmitt) {

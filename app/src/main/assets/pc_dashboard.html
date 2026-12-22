@@ -553,7 +553,7 @@ function renderDashboard(force = false) {
     pcWsEl.style.color = "var(--amber)";
   }
   const ram = state.ram || {};
-  document.getElementById("pcRam").textContent = `RAM: ${Number(ram.usedMb||0).toFixed(0)}/${Number(ram.maxMb||0).toFixed(0)}MB • Ризик ${Number(set.maxRiskPct||1.5).toFixed(2)}%`;
+  document.getElementById("pcRam").textContent = `RAM: ${Number(ram.usedMb||0).toFixed(0)}/${Number(ram.maxMb||0).toFixed(0)}MB • Ризик ${Number(set.maxRiskPct||2.2).toFixed(2)}%`;
   const rs = state.riskSummary || {};
   const dep = Number(rs.depositUsdt ?? set.depositUsdt ?? 500);
   const sbPc = state.spotBarbell || {};
@@ -561,7 +561,8 @@ function renderDashboard(force = false) {
     ? `📊 CLEAN C+ Спот: 🟢 75% ON (40% BTC / 60% ${sbPc.volRsTop3 || "Top-3"})`
     : `📊 CLEAN C+ Спот: 🛡️ USDT EARN (${sbPc.phaseNameUk || "Очікування"} • Альти ${sbPc.nQualSpot || 0}/6)`;
   const vltPc = Number(rs.vaultUsdt ?? set.vaultUsdt ?? 0);
-  document.getElementById("pcDepositBadge").textContent = `💵 У роботі: $${dep.toFixed(0)} • 🏦 Сейф: $${vltPc.toFixed(0)} (${Math.round(Number(set.weeklyCompoundSharePct||50))}% HWM)`;
+  const annPc = (set.annualVaultTransferEnabled !== false && Number(set.annualVaultTransferPct ?? 70) > 0) ? ` • 🎆${Math.round(Number(set.annualVaultTransferPct ?? 70))}%/рік` : "";
+  document.getElementById("pcDepositBadge").textContent = `💵 У роботі: $${dep.toFixed(0)} • 🏦 Сейф: $${vltPc.toFixed(0)} (${Math.round(Number(set.weeklyCompoundSharePct ?? 40))}% HWM${annPc})`;
   const exCodePc = getActiveExchange();
   const exNamePc = getExchangeName(exCodePc);
   const hdrT = document.getElementById("pcHeaderTitle"); if (hdrT) hdrT.textContent = `🤖 ${exNamePc} AI Trader v28.9 PRO-3 Автопілот — PC Bridge`;

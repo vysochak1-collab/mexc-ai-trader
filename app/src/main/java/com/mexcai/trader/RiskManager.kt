@@ -133,7 +133,7 @@ object RiskManager {
         setupRiskTag: String = ""
     ): RiskPlan {
         val deposit = safePositive(settings.depositUsdt, 1000.0).coerceIn(10.0, 10_000_000.0)
-        val baseRiskPct = safePositive(settings.maxRiskPct, 1.5).coerceIn(0.25, 5.0)
+        val baseRiskPct = safePositive(settings.maxRiskPct, 2.2).coerceIn(0.25, 5.0)
         val maxLevCap = settings.maxLeverage.coerceIn(1, 50)
         val maxMarginFrac = (safePositive(settings.maxMarginPctPerTrade, 30.0) / 100.0).coerceIn(0.05, 0.50)
 
