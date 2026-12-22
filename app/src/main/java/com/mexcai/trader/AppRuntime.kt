@@ -333,8 +333,7 @@ object AppRuntime {
         val msg = "🎆 Щорічний перенос із Сейфу ($curYear, $pctInt%): +$${String.format(Locale.US, "%.2f", moved)} у роботу → $${String.format(Locale.US, "%.2f", updated.depositUsdt)} | залишок у Сейфі: $${String.format(Locale.US, "%.2f", updated.vaultUsdt)}"
         lastScanStatus = msg
         ioExecutor.execute {
-            telegram.sendHtml(updated, "<b>$msg</b>
-Оновлено HWM до $${String.format(Locale.US, "%.2f", updated.hwmDepositUsdt)} та базу ризику (${String.format(Locale.US, "%.2f", updated.maxRiskPct)}%).")
+            telegram.sendHtml(updated, "<b>$msg</b>\nОновлено HWM до $${String.format(Locale.US, "%.2f", updated.hwmDepositUsdt)} та базу ризику (${String.format(Locale.US, "%.2f", updated.maxRiskPct)}%).")
         }
         notifyListeners()
         return Pair(true, msg)
