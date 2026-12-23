@@ -1,4 +1,7 @@
-name: "Build & Release MEXC AI Trader APK v28.9"
+name: "Build & Release MEXC AI Trader APK"
+
+# The version is read from app/build.gradle.kts and the text from RELEASE_NOTES.md,
+# so this file does not have to be edited for a new version.
 
 on:
   push:
@@ -20,6 +23,18 @@ jobs:
       - name: "Checkout repository"
         uses: actions/checkout@v4
 
+      - name: "Read app version"
+        id: ver
+        run: |
+          MAJOR=$(sed -n 's/^val versionMajor *= *\([0-9][0-9]*\).*/\1/p' app/build.gradle.kts)
+          MINOR=$(sed -n 's/^val versionMinor *= *\([0-9][0-9]*\).*/\1/p' app/build.gradle.kts)
+          if [ -z "$MAJOR" ] || [ -z "$MINOR" ]; then
+            echo "::error::Не знайдено versionMajor / versionMinor у app/build.gradle.kts"
+            exit 1
+          fi
+          echo "name=$MAJOR.$MINOR.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          echo "Версія: $MAJOR.$MINOR.${{ github.run_number }}"
+
       - name: "Set up JDK 17"
         uses: actions/setup-java@v4
         with:
@@ -31,7 +46,7 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: "Configure Release Keystore from GitHub Secrets"
+      - name: "Choose the signing key"
         id: keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -41,18 +56,20 @@ jobs:
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ]; then
             echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
             echo "ks_path=$RUNNER_TEMP/release.jks" >> "$GITHUB_OUTPUT"
-            echo "source=GitHub Secrets Release Keystore" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning::KEYSTORE_BASE64 / KEYSTORE_PASSWORD / KEY_ALIAS не задані у GitHub Secrets — збірка підписана тимчасовим debug-ключем. Для постійних OTA-оновлень додайте 4 секрети в Settings -> Secrets -> Actions."
+            echo "source=ключ із GitHub Secrets" >> "$GITHUB_OUTPUT"
+          elif [ -f app/mexc_release.jks ]; then
             echo "ks_path=" >> "$GITHUB_OUTPUT"
-            echo "source=Temporary Debug Key (додайте KEYSTORE_BASE64 у Secrets!)" >> "$GITHUB_OUTPUT"
+            echo "source=постійний ключ app/mexc_release.jks" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Немає ні GitHub Secrets, ні app/mexc_release.jks. APK з тимчасовим ключем не встановиться поверх старої версії."
+            exit 1
           fi
 
-      - name: "Compile Kotlin & Validate Resources (v28.9.${{ github.run_number }})"
+      - name: "Compile Kotlin & run unit tests"
         run: |
-          gradle :app:compileReleaseKotlin --no-daemon
+          gradle :app:compileReleaseKotlin :app:testDebugUnitTest --no-daemon
 
-      - name: "Build Release APK (v28.9.${{ github.run_number }})"
+      - name: "Build Release APK"
         env:
           KEYSTORE_FILE: ${{ steps.keystore.outputs.ks_path }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -60,30 +77,41 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           gradle assembleRelease --no-daemon --stacktrace
-          APK_OUT="mexc-ai-trader-v28.9.${{ github.run_number }}.apk"
+          APK_OUT="mexc-ai-trader-v${{ steps.ver.outputs.name }}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$APK_OUT"
           ls -lh "$APK_OUT"
+
+      - name: "Release notes + certificate fingerprint"
+        env:
+          VER: ${{ steps.ver.outputs.name }}
+          SRC: ${{ steps.keystore.outputs.source }}
+        run: |
+          APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          CERT=$("$APKSIGNER" verify --print-certs "mexc-ai-trader-v$VER.apk" | sed -n 's/.*certificate SHA-256 digest: *\([0-9a-f]\{64\}\).*/\1/p' | head -1)
+          if [ -z "$CERT" ]; then
+            echo "::error::Не вдалося прочитати сертифікат APK"
+            exit 1
+          fi
+          {
+            echo "MEXC AI Trader v$VER"
+            echo
+            if [ -f RELEASE_NOTES.md ]; then cat RELEASE_NOTES.md; echo; fi
+            echo "Підпис: $SRC"
+            echo "signer-sha256: $CERT"
+          } > release_body.md
+          cat release_body.md
 
       - name: "Upload APK Artifact"
         uses: actions/upload-artifact@v4
         with:
-          name: mexc-ai-trader-apk-v28.9.${{ github.run_number }}
-          path: mexc-ai-trader-v28.9.${{ github.run_number }}.apk
+          name: mexc-ai-trader-apk-v${{ steps.ver.outputs.name }}
+          path: mexc-ai-trader-v${{ steps.ver.outputs.name }}.apk
           retention-days: 30
 
       - name: "Publish GitHub Release (Phone OTA Auto-Update)"
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v28.9.${{ github.run_number }}
-          name: "MEXC AI Trader v28.9.${{ github.run_number }} (Spot Fix) — Autonomous PRO-3 Core"
-          body: |
-            MEXC AI Trader v28.9.${{ github.run_number }} (Повністю автономне ядро PRO-3, перевірене на 6 роках 2021-2026)
-            - Без ручних перемикачів стратегій — програма сама визначає фазу ринку (BTC 1D EMA50/EMA200, Vol30_1D, n_qual) і почергово активує лише одну стратегію (SOFT handoff):
-              1) S1_SHORT (ведмежа фаза <=0%, Vol30 < 65%): >=$5M, Anti-Oversold, Шир4h>=3, TP 6.0R (Maker 0%) + трейл 2.6 ATR1H
-              2) 4H Turtle-Bull PRO (C4) (рання/вузька бичка >0%, Vol30 < 65%): Топ-10 (з BTC), Donchian-42 + CONFIRM_4H, SL 2.0 ATR, авто-БУ @ +2.0R + трейл Donchian-10D Low (60x4H, до 60д)
-              3) CLEAN C+ PRO v2 (Спот 1x, Spot Fix тригер Шмітта: вхід +6%<=dist<+15% & EMA50>EMA200 & n_qual>=6, вихід dist<=0% або EMA50<=EMA200): 75% капіталу (40% BTC + 60% Top-3 за 0.5*Sh14+0.5*Sh30, vol20<160%, ваги 1/vol20), Maker -1.5% (24h -> Ринок), незалежний чек EMA25_1D по Топ-30 + миттєва синхронізація о 00:00 UTC
-              4) USDT Cash Shield: автоматична пауза нових ф'ючерсних входів у штормі (Vol30 >= 65%)
-            - Профіль капіталу: ризик 2.2% + Engine 3-SL Guard + щомісячний HWM (40% у роботу / 60% у Сейф) + щорічний перенос 70% Сейфу в роботу 1 січня UTC (налаштовується 0/50/70/100%)
-            - Patch 1 фікси: розблоковано BTCUSDT для Turtle-C4; додано захист bePx < curPx при переводі C4 у БУ; розширено облік фандингу до 60 днів (180 виплат); свіжість S1 90 хв + структурний SL від c4; хронологічне сортування журналу SignalJournal; PARTIAL_WAKE_LOCK + onTaskRemoved() для стабільного фону
-            - Підпис: ${{ steps.keystore.outputs.source }}
-          files: mexc-ai-trader-v28.9.${{ github.run_number }}.apk
+          tag_name: v${{ steps.ver.outputs.name }}
+          name: "MEXC AI Trader v${{ steps.ver.outputs.name }}"
+          body_path: release_body.md
+          files: mexc-ai-trader-v${{ steps.ver.outputs.name }}.apk
