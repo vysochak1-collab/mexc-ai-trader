@@ -140,7 +140,7 @@ class ChartLiveStream(
 
         val req = Request.Builder()
             .url(url)
-            .header("User-Agent", "MexcAiTrader/25.7")
+            .header("User-Agent", "MexcAiTrader/${BuildConfig.VERSION_NAME}")
             .build()
 
         val targetSym = normSym
@@ -299,6 +299,7 @@ class ChartLiveStream(
         if (prev != null) {
             AppRuntime.latestTickers[sym] = prev.copy(
                 lastPrice = price,
+                priceTsMs = now,
                 change24hPct = chg24 ?: prev.change24hPct,
                 fundingRate = if (fBps != null) fBps / 10_000.0 else prev.fundingRate
             )

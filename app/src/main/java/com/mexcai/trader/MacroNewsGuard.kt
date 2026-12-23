@@ -68,8 +68,9 @@ object MacroNewsGuard {
         val fomcDates = listOf(
             Triple(2026, 1, 28), Triple(2026, 3, 18), Triple(2026, 4, 29), Triple(2026, 6, 17),
             Triple(2026, 7, 29), Triple(2026, 9, 16), Triple(2026, 10, 28), Triple(2026, 12, 16),
-            Triple(2027, 1, 27), Triple(2027, 3, 17), Triple(2027, 4, 28), Triple(2027, 6, 16),
-            Triple(2027, 7, 28), Triple(2027, 9, 22), Triple(2027, 10, 27), Triple(2027, 12, 15)
+            // 2027: Fed calendar as revised on 12 Nov 2026 (no rate decision in October, last one 17 Nov)
+            Triple(2027, 1, 27), Triple(2027, 3, 17), Triple(2027, 4, 28), Triple(2027, 6, 9),
+            Triple(2027, 7, 28), Triple(2027, 9, 15), Triple(2027, 11, 17)
         )
         for ((y, m, d) in fomcDates) {
             val h = if (isUsDst(y, m, d)) 18 else 19
@@ -80,18 +81,20 @@ object MacroNewsGuard {
             Triple(2026, 1, 13), Triple(2026, 2, 11), Triple(2026, 3, 11), Triple(2026, 4, 10),
             Triple(2026, 5, 12), Triple(2026, 6, 10), Triple(2026, 7, 14), Triple(2026, 8, 12),
             Triple(2026, 9, 11), Triple(2026, 10, 14), Triple(2026, 11, 12), Triple(2026, 12, 10),
-            Triple(2027, 1, 13), Triple(2027, 2, 10), Triple(2027, 3, 10), Triple(2027, 4, 13),
+            Triple(2027, 1, 13), Triple(2027, 2, 11), Triple(2027, 3, 10), Triple(2027, 4, 13),
             Triple(2027, 5, 12), Triple(2027, 6, 10), Triple(2027, 7, 14), Triple(2027, 8, 11),
-            Triple(2027, 9, 14), Triple(2027, 10, 13), Triple(2027, 11, 10), Triple(2027, 12, 14)
+            Triple(2027, 9, 14), Triple(2027, 10, 14), Triple(2027, 11, 10), Triple(2027, 12, 10)
         )
         for ((y, m, d) in cpiDates) {
             val h = if (isUsDst(y, m, d)) 12 else 13
             list.add(MacroEvent("📊 US CPI Inflation", utcMs(y, m, d, h, 30)))
         }
 
+        // BLS Employment Situation 2027 (January and October are NOT the first Friday)
+        val nfp2027 = intArrayOf(8, 5, 5, 2, 7, 4, 2, 6, 3, 8, 5, 3)
         for (y in 2026..2027) {
             for (m in 1..12) {
-                val d = firstFridayOfMonth(y, m)
+                val d = if (y == 2027) nfp2027[m - 1] else firstFridayOfMonth(y, m)
                 val h = if (isUsDst(y, m, d)) 12 else 13
                 list.add(MacroEvent("💼 US NFP Payrolls", utcMs(y, m, d, h, 30)))
             }

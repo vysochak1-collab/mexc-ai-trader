@@ -57,7 +57,7 @@ data class SpotBarbellStatus(
     val ema50AboveEma200: Boolean = false,
     val distPct: Double = 0.0,
     val dd14d: Double = 0.0,
-    val btcVol30dPct: Double = 0.0,
+    val btcVol20dPct: Double = 0.0,
     val volRegime: String = "NORM",
     val phaseId: Int = 3,
     val phaseNameUk: String = "Очікування даних...",
@@ -69,6 +69,8 @@ data class SpotBarbellStatus(
     val volRsTop3: String = "",
     val spotPlanUk: String = "100% USDT Earn",
     val spotExitAlertsUk: String = "",
+    // v28.12: > 0 = this Spot cycle is skipped, the value is how many Turtle-C4 trades were open when it started
+    val spotSkippedC4: Int = 0,
     val labelUk: String = "📊 Автопілот PRO-3: очікування 1D даних BTC..."
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
@@ -79,7 +81,8 @@ data class SpotBarbellStatus(
         put("ema50AboveEma200", ema50AboveEma200)
         put("distPct", distPct)
         put("dd14d", dd14d)
-        put("btcVol30dPct", btcVol30dPct)
+        put("btcVol20dPct", btcVol20dPct)
+        put("btcVol30dPct", btcVol20dPct)
         put("volRegime", volRegime)
         put("phaseId", phaseId)
         put("phaseNameUk", phaseNameUk)
@@ -91,11 +94,16 @@ data class SpotBarbellStatus(
         put("volRsTop3", volRsTop3)
         put("spotPlanUk", spotPlanUk)
         put("spotExitAlertsUk", spotExitAlertsUk)
+        put("spotSkippedC4", spotSkippedC4)
         put("labelUk", labelUk)
     }
 }
 
 class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) {
+    companion object {
+        const val C4_MAX_ALT_BREADTH_PCT = 60.0
+    }
+
     private val lock = Any()
 
     private data class BtcContext(
@@ -153,7 +161,15 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
         spotCandidates: List<SpotCoinCandidate> = emptyList(),
         nQualSpot: Int = 0,
         brokenEma25Symbols: List<String> = emptyList(),
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        heldSpotSymbols: List<String> = emptyList(),
+        alertedSpotSymbols: Set<String> = emptySet(),
+        spotEntryPlan: String = "",
+        safeProfile: Boolean = false,
+        openC4Count: Int = 0,
+        spotSkipC4Count: Int = 0,
+        prevSpotSkippedC4: Int = 0,
+        nQualKnown: Boolean = true
     ): SpotBarbellStatus {
         val closed = extractCompletedBars(btc1d, 86_400_000L, nowMs)
         if (closed.size < 55) {
@@ -179,7 +195,7 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
         val ema50Above200 = ema50 > ema200
         val btcDailyBull = distPct > 0.0
 
-        val vWin = min(30, n - 1)
+        val vWin = min(20, n - 1)
         val rets = DoubleArray(vWin)
         for (i in 0 until vWin) {
             val c1 = closed[n - vWin + i].close
@@ -192,10 +208,10 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
             val d = r - meanR
             varSum += d * d
         }
-        val btcVol30dPct = sqrt(varSum / max(1, vWin - 1).toDouble()) * sqrt(365.0) * 100.0
+        val btcVol20dPct = sqrt(varSum / max(1, vWin - 1).toDouble()) * sqrt(365.0) * 100.0
         val volRegime = when {
-            btcVol30dPct < 40.0 -> "CALM"
-            btcVol30dPct < 65.0 -> "NORM"
+            btcVol20dPct < 40.0 -> "CALM"
+            btcVol20dPct < 65.0 -> "NORM"
             else -> "STORM"
         }
 
@@ -216,49 +232,80 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
             distPct > 0.0 && ema50Above200
         }
 
+        // v28.12: with this many Turtle-C4 longs open, Spot would only double the same bet. The whole cycle is
+        // skipped (cash stays in USDT, futures stay paused as in any Spot phase); the decision is made once, at the start.
+        val skippedC4 = when {
+            !nextSpotOn -> 0
+            prevSpotTriggerOn -> prevSpotSkippedC4
+            spotSkipC4Count > 0 && openC4Count >= spotSkipC4Count -> openC4Count
+            else -> 0
+        }
+        // The list of alts has not been loaded since the start: Spot may be due, so do not open Turtle-C4 on a guess.
+        val waitingForAlts = !nQualKnown && !prevSpotTriggerOn && distPct >= 6.0 && distPct < 15.0 && ema50Above200
+
         val activeBaton = when {
+            waitingForAlts -> "USDT_SHIELD"
             nextSpotOn -> "SPOT_CC"
-            distPct <= 0.0 -> if (btcVol30dPct < 65.0) "S1_SHORT" else "USDT_SHIELD"
-            else -> if (btcVol30dPct < 65.0) "TURTLE_C4" else "USDT_SHIELD"
+            distPct <= 0.0 -> if (btcVol20dPct < 65.0) "S1_SHORT" else "USDT_SHIELD"
+            else -> if (btcVol20dPct < 65.0) "TURTLE_C4" else "USDT_SHIELD"
         }
 
         val eligibleTop3 = spotCandidates.filter { it.passesVolCap }.sortedByDescending { it.score }.take(3)
         val top3Str = eligibleTop3.joinToString(" / ") { it.symbol.removeSuffix("USDT") }
         // Independent EMA25_1D check across Top-30 alts (even if coin already dropped out of scoreCleanCPro1d)
-        val ema25Alerts = (
-            brokenEma25Symbols + spotCandidates.filter { it.closedBelowEma25 }.map { it.symbol }
-        ).distinct().take(6).joinToString(", ") { it.removeSuffix("USDT") }
+        // v28.10: watch the coins that were actually bought. The old take(6) of all Top-30 coins dropped the held
+        // coin out of the alert more often than not (a market dip breaks far more than 6 coins at once).
+        val activeHeld = heldSpotSymbols.filter { it !in alertedSpotSymbols }
+        val rotatedToBtc = heldSpotSymbols.filter { it in alertedSpotSymbols }
+        val brokenAll = (brokenEma25Symbols + spotCandidates.filter { it.closedBelowEma25 }.map { it.symbol }).distinct()
+        // Alert only on still-active held coins (already rotated coins are cleared from the warning banner)
+        val ema25Alerts = (if (heldSpotSymbols.isNotEmpty()) activeHeld.filter { it in brokenAll } else brokenAll)
+            .joinToString(", ") { it.removeSuffix("USDT") }
+        val spotShare = if (safeProfile) 37.5 else 75.0
+        val spotSharePct = String.format(Locale.US, "%.1f", spotShare).removeSuffix(".0")
+        val spotReservePct = String.format(Locale.US, "%.1f", 100.0 - spotShare).removeSuffix(".0")
 
-        val spotPlanUk = if (nextSpotOn) {
+        val spotPlanUk = if (skippedC4 > 0) {
+            "Цикл пропущено: на старті було відкритих угод Turtle-C4: $skippedC4. Спот не купуємо, капітал у USDT до наступного циклу"
+        } else if (nextSpotOn && prevSpotTriggerOn && spotEntryPlan.isNotBlank()) {
+            val rotNote = if (rotatedToBtc.isNotEmpty()) {
+                val rStr = rotatedToBtc.joinToString(", ") { it.removeSuffix("USDT") }
+                if (activeHeld.isEmpty()) " • Усі альти ($rStr) перелито в BTC (<EMA25)"
+                else " • Перелито в BTC (<EMA25): $rStr"
+            } else ""
+            "Склад зафіксовано при вході: $spotEntryPlan$rotNote"
+        } else if (nextSpotOn) {
             if (nQualSpot >= 6 && eligibleTop3.isNotEmpty()) {
                 val invVols = eligibleTop3.map { 1.0 / it.vol20Ann.coerceAtLeast(0.25) }
                 val sumInv = invVols.sum().coerceAtLeast(1e-9)
                 val altParts = eligibleTop3.mapIndexed { idx, c ->
-                    val wPct = (invVols[idx] / sumInv) * 45.0
+                    val wPct = (invVols[idx] / sumInv) * spotShare * 0.60
                     val limFmt = fmtShortPrice(c.limitPrice)
                     val e25Fmt = fmtShortPrice(c.ema25_1d)
                     "${c.symbol.removeSuffix("USDT")} ${String.format(Locale.US, "%.0f", wPct)}% (ліміт $limFmt • E25 $e25Fmt)"
                 }.joinToString(" • ")
-                "75% у Спот (25% USDT резерв): BTC 30% + $altParts | Maker -1.5% (24h → Ринок)"
+                "$spotSharePct% у Спот ($spotReservePct% USDT резерв): BTC ${String.format(Locale.US, "%.0f", spotShare * 0.40)}% (ліміт ${fmtShortPrice(lastClosedClose * 0.985)}) + $altParts | Maker -1.5% (24h → Ринок)"
             } else {
-                "75% у BTC Спот (вузький ринок альтів: n=$nQualSpot/6) + 25% USDT резерв"
+                "$spotSharePct% у BTC Спот (ліміт ${fmtShortPrice(lastClosedClose * 0.985)}; альтів під умови немає) + $spotReservePct% USDT резерв"
             }
         } else {
             "100% USDT Earn (очікування входу: BTC +6%..+15%, EMA50>EMA200, n_qual ≥ 6)"
         }
 
         val distFmt = String.format(Locale.US, "%+.1f%%", distPct)
-        val volFmt = String.format(Locale.US, "%.0f%%", btcVol30dPct)
+        val volFmt = String.format(Locale.US, "%.0f%%", btcVol20dPct)
         val e50200Tag = if (ema50Above200) "EMA50>200" else "EMA50≤200"
 
-        val activeBatonUk = when (activeBaton) {
-            "SPOT_CC" -> "🟢 СПОТ CLEAN C+ PRO v2 (75% капіталу • Ф'ючерси на паузі SOFT)"
-            "S1_SHORT" -> "🔴 S1_SHORT Ф'ючерс (Ведмежа фаза • $distFmt • Vol30=$volFmt)"
-            "TURTLE_C4" -> "🐢 4H TURTLE-C4 LONG (Рання/вузька бичка • $distFmt • Vol30=$volFmt)"
-            else -> "🛡️ USDT CASH SHIELD (ШТОРМ Vol30=$volFmt ≥ 65% • Нові входи на паузі)"
+        val activeBatonUk = when {
+            waitingForAlts -> "⏳ Завантажую Топ-30 альтів для споту • Нові входи на паузі"
+            skippedC4 > 0 -> "⏸ СПОТ-ФАЗА, вхід пропущено (відкритих угод C4: $skippedC4) • Капітал у USDT • Нові ф'ючерсні входи на паузі"
+            activeBaton == "SPOT_CC" -> "🟢 СПОТ CLEAN C+ PRO v2 ($spotSharePct% капіталу • Ф'ючерси на паузі SOFT)"
+            activeBaton == "S1_SHORT" -> "🔴 S1_SHORT Ф'ючерс (Ведмежа фаза • $distFmt • Vol20=$volFmt)"
+            activeBaton == "TURTLE_C4" -> "🐢 4H TURTLE-C4 LONG (Рання/вузька бичка • $distFmt • Vol20=$volFmt)"
+            else -> "🛡️ USDT CASH SHIELD (ШТОРМ Vol20=$volFmt ≥ 65% • Нові входи на паузі)"
         }
 
-        val lbl = "$phaseNameUk • BTC $distFmt ($e50200Tag) • Vol30 $volFmt [$volRegime] • Альти $nQualSpot/6 → $spotPlanUk"
+        val lbl = "$phaseNameUk • BTC $distFmt ($e50200Tag) • Vol20 $volFmt [$volRegime] • Альти $nQualSpot/6 → $spotPlanUk"
 
         return SpotBarbellStatus(
             btcDailyBull = btcDailyBull,
@@ -268,7 +315,7 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
             ema50AboveEma200 = ema50Above200,
             distPct = distPct,
             dd14d = dd14d,
-            btcVol30dPct = btcVol30dPct,
+            btcVol20dPct = btcVol20dPct,
             volRegime = volRegime,
             phaseId = phaseId,
             phaseNameUk = phaseNameUk,
@@ -276,10 +323,17 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
             spotTriggerOn = nextSpotOn,
             activeBaton = activeBaton,
             activeBatonUk = activeBatonUk,
-            spotAllocPct = if (nextSpotOn) 75.0 else 0.0,
-            volRsTop3 = top3Str,
+            spotAllocPct = if (nextSpotOn && skippedC4 == 0) spotShare else 0.0,
+            spotSkippedC4 = skippedC4,
+            volRsTop3 = when {
+                !nextSpotOn -> top3Str
+                heldSpotSymbols.isEmpty() -> top3Str
+                activeHeld.isNotEmpty() -> activeHeld.joinToString(" / ") { it.removeSuffix("USDT") }
+                else -> "BTC (100%)"
+            },
             spotPlanUk = spotPlanUk,
-            spotExitAlertsUk = if (ema25Alerts.isNotBlank()) "⚠️ Закрились < EMA25_1D: $ema25Alerts → перелий у BTC" else "",
+            // Outside a Spot cycle there is nothing to sell: the list of all weak coins only looked like an instruction
+            spotExitAlertsUk = if (nextSpotOn && ema25Alerts.isNotBlank() && skippedC4 == 0) "⚠️ Закрились < EMA25_1D: $ema25Alerts → перелий у BTC" else "",
             labelUk = lbl
         )
     }
@@ -339,6 +393,22 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
         val ema25 = calcEma(closed, 25)
         return c < ema25
     }
+
+    /** Close above EMA50_1D; null when the coin has fewer than 35 closed daily candles. */
+    fun isClosedAboveEma50_1d(candles1d: List<Candle>, nowMs: Long = System.currentTimeMillis()): Boolean? {
+        val closed = extractCompletedBars(candles1d, 86_400_000L, nowMs)
+        if (closed.size < 35) return null
+        val c = closed.last().close
+        if (!c.isFinite() || c <= 0.0) return null
+        return c > calcEma(closed, 50)
+    }
+
+    /**
+     * v28.11 (careful profile only): no new Turtle-C4 longs while more than 60% of the Top-30 alts already trade
+     * above their EMA50_1D. Inside the C4 phase those entries were weaker, not losing: 2021-2026 average there was
+     * +0.38R against +1.70R otherwise, and C4 drawdown fell from 31R to 15R without them. pct < 0 means "unknown" and never blocks.
+     */
+    fun isC4BreadthOverheated(altsAboveEma50Pct: Double): Boolean = altsAboveEma50Pct > C4_MAX_ALT_BREADTH_PCT
 
     fun scoreVolRs1d(candles1d: List<Candle>, nowMs: Long = System.currentTimeMillis()): Double? =
         scoreCleanCPro1d("COIN", candles1d, 0.0, nowMs)?.takeIf { it.passesVolCap }?.score
@@ -649,8 +719,10 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
         val btcMetrics = computeBtcCorrelationMetrics(closed1h, closedBtc, altAtrPct, btcLiveIntraRet)
 
         val engState = engineStates[picked.strategy] ?: EngineRiskState(picked.strategy)
-        // Intentional v28.9 design (6y verified): DD-Brake stays OFF (avoids double-cutting with 3-SL Guard; -15R alarm stays ON),
-        // flat risk (default 2.2%) + Engine 3-SL Guard (x0.50) + Storm Shield (Vol30 >= 65%) provide capital protection.
+        // Intentional v28.10 design (6y verified): DD-Brake stays OFF (avoids double-cutting with 3-SL Guard; -15R alarm stays ON),
+        // flat risk per strategy (default S1 3.0%, C4 2.0%) + Engine 3-SL Guard (x0.50) + Storm Shield (Vol20 >= 65%) provide capital protection.
+        val profileMult = if (settings.safeProfileEnabled && picked.strategy == "TURTLE_C4") 0.5 else 1.0
+        val profileTag = if (profileMult < 1.0) "Обережний ×0.50" else ""
         val effSettingsForRisk = settings.copy(useMarketEntry = true, ddBrakeEnabled = false, engine3SlGuardEnabled = true)
         val riskPlan = RiskManager.calculate(
             direction = picked.direction,
@@ -664,8 +736,9 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
             engineState = engState,
             strategy = picked.strategy,
             marketRegime = activeBaton,
-            setupRiskMult = 1.0,
-            setupRiskTag = ""
+            setupRiskMult = profileMult,
+            setupRiskTag = profileTag,
+            symbol = normSym
         )
 
         val isLong = picked.direction == "LONG"
@@ -719,15 +792,15 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
             belowMinNotional = riskPlan.belowMinNotional,
             aiRiskMult = riskPlan.aiRiskMult,
             aiRiskReason = riskPlan.aiRiskReason,
-            setupRiskMult = 1.0,
-            setupRiskTag = "",
+            setupRiskMult = profileMult,
+            setupRiskTag = profileTag,
             targetRr = if (picked.strategy == "S1_SHORT") 6.0 else 4.5,
             maxHoldHours = picked.maxHoldHours,
             marketEntry = true,
             makerFilled = true,
             makerFilledAt = nowMs,
             entryTimingStatus = "PLACE_NOW",
-            entryTimingLabel = "⚡ РИНКОВИЙ ВХІД ЗАРАЗ (0.02% Taker)",
+            entryTimingLabel = "⚡ РИНКОВИЙ ВХІД ЗАРАЗ (${ExchangeConfig.takerFeeLabel(settings.exchange, normSym)} Taker)",
             entryTimingScore = 96,
             status = "TRACKING",
             note = noteTxt
@@ -736,10 +809,11 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
 
     fun rankScore(signal: SignalRecord): Double = signal.structuralConfluence
 
-    fun exportExperienceBundle(journal: SignalJournal, settings: AppSettings): String = synchronized(lock) {
+    fun exportExperienceBundle(journal: SignalJournal, settings: AppSettings, state: JSONObject? = null): String = synchronized(lock) {
         JSONObject().apply {
-            put("bundleVersion", "v28.9_PRO3_AUTONOMOUS")
+            put("bundleVersion", "v${BuildConfig.VERSION_NAME}_PRO3")
             put("exportedAt", System.currentTimeMillis())
+            if (state != null) put("state", state)
             put("stats", journal.getSummaryStats(settings))
             put("journal", journal.toJsonArray())
         }.toString(2)
@@ -747,7 +821,9 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
 
     fun importExperienceBundle(rawJson: String, merge: Boolean, journal: SignalJournal): String = synchronized(lock) {
         val root = JSONObject(rawJson)
-        val jArr = root.optJSONArray("journal") ?: JSONArray()
+        val jArr = root.optJSONArray("journal")
+        // "Replace" with a foreign or empty file used to wipe the whole journal
+        if (jArr == null || jArr.length() == 0) return@synchronized "У файлі немає записів журналу. Поточний журнал не змінено."
         val added = journal.importRecords(jArr, merge)
         val mode = if (merge) "об'єднано" else "замінено"
         "Імпорт успішний ($mode): додано ${added.size} записів журналу • 3-SL захист оновлено!"
@@ -908,6 +984,6 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
     private fun fmtShortPrice(p: Double): String = when {
         p >= 1000.0 -> String.format(Locale.US, "%.1f", p)
         p >= 1.0 -> String.format(Locale.US, "%.3f", p)
-        else -> String.format(Locale.US, "%.5f", p)
+        else -> PriceFmt.fmt(p)
     }
 }

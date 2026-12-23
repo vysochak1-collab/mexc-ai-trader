@@ -1,0 +1,40 @@
+base c4=0 spot=0
+as_is
+br_strict brstrict=1
+br1 brmin=1
+br2 brmin=2
+br4 brmin=4
+br5 brmin=5
+br4strict brmin=4 brstrict=1
+trail2 trail=2
+trail2.3 trail=2.3
+trail3 trail=3
+trail3.5 trail=3.5
+trail_from1R trailstart=1
+trail_from.5R trailstart=0.5
+tp4 tp=4
+tp8 tp=8
+tp_off tp=0
+storm50 storm=50
+storm80 storm=80
+storm_off storm=999
+vz.8 vzmin=.8
+vz1.6 vzmin=1.6
+sqz2 sqzmin=2
+sqz6 sqzmin=6
+rsi_off rsimin=0 distmin=-99
+rsi35 rsimin=35
+dist-3 s1distmax=-3
+ema200bear s1ema200=1
+vol2M minvol=2e6
+vol10M minvol=1e7
+vol20M minvol=2e7
+hold72 s1hold=72
+hold_off s1hold=9999
+guard_off guard=1
+pereng2 pereng=2
+pereng3 pereng=3
+slots6 slots=6 pereng=6
+btcbull_off btcbull1h=0
+sl1.2 sl=1.2
+sl2 sl=2

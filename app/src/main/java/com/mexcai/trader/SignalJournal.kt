@@ -242,6 +242,11 @@ class SignalJournal(context: Context) {
         }
     }
 
+    /** All open trades of one engine, break-even ones included (used by the "skip Spot" rule, same as the backtest). */
+    fun countOpenByEngine(canonicalEngine: String): Int = synchronized(lock) {
+        records.count { (it.status == "TRACKING" || it.status == "ACTIVE_USER") && it.canonicalEngine() == canonicalEngine }
+    }
+
     fun countOpenByDirection(direction: String): Int = synchronized(lock) {
         records.count { (it.status == "TRACKING" || it.status == "ACTIVE_USER") && it.direction == direction }
     }
@@ -402,11 +407,15 @@ class SignalJournal(context: Context) {
     fun getDdBrakeStatus(settings: AppSettings): DdBrakeStatus = synchronized(lock) {
         var peakR = 0.0
         var cumR = 0.0
+        var peakPct = 0.0
+        var cumPct = 0.0
         for (r in closedRecordsByExitTimeLocked()) {
             val refTs = if (r.exitAt > 0L) r.exitAt else r.createdAt
             if (refTs < ddResetAt) continue
             cumR += r.pnlR
             if (cumR > peakR) peakR = cumR
+            cumPct += r.pnlR * RiskManager.baseRiskPct(r.strategy, settings)
+            if (cumPct > peakPct) peakPct = cumPct
         }
         val curDdR = cumR - peakR
 
@@ -414,7 +423,7 @@ class SignalJournal(context: Context) {
         val liveEquityEst = (settings.depositUsdt + curMonth.currentMonthUserUsdt).coerceAtLeast(10.0)
         val peakEquityRef = maxOf(settings.hwmDepositUsdt, settings.depositUsdt, liveEquityEst)
         val ddPctEq = if (peakEquityRef > 0.0) ((peakEquityRef - liveEquityEst) / peakEquityRef) * 100.0 else 0.0
-        val ddPctFromR = kotlin.math.abs(curDdR) * settings.maxRiskPct
+        val ddPctFromR = peakPct - cumPct
         val effectiveDdPct = maxOf(ddPctEq, ddPctFromR * 0.85)
 
         val (mult, lbl) = when {
@@ -432,8 +441,11 @@ class SignalJournal(context: Context) {
         )
     }
 
+    /** Newest first; open trades are always included, however old they are. */
     fun getRecentSignals(limit: Int = 60): List<SignalRecord> = synchronized(lock) {
-        records.takeLast(limit).reversed()
+        val from = (records.size - limit).coerceAtLeast(0)
+        val olderOpen = records.subList(0, from).filter { it.status == "TRACKING" || it.status == "ACTIVE_USER" }
+        (olderOpen + records.subList(from, records.size)).reversed()
     }
 
     fun findById(id: String): SignalRecord? = synchronized(lock) {
@@ -474,7 +486,9 @@ class SignalJournal(context: Context) {
             entryAlertSent = cur.entryAlertSent || markAlertSent
         )
         records[idx] = updated
-        persistAllLocked()
+        // v28.12: the label contains the live price deviation, so saving every change rewrote the whole journal file
+        // several times per second. Only a real state change goes to disk; the text is rebuilt after a restart.
+        if (cur.entryTimingStatus != status || (markAlertSent && !cur.entryAlertSent)) persistAllLocked()
         updated.copy()
     }
 
@@ -490,7 +504,7 @@ class SignalJournal(context: Context) {
             makerFilledAt = if (base.makerFilledAt > 0L) base.makerFilledAt else System.currentTimeMillis(),
             status = "ACTIVE_USER",
             tradeAdvisory = "✅ У ПОЗИЦІЇ • Супровід активний",
-            note = "User entered @ $px"
+            note = "User entered @ ${PriceFmt.fmt(px)}"
         )
         if (idx >= 0) records[idx] = updated else records.add(updated)
         persistAllLocked()
@@ -562,9 +576,7 @@ class SignalJournal(context: Context) {
 
         val baseIn = if (cur.userEntryPrice > 0.0) cur.userEntryPrice else cur.makerEntryPrice
         val nowInBe = if (isL) newSlPrice >= baseIn else newSlPrice <= baseIn
-        val fmtPx = if (newSlPrice >= 1000.0) String.format(Locale.US, "%.2f", newSlPrice)
-        else if (newSlPrice >= 1.0) String.format(Locale.US, "%.4f", newSlPrice)
-        else String.format(Locale.US, "%.6f", newSlPrice)
+        val fmtPx = PriceFmt.fmt(newSlPrice)
         val beUnlockTag = if (nowInBe) " • 🔓 Слот вільний" else ""
         val updated = cur.copy(
             activeSlPrice = newSlPrice,
@@ -584,9 +596,7 @@ class SignalJournal(context: Context) {
         if (idx < 0) return null
         val cur = records[idx]
         if (cur.pyramidTriggered) return null
-        val fmtPx = if (addEntryPrice >= 1000.0) String.format(Locale.US, "%.2f", addEntryPrice)
-        else if (addEntryPrice >= 1.0) String.format(Locale.US, "%.4f", addEntryPrice)
-        else String.format(Locale.US, "%.6f", addEntryPrice)
+        val fmtPx = PriceFmt.fmt(addEntryPrice)
         val updated = cur.copy(
             pyramidTriggered = true,
             pyramidEntryPrice = addEntryPrice,
@@ -603,9 +613,7 @@ class SignalJournal(context: Context) {
         if (idx < 0) return null
         val cur = records[idx]
         if (!cur.pyramidTriggered || cur.pyramid2Triggered) return null
-        val fmtPx = if (addEntryPrice >= 1000.0) String.format(Locale.US, "%.2f", addEntryPrice)
-        else if (addEntryPrice >= 1.0) String.format(Locale.US, "%.4f", addEntryPrice)
-        else String.format(Locale.US, "%.6f", addEntryPrice)
+        val fmtPx = PriceFmt.fmt(addEntryPrice)
         val updated = cur.copy(
             pyramid2Triggered = true,
             pyramid2EntryPrice = addEntryPrice,
@@ -627,9 +635,7 @@ class SignalJournal(context: Context) {
         val cur = records[idx]
         if (step == 1 && (cur.pyramid1AlertSent || cur.pyramidTriggered)) return null
         if (step >= 2 && (!cur.pyramidTriggered || cur.pyramid2AlertSent || cur.pyramid2Triggered)) return null
-        val fmtPx = if (suggestedPx >= 1000.0) String.format(Locale.US, "%.2f", suggestedPx)
-        else if (suggestedPx >= 1.0) String.format(Locale.US, "%.4f", suggestedPx)
-        else String.format(Locale.US, "%.6f", suggestedPx)
+        val fmtPx = PriceFmt.fmt(suggestedPx)
         val updated = if (step >= 2) {
             cur.copy(
                 pyramid2AlertSent = true,
@@ -670,11 +676,11 @@ class SignalJournal(context: Context) {
                 .append(esc(r.session)).append(',')
                 .append(esc(r.status)).append(',')
                 .append(if (r.userEntered) "YES" else "NO").append(',')
-                .append(f(r.makerEntryPrice, 6)).append(',')
-                .append(f(r.userEntryPrice, 6)).append(',')
-                .append(f(r.exitPrice, 6)).append(',')
-                .append(f(r.slPrice, 6)).append(',')
-                .append(f(r.effectiveSlPrice(), 6)).append(',')
+                .append(PriceFmt.fmt(r.makerEntryPrice)).append(',')
+                .append(PriceFmt.fmt(r.userEntryPrice)).append(',')
+                .append(PriceFmt.fmt(r.exitPrice)).append(',')
+                .append(PriceFmt.fmt(r.slPrice)).append(',')
+                .append(PriceFmt.fmt(r.effectiveSlPrice())).append(',')
                 .append(if (r.pyramidTriggered) "YES" else "NO").append(',')
                 .append(r.aiLeverage).append(',')
                 .append(f(r.riskPct, 2)).append(',')
@@ -805,13 +811,32 @@ class SignalJournal(context: Context) {
         updated.copy()
     }
 
+    fun applyExactFunding(id: String, settlements: List<Pair<Long, Double>>, priceAt: (Long) -> Double): SignalRecord? = synchronized(lock) {
+        val idx = records.indexOfFirst { it.id == id }
+        if (idx < 0) return null
+        val cur = records[idx]
+        if (cur.fundingExact || (cur.status != "WIN" && cur.status != "LOSS" && cur.status != "CLOSED_MANUAL")) return cur.copy()
+        val updated = cur.withExactFunding(settlements, priceAt)
+        records[idx] = updated
+        persistAllLocked()
+        updated.copy()
+    }
+
+    /** Trades closed in the last week whose real funding could not be loaded yet. */
+    fun closedWithEstimatedFunding(nowMs: Long = System.currentTimeMillis()): List<SignalRecord> = synchronized(lock) {
+        records.filter { !it.fundingExact && it.exitAt > nowMs - 7L * 86_400_000L && (it.status == "WIN" || it.status == "LOSS") }.map { it.copy() }
+    }
+
     fun recalculateOpenRiskPlans(settings: AppSettings) = synchronized(lock) {
         val ddBrake = getDdBrakeStatus(settings)
         val engStates = getEngineLearningStates()
         var changed = false
         for (i in records.indices) {
             val r = records[i]
-            if (r.status == "TRACKING" || r.status == "ACTIVE_USER") {
+            // v28.10: a position that is already open keeps the size it was opened with. Re-sizing it after every
+            // closed trade (3-SL Guard, new deposit) falsified its USDT result and the monthly settlement.
+            val alreadyOpen = (r.userEntered || r.makerFilled) && r.positionSizeUsdt > 0.0
+            if ((r.status == "TRACKING" || r.status == "ACTIVE_USER") && !alreadyOpen) {
                 val es = engStates[r.canonicalEngine()] ?: EngineRiskState(r.canonicalEngine())
                 val plan = RiskManager.calculateForSignal(r, settings, ddBrake, es)
                 records[i] = r.withRiskPlan(plan)
@@ -834,6 +859,8 @@ class SignalJournal(context: Context) {
                 added.add(rec)
             }
         }
+        // Imported trades used to be appended after newer ones and pushed the open ones out of the "last 50" list
+        records.sortBy { it.createdAt }
         if (records.size > maxRecordsInMemory) {
             val trim = records.takeLast(maxRecordsInMemory)
             records.clear()
@@ -842,6 +869,8 @@ class SignalJournal(context: Context) {
         persistAllLocked()
         added
     }
+
+    fun size(): Int = synchronized(lock) { records.size }
 
     fun toJsonArray(): JSONArray = synchronized(lock) {
         val arr = JSONArray()

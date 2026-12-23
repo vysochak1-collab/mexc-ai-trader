@@ -40,7 +40,7 @@ class PcBridgeServer(private val context: Context) {
         try {
             context.assets.open("pc_dashboard.html").bufferedReader(Charsets.UTF_8).use { it.readText() }
         } catch (_: Exception) {
-            "<html><body style='background:#070b14;color:#fff;font-family:sans-serif;padding:20px'><h2>MEXC AI Trader PC Bridge v28.8</h2><p>Requires X-Bridge-Token header.</p></body></html>"
+            "<html><body style='background:#070b14;color:#fff;font-family:sans-serif;padding:20px'><h2>MEXC AI Trader PC Bridge</h2><p>Requires X-Bridge-Token header.</p></body></html>"
         }
     }
 
@@ -112,8 +112,7 @@ class PcBridgeServer(private val context: Context) {
             clean == "::1" ||
             clean.startsWith(localIpPrefix) ||
             clean.startsWith("192.168.") ||
-            clean.startsWith("10.") ||
-            clean.startsWith("172.")
+            clean.startsWith("10.")
     }
 
     private fun isAuthorized(headers: Map<String, String>): Boolean {

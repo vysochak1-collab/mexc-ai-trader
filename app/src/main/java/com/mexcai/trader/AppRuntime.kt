@@ -21,6 +21,8 @@ object AppRuntime {
         private set
     lateinit var journal: SignalJournal
         private set
+    lateinit var updater: GitHubUpdater
+        private set
     val api = MarketApiClient()
     val telegram = TelegramNotifier()
 
@@ -43,6 +45,14 @@ object AppRuntime {
     // Strictly causal 4-hour rolling S1_SHORT breakout breadth tracker (symbol -> last raw trigger tsMs)
     val recentS1Breakouts = ConcurrentHashMap<String, Long>()
     @Volatile var lastS1Breadth4h: Int = 0
+    // Share of Top-30 alts above EMA50_1D, -1 = not known yet
+    @Volatile var altsAboveEma50Pct: Double = -1.0
+    @Volatile var updateInfo: GitHubUpdater.UpdateInfo? = null
+
+    private const val MIN_FULL_TICKER_LIST = 80
+
+    /** Deposit, Safe and HWM are read, computed and written as one step (service, UI and PC thread all do it). */
+    private val capitalLock = Any()
 
     @Volatile var wsState: String = "OFF"
     @Volatile var wsConnected: Boolean = false
@@ -63,6 +73,7 @@ object AppRuntime {
             prefs = PrefsManager(appCtx)
             brain = AiBrainEngine(appCtx)
             journal = SignalJournal(appCtx)
+            updater = GitHubUpdater(appCtx)
             initialized = true
         }
     }
@@ -87,21 +98,38 @@ object AppRuntime {
         for ((k, v) in freshMap) {
             latestTickers[k] = v
         }
+        dropDelisted(freshMap)
+    }
+
+    /**
+     * v28.12: a coin that left the exchange stayed here with its last 24h turnover until the app was restarted and
+     * occupied a place in the Top-10 of Turtle-C4 and in the Top-30 of the Spot trigger. [full] is the whole list of the
+     * exchange; an incomplete answer removes nothing, and coins with an open trade keep their last price.
+     */
+    private fun dropDelisted(full: Map<String, TickerSnapshot>) {
+        if (full.size < MIN_FULL_TICKER_LIST || !initialized) return
+        val open = journal.getOpenForTracking().mapTo(HashSet()) { it.symbol }
+        latestTickers.keys.removeAll { it !in full && it !in open }
     }
 
     fun mergeRestMetadata(restMap: Map<String, TickerSnapshot>, preserveWsPrice: Boolean) {
         if (restMap.isEmpty()) return
+        val now = System.currentTimeMillis()
         for ((k, rest) in restMap) {
             val prev = latestTickers[k]
-            if (preserveWsPrice && prev != null && prev.lastPrice > 0.0) {
+            // Only a price that is still being streamed is better than the REST one. Coins outside the stream
+            // (Bybit topics, backup exchange) used to keep their first price for hours.
+            if (preserveWsPrice && prev != null && prev.lastPrice > 0.0 && now - prev.priceTsMs < 20_000L) {
                 latestTickers[k] = rest.copy(
                     lastPrice = prev.lastPrice,
-                    change24hPct = if (prev.change24hPct != 0.0) prev.change24hPct else rest.change24hPct
+                    change24hPct = if (prev.change24hPct != 0.0) prev.change24hPct else rest.change24hPct,
+                    priceTsMs = prev.priceTsMs
                 )
             } else {
                 latestTickers[k] = rest
             }
         }
+        dropDelisted(restMap)
     }
 
     fun updateSingleTicker(symbol: String, snap: TickerSnapshot) {
@@ -271,7 +299,7 @@ object AppRuntime {
         val settings = prefs.load()
         ioExecutor.execute {
             val stepLbl = if (step >= 2) "ПІРАМІДА 2 (+35%)" else "ПІРАМІДА 1 (+50%)"
-            val pxStr = if (px >= 1000.0) String.format(Locale.US, "%.2f", px) else if (px >= 1.0) String.format(Locale.US, "%.4f", px) else String.format(Locale.US, "%.6f", px)
+            val pxStr = PriceFmt.fmt(px)
             telegram.sendTradeAdvisory(
                 settings, updated,
                 "✅ ПІДТВЕРДЖЕНО $stepLbl: ${updated.symbol} (${updated.direction})",
@@ -298,7 +326,9 @@ object AppRuntime {
         return updated
     }
 
-    fun checkAndApplyAnnualVaultTransfer(): Pair<Boolean, String> {
+    fun checkAndApplyAnnualVaultTransfer(): Pair<Boolean, String> = synchronized(capitalLock) { annualVaultTransferLocked() }
+
+    private fun annualVaultTransferLocked(): Pair<Boolean, String> {
         if (!initialized) return Pair(false, "")
         val settings = prefs.load()
         val curYear = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).get(java.util.Calendar.YEAR)
@@ -315,11 +345,19 @@ object AppRuntime {
             return Pair(false, "")
         }
 
-        val moved = settings.vaultUsdt * pct
+        val rawMoved = settings.vaultUsdt * pct
+        val cap = settings.maxWorkingDepositUsdt
+        val moved = if (cap >= 100.0) minOf(rawMoved, (cap - settings.depositUsdt).coerceAtLeast(0.0)) else rawMoved
+        if (moved <= 0.01) {
+            prefs.recordAnnualVaultTransfer(curYear, 0.0, settings.depositUsdt, settings.vaultUsdt, settings.hwmDepositUsdt)
+            return Pair(false, "")
+        }
         val newVault = (settings.vaultUsdt - moved).coerceAtLeast(0.0)
         val newDep = (settings.depositUsdt + moved).coerceIn(10.0, 10_000_000.0)
         // Raise HWM to the new working deposit so transferred Safe funds are not re-skimmed on Feb 1
-        val newHwm = maxOf(settings.hwmDepositUsdt, newDep)
+        // v28.10: shift HWM by the moved amount. max(hwm, newDep) let the transfer itself "repay" a drawdown,
+        // so 60% of the recovery was skimmed to the Safe while trading was still under water.
+        val newHwm = maxOf(settings.hwmDepositUsdt + moved, newDep)
 
         val updated = prefs.recordAnnualVaultTransfer(
             year = curYear,
@@ -333,13 +371,15 @@ object AppRuntime {
         val msg = "🎆 Щорічний перенос із Сейфу ($curYear, $pctInt%): +$${String.format(Locale.US, "%.2f", moved)} у роботу → $${String.format(Locale.US, "%.2f", updated.depositUsdt)} | залишок у Сейфі: $${String.format(Locale.US, "%.2f", updated.vaultUsdt)}"
         lastScanStatus = msg
         ioExecutor.execute {
-            telegram.sendHtml(updated, "<b>$msg</b>\nОновлено HWM до $${String.format(Locale.US, "%.2f", updated.hwmDepositUsdt)} та базу ризику (${String.format(Locale.US, "%.2f", updated.maxRiskPct)}%).")
+            telegram.sendHtml(updated, "<b>$msg</b>\nОновлено HWM до $${String.format(Locale.US, "%.2f", updated.hwmDepositUsdt)} та базу ризику (${updated.riskLabel()}).")
         }
         notifyListeners()
         return Pair(true, msg)
     }
 
-    fun checkAndApplyMonthlyHwmCompound(): Pair<Boolean, String> {
+    fun checkAndApplyMonthlyHwmCompound(): Pair<Boolean, String> = synchronized(capitalLock) { monthlyHwmCompoundLocked() }
+
+    private fun monthlyHwmCompoundLocked(): Pair<Boolean, String> {
         if (!initialized) return Pair(false, "")
         val settings = prefs.load()
         if (!settings.weeklyAutoCompoundEnabled) return Pair(false, "")
@@ -351,9 +391,9 @@ object AppRuntime {
         val tentativeEq = (settings.depositUsdt + summary.prevMonthUserUsdt).coerceIn(10.0, 10_000_000.0)
         val hwm = maxOf(settings.hwmDepositUsdt, 10.0)
 
-        val toVault: Double
-        val newDep: Double
-        val newHwm: Double
+        var toVault: Double
+        var newDep: Double
+        var newHwm: Double
         if (tentativeEq > hwm) {
             val newProfitAboveHwm = tentativeEq - hwm
             toVault = newProfitAboveHwm * (1.0 - share)
@@ -363,6 +403,12 @@ object AppRuntime {
             toVault = 0.0
             newDep = tentativeEq
             newHwm = hwm
+        }
+        val cap = settings.maxWorkingDepositUsdt
+        if (cap >= 100.0 && newDep > cap) {
+            toVault += (newDep - cap)
+            newDep = cap
+            newHwm = minOf(newHwm, cap)
         }
         val addedToDep = newDep - settings.depositUsdt
         val newVault = settings.vaultUsdt + toVault
@@ -379,13 +425,16 @@ object AppRuntime {
         val msg = "📅 HWM-перерахунок (${summary.prevMonthKey}, реінвест ${updated.weeklyCompoundSharePct.toInt()}%): у роботу ${if (addedToDep >= 0) "+" else ""}$${String.format(Locale.US, "%.2f", addedToDep)} → $${String.format(Locale.US, "%.2f", updated.depositUsdt)} | у Сейф +$${String.format(Locale.US, "%.2f", toVault)} (Сейф: $${String.format(Locale.US, "%.2f", updated.vaultUsdt)})"
         lastScanStatus = msg
         ioExecutor.execute {
-            telegram.sendHtml(updated, "<b>$msg</b>\nОновлено базу ризику (${String.format(Locale.US, "%.2f", updated.maxRiskPct)}%) на новий місяць.")
+            telegram.sendHtml(updated, "<b>$msg</b>\nОновлено базу ризику (${updated.riskLabel()}) на новий місяць.")
         }
         notifyListeners()
         return Pair(true, msg)
     }
 
-    fun applyEditableMonthlyProfit(amountUsdt: Double, mode: String): Pair<AppSettings, String> {
+    fun applyEditableMonthlyProfit(amountUsdt: Double, mode: String): Pair<AppSettings, String> =
+        synchronized(capitalLock) { editableMonthlyProfitLocked(amountUsdt, mode) }
+
+    private fun editableMonthlyProfitLocked(amountUsdt: Double, mode: String): Pair<AppSettings, String> {
         val cur = prefs.load()
         val safeAmt = if (amountUsdt.isFinite()) amountUsdt.coerceIn(-1_000_000.0, 1_000_000.0) else 0.0
         val summary = journal.getMonthlyProfitSummary()
@@ -405,9 +454,9 @@ object AppRuntime {
         } else cur.hwmDepositUsdt
 
         val tentativeEq = (baseDepBefore + safeAmt).coerceIn(10.0, 10_000_000.0)
-        val toVault: Double
-        val newDep: Double
-        val newHwm: Double
+        var toVault: Double
+        var newDep: Double
+        var newHwm: Double
         if (tentativeEq > baseHwmBefore) {
             val aboveHwm = tentativeEq - baseHwmBefore
             toVault = aboveHwm * (1.0 - share)
@@ -417,6 +466,12 @@ object AppRuntime {
             toVault = 0.0
             newDep = tentativeEq
             newHwm = baseHwmBefore
+        }
+        val cap = cur.maxWorkingDepositUsdt
+        if (cap >= 100.0 && newDep > cap) {
+            toVault += (newDep - cap)
+            newDep = cap
+            newHwm = minOf(newHwm, cap)
         }
         val addedDep = newDep - baseDepBefore
         val newVault = baseVaultBefore + toVault
@@ -428,8 +483,113 @@ object AppRuntime {
         return Pair(updated, msg)
     }
 
+    /**
+     * v28.12: the ceiling works at once, whenever the deposit or the ceiling changes. It used to wait for the monthly
+     * settlement, which does not even run in a month without confirmed trades. Returns the amount moved to the Safe.
+     */
+    private fun enforceCeilingLocked(): Pair<AppSettings, Double> {
+        val s = prefs.load()
+        val (dep, moved) = CapitalRules.aboveCeiling(s.depositUsdt, s.maxWorkingDepositUsdt)
+        if (moved <= 0.0) return Pair(s, 0.0)
+        val updated = prefs.recordCeilingMove(moved, dep, s.vaultUsdt + moved, minOf(s.hwmDepositUsdt, dep))
+        val msg = "🧱 Стеля депозиту $${String.format(Locale.US, "%.0f", s.maxWorkingDepositUsdt)}: $${String.format(Locale.US, "%.2f", moved)} перенесено з роботи у Сейф"
+        lastScanStatus = msg
+        ioExecutor.execute { telegram.sendHtml(updated, "<b>$msg</b>\nПереведіть цю суму з ф'ючерсного рахунку.") }
+        return Pair(updated, moved)
+    }
+
+    /** Sets the manual ceiling of the working deposit (0 = none). Second value: moved to the Safe right now. */
+    fun updateMaxWorkingDeposit(amountUsdt: Double): Pair<AppSettings, Double> {
+        val res = synchronized(capitalLock) {
+            prefs.updateMaxWorkingDeposit(amountUsdt)
+            enforceCeilingLocked()
+        }
+        journal.recalculateOpenRiskPlans(res.first)
+        notifyListeners()
+        return res
+    }
+
+    fun saveSettingsFromJson(jsonStr: String): AppSettings = synchronized(capitalLock) {
+        prefs.saveFromJson(jsonStr)
+        enforceCeilingLocked().first
+    }
+
+    /**
+     * Looks up the newest GitHub Release. Automatic calls (force = false) are limited to one per 12 hours and return
+     * null when it is too early; the result is kept in [updateInfo] for the UI.
+     */
+    fun checkForUpdate(force: Boolean): GitHubUpdater.UpdateInfo? {
+        if (!initialized) return null
+        val now = System.currentTimeMillis()
+        val age = now - prefs.getLastUpdateCheckMs()
+        if (!force && age in 0L until 12L * 3600L * 1000L && updateInfo?.ok == true) return null
+        if (!force && age in 0L until 30L * 60L * 1000L) return null
+        prefs.setLastUpdateCheckMs(now)
+        val s = prefs.load()
+        val info = updater.checkLatestRelease(s.githubOwner, s.githubRepo, s.githubToken)
+        updateInfo = info
+        notifyListeners()
+        return info
+    }
+
+    fun exportBackup(): String = brain.exportExperienceBundle(journal, prefs.load(), prefs.exportState())
+
+    /**
+     * Restores a backup file. On a new installation (no money entered yet) the settings, the deposit, the Safe and the
+     * running Spot cycle come back as well. Otherwise only trades are added, and a new installation never books last
+     * month's profit again: the deposit typed by hand already contains it (before v28.12 it was added twice).
+     */
+    fun importBackup(raw: String, merge: Boolean): String {
+        val msg = synchronized(capitalLock) {
+            val before = prefs.load()
+            val firstRun = before.lastWeeklyCompoundKey.isBlank()
+            val noMoneyYet = firstRun && before.vaultUsdt < 0.01 && kotlin.math.abs(before.depositUsdt - AppSettings().depositUsdt) < 0.01
+            val sizeBefore = journal.size()
+            val res = brain.importExperienceBundle(raw, merge, journal)
+            val state = JSONObject(raw).optJSONObject("state")
+            if (noMoneyYet && state?.optJSONObject("settings") != null) {
+                val s = prefs.restoreState(state)
+                // Short on purpose: Android 12+ shows only two lines of a toast
+                "Відновлено: угод ${journal.size()}, депозит $${String.format(Locale.US, "%.0f", s.depositUsdt)}, Сейф $${String.format(Locale.US, "%.0f", s.vaultUsdt)}. Telegram введіть заново"
+            } else {
+                if (firstRun && journal.size() != sizeBefore) prefs.markMonthSettled(journal.getMonthlyProfitSummary().prevMonthKey)
+                res
+            }
+        }
+        notifyListeners()
+        return msg
+    }
+
+    /** Why the scanner would refuse this signal right now, or null. The Chart tab used to show such setups as active. */
+    fun entryBlockReason(sig: SignalRecord, settings: AppSettings, nowMs: Long = System.currentTimeMillis()): String? {
+        val engine = sig.canonicalEngine()
+        val open = journal.getOpenForTracking()
+        if (open.any { it.symbol == sig.symbol }) return "угода по цій монеті вже відкрита"
+        if (journal.hasRecentSignal(sig.symbol)) return "пауза 8 год після попередньої угоди по монеті"
+        if (engine == "S1_SHORT") {
+            val vol = getTicker(sig.symbol)?.volume24h ?: 0.0
+            if (vol in 0.01..4_999_999.99) return "обсяг 24h менший за $5 млн"
+            val need = settings.minS1Breadth4h.coerceIn(1, 10)
+            val have = pruneAndCountS1Breadth4h(nowMs)
+            if (have < need) return "пробій лише на $have монетах, потрібно $need"
+        }
+        if (engine == "TURTLE_C4" && settings.safeProfileEnabled && brain.isC4BreadthOverheated(altsAboveEma50Pct)) {
+            return "обережний профіль: понад 60% альтів уже вище EMA50"
+        }
+        if (settings.dailyLossCapEnabled &&
+            journal.getDailyLossState(settings.depositUsdt, settings.dailyLossCapR, settings.dailyLossCapPct, nowMs).active
+        ) return "спрацював денний стоп-ліміт"
+        if (settings.macroNewsGuardEnabled && MacroNewsGuard.evaluate(nowMs).inBlackout) return "пауза через макро-новини"
+        if (journal.countOpenRiskSlots(settings.beSlotUnlockEnabled) >= settings.maxSlots.coerceIn(1, 10)) return "усі ризик-слоти зайняті"
+        if (journal.countFilledOrConfirmedLast24h(nowMs) >= settings.dailyTarget) return "вичерпано ліміт угод за 24 год"
+        return null
+    }
+
     fun updateDeposit(amountUsdt: Double): AppSettings {
-        val updated = prefs.updateDeposit(amountUsdt)
+        val updated = synchronized(capitalLock) {
+            prefs.updateDeposit(amountUsdt)
+            enforceCeilingLocked().first
+        }
         journal.recalculateOpenRiskPlans(updated)
         pinnedOverlayPreview?.let { prev ->
             val dd = journal.getDdBrakeStatus(updated)
@@ -447,7 +607,7 @@ object AppRuntime {
     }
 
     fun updateVaultUsdt(vaultUsdt: Double): AppSettings {
-        val updated = prefs.updateVaultUsdt(vaultUsdt)
+        val updated = synchronized(capitalLock) { prefs.updateVaultUsdt(vaultUsdt) }
         notifyListeners()
         return updated
     }
@@ -455,7 +615,10 @@ object AppRuntime {
 
     fun recordS1Breakout(symbol: String, nowMs: Long = System.currentTimeMillis()) {
         val norm = symbol.trim().uppercase(Locale.US).replace("_", "")
-        recentS1Breakouts[norm] = nowMs
+        // v28.10: stamp with the 4H candle close, not with the scan time. Re-stamping on every scan kept a
+        // breakout alive for ~5.5h, so breakouts of the previous 4H candle were counted into "roll_4h >= 3".
+        val barMs = 14_400_000L
+        recentS1Breakouts[norm] = (nowMs / barMs) * barMs
         pruneAndCountS1Breadth4h(nowMs)
     }
 
@@ -463,7 +626,7 @@ object AppRuntime {
         val cutoff = nowMs - 4L * 3600L * 1000L
         val it = recentS1Breakouts.entries.iterator()
         while (it.hasNext()) {
-            if (it.next().value < cutoff) it.remove()
+            if (it.next().value <= cutoff) it.remove()
         }
         val cnt = recentS1Breakouts.size
         lastS1Breadth4h = cnt
@@ -498,7 +661,23 @@ object AppRuntime {
         notifyListeners()
     }
 
-    fun validateUserEntry(signal: SignalRecord, actualEntryPrice: Double): String? {
+    /**
+     * The record the scanner already tracks for this setup. The chart evaluates the coin again and gets a new id, so
+     * confirming the entry there used to create a second open trade on the same coin.
+     */
+    private fun resolveOpenRecord(signal: SignalRecord): SignalRecord =
+        journal.findById(signal.id)
+            ?: journal.getOpenForTracking().firstOrNull {
+                it.symbol == signal.symbol && it.direction == signal.direction && it.canonicalEngine() == signal.canonicalEngine()
+            }
+            ?: signal
+
+    fun validateUserEntry(requested: SignalRecord, actualEntryPrice: Double): String? {
+        val signal = resolveOpenRecord(requested)
+        if (signal.status == "WIN" || signal.status == "LOSS" || signal.status == "CLOSED_MANUAL") return "🛑 Ця угода вже закрита"
+        if (signal.userEntered && signal.id != requested.id ||
+            journal.getOpenForTracking().any { it.symbol == signal.symbol && it.userEntered && it.id != signal.id }
+        ) return "🛑 По ${signal.symbol} вже є ваша підтверджена угода"
         val livePrice = getTicker(signal.symbol)?.lastPrice ?: signal.entryPrice
         val entryPx = if (actualEntryPrice.isFinite() && actualEntryPrice > 0.0) actualEntryPrice else livePrice
         if (!entryPx.isFinite() || entryPx <= 0.0) {
@@ -506,12 +685,13 @@ object AppRuntime {
         }
         val isL = signal.direction == "LONG"
         if (signal.slPrice > 0.0 && ((isL && entryPx <= signal.slPrice) || (!isL && entryPx >= signal.slPrice))) {
-            return "🛑 Вхід заблоковано: ціна ($entryPx) вже за рівнем SL (${signal.slPrice})"
+            return "🛑 Вхід заблоковано: ціна (${PriceFmt.fmt(entryPx)}) вже за рівнем SL (${PriceFmt.fmt(signal.slPrice)})"
         }
         return null
     }
 
-    fun confirmUserEntry(signal: SignalRecord, actualEntryPrice: Double): SignalRecord {
+    fun confirmUserEntry(requested: SignalRecord, actualEntryPrice: Double): SignalRecord {
+        val signal = resolveOpenRecord(requested)
         val settingsNow = prefs.load()
         val livePrice = getTicker(signal.symbol)?.lastPrice ?: signal.entryPrice
         val entryPx = if (actualEntryPrice > 0.0) actualEntryPrice else livePrice
@@ -528,6 +708,19 @@ object AppRuntime {
         }
         notifyListeners()
         return updated
+    }
+
+    /** Loads the real funding of a closed trade. Without network the estimate stays and housekeeping tries again. */
+    fun refineFunding(rec: SignalRecord): SignalRecord {
+        if (rec.fundingExact || rec.exitAt <= 0L || !prefs.load().fundingInPnlEnabled) return rec
+        val from = rec.positionOpenedAt()
+        val paid = api.fetchFundingSettlements(rec.symbol, from, rec.exitAt, rec.exchange) ?: return rec
+        val bars = if (paid.isEmpty()) emptyList() else {
+            val count = ((System.currentTimeMillis() - from) / 14_400_000L).toInt() + 3
+            api.fetchKlines(rec.symbol, "4h", count.coerceIn(10, 450), exchange = rec.exchange)
+        }
+        if (paid.isNotEmpty() && bars.isEmpty()) return rec
+        return journal.applyExactFunding(rec.id, paid) { ts -> bars.lastOrNull { it.time <= ts }?.open ?: 0.0 } ?: rec
     }
 
     fun confirmUserExit(signalId: String, actualExitPrice: Double): SignalRecord? {
@@ -562,15 +755,15 @@ object AppRuntime {
         ) ?: return null
 
         journal.recalculateOpenRiskPlans(exitSettings)
-        val stats = journal.getSummaryStats(exitSettings)
-        val engState = journal.getEngineState(updated.strategy)
         ioExecutor.execute {
+            val exact = refineFunding(updated)
             telegram.sendOutcome(
                 settings = exitSettings,
-                s = updated,
-                wrPct = stats.optDouble("winrate", 0.0),
-                engState = engState
+                s = exact,
+                wrPct = journal.getSummaryStats(exitSettings).optDouble("winrate", 0.0),
+                engState = journal.getEngineState(updated.strategy)
             )
+            notifyListeners()
         }
         notifyListeners()
         return updated
@@ -631,6 +824,7 @@ object AppRuntime {
             put("exchange", ExchangeConfig.normalize(settings.exchange))
             put("exchangeLabel", ExchangeConfig.displayName(settings.exchange))
             put("scannerRunning", scannerRunning.get())
+            updateInfo?.let { put("update", it.toJson()) }
             put("currentSession", sess)
             put("marketRegime", currentRegime.toJson())
             put("spotBarbell", spotBarbell.toJson())
@@ -653,7 +847,8 @@ object AppRuntime {
                 put("freeDepositUsdt", freeDeposit)
                 put("usedMarginUsdt", openMargin)
                 put("openRiskUsdt", openRisk)
-                put("maxRiskPct", settings.maxRiskPct)
+                put("riskS1Pct", settings.riskS1Pct)
+                put("riskC4Pct", settings.riskC4Pct)
                 put("maxLeverage", settings.maxLeverage)
             })
             put("ddBrake", ddBrake.toJson(settings.ddBrakeEnabled))

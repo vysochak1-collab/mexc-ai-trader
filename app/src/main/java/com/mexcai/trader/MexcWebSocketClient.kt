@@ -52,6 +52,7 @@ class MexcWebSocketClient(
     @Volatile private var activeSocket: WebSocket? = null
     @Volatile private var lastMessageAtMs: Long = 0L
     @Volatile private var disconnectedSinceMs: Long = 0L
+    @Volatile private var backupSinceMs: Long = 0L
 
     private var heartbeatTask: ScheduledFuture<*>? = null
     private var reconnectTask: ScheduledFuture<*>? = null
@@ -199,6 +200,12 @@ class MexcWebSocketClient(
                 }
                 if (lastMessageAtMs > 0L && (now - lastMessageAtMs) > 45_000L) {
                     markDisconnectedAndReconnect("Watchdog timeout")
+                } else if (connectedExchange != primaryExchange && backupSinceMs > 0L && now - backupSinceMs > BACKUP_RETRY_MS) {
+                    // v28.12: go back to the user's own exchange. The backup stream used to stay for as long as it
+                    // lived, with prices of another exchange and without the coins that are listed only on MEXC.
+                    consecutivePrimaryFailures.set(0)
+                    reconnectAttempt.set(0)
+                    markDisconnectedAndReconnect("Back to primary exchange")
                 }
             }
         }, 18, 18, TimeUnit.SECONDS)
@@ -233,7 +240,7 @@ class MexcWebSocketClient(
 
         val req = Request.Builder()
             .url(endpoint)
-            .header("User-Agent", "MexcAiTrader/25.7")
+            .header("User-Agent", "MexcAiTrader/${BuildConfig.VERSION_NAME}")
             .build()
 
         activeSocket = client.newWebSocket(req, object : WebSocketListener() {
@@ -248,7 +255,12 @@ class MexcWebSocketClient(
                 lastMessageAtMs = now
                 connected.set(true)
                 reconnectAttempt.set(0)
-                if (targetEx == primaryExchange) consecutivePrimaryFailures.set(0)
+                if (targetEx == primaryExchange) {
+                    consecutivePrimaryFailures.set(0)
+                    backupSinceMs = 0L
+                } else {
+                    backupSinceMs = now
+                }
 
                 when (targetEx) {
                     ExchangeConfig.MEXC -> {
@@ -302,7 +314,10 @@ class MexcWebSocketClient(
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 if (webSocket === activeSocket) {
+                    // If the backup fails too, the phone itself is offline: start again with the primary exchange.
+                    // Without this, 10 seconds without internet were enough to end up on the backup exchange.
                     if (targetEx == primaryExchange) consecutivePrimaryFailures.incrementAndGet()
+                    else consecutivePrimaryFailures.set(0)
                     markDisconnectedAndReconnect("Failure: ${t.message}")
                 }
             }
@@ -373,8 +388,7 @@ class MexcWebSocketClient(
         val holdVol = if (item.has("holdVol")) item.optDouble("holdVol", prev?.openInterest ?: 0.0) else (prev?.openInterest ?: 0.0)
         val vol24 = when {
             item.has("amount24") -> item.optDouble("amount24", prev?.volume24h ?: 0.0)
-            item.has("volume24") -> item.optDouble("volume24", prev?.volume24h ?: 0.0)
-            else -> prev?.volume24h ?: 0.0
+            else -> prev?.volume24h ?: 0.0 // "volume24" is in contracts and must not replace the USDT turnover
         }
         val chgPct = if (item.has("riseFallRate")) item.optDouble("riseFallRate", 0.0) * 100.0 else (prev?.change24hPct ?: 0.0)
         val nextFt = prev?.nextFundingTime ?: estimateNextFundingUtc()
@@ -514,5 +528,10 @@ class MexcWebSocketClient(
         val now = System.currentTimeMillis()
         val eightHours = 8L * 3600L * 1000L
         return ((now / eightHours) + 1L) * eightHours
+    }
+
+    private companion object {
+        /** How long the backup exchange may serve prices before the primary one is tried again. */
+        const val BACKUP_RETRY_MS = 10L * 60L * 1000L
     }
 }

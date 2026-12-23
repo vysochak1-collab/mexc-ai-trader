@@ -59,6 +59,8 @@ data class MarketRegimeSnapshot(
         )
 
         fun shortBadge(regime: String): String = when (regime) {
+            "S1_SHORT" -> "🐻 ВЕДМЕЖА ФАЗА"
+            "TURTLE_C4" -> "🐂 РАННЯ БИЧКА"
             "BULL_TREND" -> "🐂 БИК-ТРЕНД"
             "BEAR_TREND" -> "🐻 ВЕДМІДЬ"
             "SQUEEZE_TRANSITION" -> "🧲 СТИСНЕННЯ"

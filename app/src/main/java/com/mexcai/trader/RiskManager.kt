@@ -100,7 +100,7 @@ object RiskManager {
     private fun safePositive(v: Double, fallback: Double): Double =
         if (v.isFinite() && v > 0.0) v else fallback
 
-    // Intentional v28.9 design (6y OOS verified): flat 1.00x sizing; unfavorable regimes are fully gated (0% entries)
+    // Intentional v28.10 design (6y OOS verified): flat 1.00x sizing; unfavorable regimes are fully gated (0% entries)
     // by the autonomous PRO-3 baton router in AiBrainEngine/MonitorService instead of overfitted M3 multipliers.
     fun engineAsymmetryMult(@Suppress("UNUSED_PARAMETER") strategy: String): Double = 1.00
 
@@ -109,6 +109,11 @@ object RiskManager {
         @Suppress("UNUSED_PARAMETER") marketRegime: String,
         @Suppress("UNUSED_PARAMETER") enabled: Boolean
     ): Double = 1.00
+
+    /** Planned risk of one trade in % of the working deposit: S1 shorts and Turtle-C4 longs have their own setting. */
+    fun baseRiskPct(strategy: String, settings: AppSettings): Double =
+        if (engineShortTag(strategy) == "S1") safePositive(settings.riskS1Pct, AppSettings.DEFAULT_RISK_S1).coerceIn(0.25, 5.0)
+        else safePositive(settings.riskC4Pct, AppSettings.DEFAULT_RISK_C4).coerceIn(0.25, 5.0)
 
     fun engineShortTag(strategy: String): String = when (strategy) {
         "S1_SHORT", "S1_4H_SQUEEZE" -> "S1"
@@ -130,10 +135,11 @@ object RiskManager {
         strategy: String,
         marketRegime: String = "SIDEWAYS",
         setupRiskMult: Double = 1.0,
-        setupRiskTag: String = ""
+        setupRiskTag: String = "",
+        symbol: String = ""
     ): RiskPlan {
         val deposit = safePositive(settings.depositUsdt, 1000.0).coerceIn(10.0, 10_000_000.0)
-        val baseRiskPct = safePositive(settings.maxRiskPct, 2.2).coerceIn(0.25, 5.0)
+        val baseRiskPct = baseRiskPct(strategy, settings)
         val maxLevCap = settings.maxLeverage.coerceIn(1, 50)
         val maxMarginFrac = (safePositive(settings.maxMarginPctPerTrade, 30.0) / 100.0).coerceIn(0.05, 0.50)
 
@@ -152,8 +158,8 @@ object RiskManager {
         val totalMult = (asymMult * regMult * softMult * brakeMult * guardMult).coerceIn(0.20, 2.0)
 
         val targetRiskPct = (baseRiskPct * totalMult).coerceIn(0.25, 4.50)
-        val mkFee = ExchangeConfig.makerFeeFrac(settings.exchange)
-        val tkFee = ExchangeConfig.takerFeeFrac(settings.exchange)
+        val mkFee = ExchangeConfig.makerFeeFrac(settings.exchange, symbol)
+        val tkFee = ExchangeConfig.takerFeeFrac(settings.exchange, symbol)
         val inFee = if (settings.useMarketEntry) tkFee else mkFee
         val totalSlFrac = (slDistPct + inFee + tkFee).coerceAtLeast(0.008)
 
@@ -186,7 +192,7 @@ object RiskManager {
         val estLiqPrice = if (direction == "LONG") max(0.0, safeEntry * (1.0 - liqDist)) else safeEntry * (1.0 + liqDist)
 
         val grade = when {
-            engineState.guard3SlActive -> "🛡 3-SL ×0.5"
+            settings.engine3SlGuardEnabled && engineState.guard3SlActive -> "🛡 3-SL ×0.5"
             strategy == "S1_SHORT" || strategy == "S1_4H_SQUEEZE" -> "A+ S1 SHORT"
             strategy == "TURTLE_C4" || strategy == "TURTLE_C4_LONG" -> "A+ C4 LONG"
             else -> "A PRO-3"
@@ -255,7 +261,8 @@ object RiskManager {
             strategy = sig.strategy,
             marketRegime = sig.marketRegime,
             setupRiskMult = sig.setupRiskMult,
-            setupRiskTag = sig.setupRiskTag
+            setupRiskTag = sig.setupRiskTag,
+            symbol = sig.symbol
         )
     }
 }

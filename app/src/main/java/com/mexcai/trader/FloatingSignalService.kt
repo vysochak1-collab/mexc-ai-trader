@@ -132,7 +132,7 @@ class FloatingSignalService : Service() {
         }
 
         titleText = TextView(this).apply {
-            text = "⚡ ${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI v28.9 PRO-3"
+            text = "⚡ ${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI v${BuildConfig.VERSION_NAME} PRO-3"
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
@@ -232,7 +232,7 @@ class FloatingSignalService : Service() {
             }
         }
         entryRow = makeCopyableRow("#38BDF8") {
-            currentSignal?.let { copyText(fmtPrice(it.makerEntryPrice), "Maker Вхід") }
+            currentSignal?.let { copyText(fmtPrice(it.makerEntryPrice), "Вхід") }
         }
         tp1Row = makeCopyableRow("#FBBF24") {
             currentSignal?.let { if (it.tp1Price > 0.0) copyText(fmtPrice(it.tp1Price), "TP1") }
@@ -241,10 +241,14 @@ class FloatingSignalService : Service() {
             currentSignal?.let { if (it.tp2Price > 0.0) copyText(fmtPrice(it.tp2Price), "TP2") }
         }.apply { visibility = View.GONE }
         tpRow = makeCopyableRow("#00E676") {
-            currentSignal?.let { copyText(fmtPrice(it.tpPrice), "Take Profit") }
+            currentSignal?.let {
+                // Turtle-C4 has no fixed take profit; copying "0" as one was misleading
+                if (it.tpPrice > 0.0) copyText(fmtPrice(it.tpPrice), "Take Profit")
+                else Toast.makeText(this@FloatingSignalService, "Фіксованого TP немає: вихід лише по стопу", Toast.LENGTH_SHORT).show()
+            }
         }
         slRow = makeCopyableRow("#F87171") {
-            currentSignal?.let { copyText(fmtPrice(it.slPrice), "Stop Loss") }
+            currentSignal?.let { copyText(fmtPrice(it.effectiveSlPrice()), "Stop Loss") }
         }
 
         partialTpBtn = TextView(this).apply {
@@ -476,7 +480,7 @@ class FloatingSignalService : Service() {
 
         val statusBadge = when {
             sized.userEntered -> "✅ В УГОДІ"
-            sized.makerFilled -> "⚡ MAKER FILL"
+            sized.makerFilled -> "🤖 АВТО-СУПРОВІД"
             else -> sized.status
         }
         val rTxt = String.format(Locale.US, "%.2f", sized.effectiveBtcCorr()) + "/β-" + String.format(Locale.US, "%.1f", sized.btcBetaDown)
@@ -506,7 +510,7 @@ class FloatingSignalService : Service() {
             else -> String.format(Locale.US, "%.4f", q)
         }
         riskRow?.text = "⚖️ ${sized.aiLeverage}x | Маржа $$mStr | Поз $$sStr | ${fmtQ(totalQty)} шт | SL -$$rkStr 📋"
-        entryRow?.text = "${if (sized.marketEntry) "⚡ РИНОК (0.02%)" else "💰 ЛІМІТКА (0%)"}: ${fmtPrice(sized.makerEntryPrice)}  📋"
+        entryRow?.text = "${if (sized.marketEntry) "⚡ РИНОК (${ExchangeConfig.takerFeeLabel(sized.exchange, sized.symbol)})" else "💰 ЛІМІТКА (0%)"}: ${fmtPrice(sized.makerEntryPrice)}  📋"
         tp1Row?.visibility = View.GONE
         tp2Row?.visibility = View.GONE
         val showPyr1Btn = sized.userEntered && sized.pyramid1AlertSent && !sized.pyramidTriggered
@@ -547,11 +551,7 @@ class FloatingSignalService : Service() {
         Toast.makeText(this, "Скопійовано $label: $value", Toast.LENGTH_SHORT).show()
     }
 
-    private fun fmtPrice(p: Double): String = when {
-        p >= 1000.0 -> String.format(Locale.US, "%.2f", p)
-        p >= 1.0 -> String.format(Locale.US, "%.4f", p)
-        else -> String.format(Locale.US, "%.6f", p)
-    }
+    private fun fmtPrice(p: Double): String = PriceFmt.fmt(p)
 
     override fun onDestroy() {
         super.onDestroy()

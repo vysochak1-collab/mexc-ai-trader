@@ -65,17 +65,38 @@ object ExchangeConfig {
         else -> AppSettings.DEFAULT_WATCHLIST
     }
 
-    fun makerFeeFrac(exchange: String?): Double = when (normalize(exchange)) {
-        BYBIT -> 0.00020
-        BINANCE -> 0.00020
-        else -> 0.00000
+    @Volatile
+    private var dynamicMexcMakerFees: Map<String, Double> = emptyMap()
+
+    @Volatile
+    private var dynamicMexcTakerFees: Map<String, Double> = emptyMap()
+
+    fun updateMexcContractFees(makerFees: Map<String, Double>, takerFees: Map<String, Double>) {
+        if (makerFees.isNotEmpty()) dynamicMexcMakerFees = makerFees
+        if (takerFees.isNotEmpty()) dynamicMexcTakerFees = takerFees
     }
 
-    fun takerFeeFrac(exchange: String?): Double = when (normalize(exchange)) {
+    fun makerFeeFrac(exchange: String?, symbol: String = ""): Double = when (normalize(exchange)) {
+        BYBIT -> 0.00020
+        BINANCE -> 0.00020
+        else -> {
+            val norm = symbol.trim().uppercase(Locale.US).replace("_", "")
+            if (norm.isNotBlank()) dynamicMexcMakerFees[norm]?.coerceIn(0.0, 0.002) ?: 0.00000 else 0.00000
+        }
+    }
+
+    fun takerFeeFrac(exchange: String?, symbol: String = ""): Double = when (normalize(exchange)) {
         BYBIT -> 0.00055
         BINANCE -> 0.00050
-        else -> 0.00020
+        else -> {
+            val norm = symbol.trim().uppercase(Locale.US).replace("_", "")
+            if (norm.isNotBlank()) dynamicMexcTakerFees[norm]?.coerceIn(0.0, 0.002) ?: 0.00020 else 0.00020
+        }
     }
+
+    /** "0.02%" for the given contract, so messages show the real MEXC rate (some coins pay 0% or 0.04%). */
+    fun takerFeeLabel(exchange: String?, symbol: String = ""): String =
+        String.format(Locale.US, "%.3f", takerFeeFrac(exchange, symbol) * 100.0).trimEnd('0').trimEnd('.') + "%"
 
     fun minTpFloorPct(exchange: String?): Double = when (normalize(exchange)) {
         BYBIT -> 0.0038
@@ -89,6 +110,24 @@ object ExchangeConfig {
         val tk = takerFeeFrac(exchange)
         return ((mk + tk) / safeSl).coerceIn(0.0, 0.25)
     }
+}
+
+/**
+ * v28.12: one price format for the whole app. Coins below $1 keep five significant digits: "%.6f" turned a PEPE
+ * stop of 0.0000038891 into 0.000004, i.e. it moved the copied stop by about 3%.
+ */
+object PriceFmt {
+    fun decimals(p: Double): Int {
+        val a = kotlin.math.abs(p)
+        return when {
+            !a.isFinite() || a == 0.0 -> 2
+            a >= 1000.0 -> 2
+            a >= 1.0 -> 4
+            else -> (kotlin.math.ceil(-kotlin.math.log10(a)).toInt() + 4).coerceIn(6, 14)
+        }
+    }
+
+    fun fmt(p: Double): String = String.format(Locale.US, "%.${decimals(p)}f", if (p.isFinite()) p else 0.0)
 }
 
 object AssetFilter {
@@ -206,7 +245,9 @@ data class TickerSnapshot(
     val openInterest: Double,
     val volume24h: Double,
     val change24hPct: Double,
-    val fundingCycleHours: Int = 8
+    val fundingCycleHours: Int = 8,
+    /** When lastPrice was received. A price that stopped updating must not be preferred over a fresh REST price. */
+    val priceTsMs: Long = System.currentTimeMillis()
 )
 
 data class SignalRecord(
@@ -244,6 +285,7 @@ data class SignalRecord(
     var tp2HitPrice: Double = 0.0,
     var slMovedToBe: Boolean = false,
     var accruedFundingPct: Double = 0.0,
+    val fundingExact: Boolean = false,
     val structuralConfluence: Double = 0.0,
     val oiDeltaPct: Double = 0.0,
     val spreadPct: Double = 0.0,
@@ -352,12 +394,45 @@ data class SignalRecord(
         return rem.coerceIn(0.10, 1.0)
     }
 
-    fun estimateFundingAccrualPct(exitTsMs: Long = System.currentTimeMillis()): Double {
-        val startTs = when {
-            userEnteredAt > 0L -> userEnteredAt
-            makerFilledAt > 0L -> makerFilledAt
-            else -> createdAt
+    /** When the position was really opened: only funding settled after this moment is paid. */
+    fun positionOpenedAt(): Long = when {
+        userEnteredAt > 0L -> userEnteredAt
+        makerFilledAt > 0L -> makerFilledAt
+        else -> createdAt
+    }
+
+    /**
+     * v28.12: the result of a closed trade with the funding the exchange really charged instead of the estimate (rate at
+     * the entry x number of payments), which was wrong by up to 2R for trades held for weeks. A payment is charged on
+     * the current value of the position, hence [priceAt].
+     */
+    fun withExactFunding(settlements: List<Pair<Long, Double>>, priceAt: (Long) -> Double): SignalRecord {
+        val entry = if (userEntryPrice > 0.0) userEntryPrice else if (makerEntryPrice > 0.0) makerEntryPrice else entryPrice
+        if (!entry.isFinite() || entry <= 0.0 || exitAt <= 0L) return this
+        val from = positionOpenedAt()
+        var sum = 0.0
+        for ((ts, rate) in settlements) {
+            if (ts <= from || ts > exitAt) continue
+            val px = priceAt(ts)
+            sum += rate * (if (px.isFinite() && px > 0.0) px / entry else 1.0)
         }
+        val weight = (1.0 + remainingWeightFrac()) * 0.5 + (if (pyramidTriggered) 0.25 else 0.0)
+        val exactPct = (if (direction == "LONG") -sum else sum) * 100.0 * weight
+        val delta = exactPct - accruedFundingPct
+        val slFrac = (kotlin.math.abs(entry - slPrice) / entry).coerceAtLeast(0.005)
+        val newR = pnlR + delta / 100.0 / slFrac
+        return copy(
+            accruedFundingPct = exactPct,
+            fundingExact = true,
+            pnlPct = pnlPct + delta,
+            pnlR = newR,
+            pnlUsdt = pnlUsdt + (if (positionSizeUsdt > 0.0) positionSizeUsdt * delta / 100.0 else riskUsdt * delta / 100.0 / slFrac),
+            status = if (status == "WIN" || status == "LOSS") (if (newR > 0.0) "WIN" else "LOSS") else status
+        )
+    }
+
+    fun estimateFundingAccrualPct(exitTsMs: Long = System.currentTimeMillis()): Double {
+        val startTs = positionOpenedAt()
         if (startTs <= 0L || exitTsMs <= startTs || !fundingBps.isFinite() || fundingBps == 0.0) return 0.0
         val eightH = 8L * 3600L * 1000L
         // Support up to 60-day (180 x 8h) holding periods for 4H Turtle-Bull C4
@@ -387,8 +462,8 @@ data class SignalRecord(
         val slFrac = (origRiskDist / baseEntry).coerceAtLeast(0.005)
         val isLong = direction == "LONG"
 
-        val mkFee = ExchangeConfig.makerFeeFrac(exchange)
-        val tkFee = ExchangeConfig.takerFeeFrac(exchange)
+        val mkFee = ExchangeConfig.makerFeeFrac(exchange, symbol)
+        val tkFee = ExchangeConfig.takerFeeFrac(exchange, symbol)
         val inFee = if (marketEntry) tkFee else mkFee
         val makerExitFeeFrac = inFee + mkFee
         val takerExitFeeFrac = inFee + tkFee
@@ -451,10 +526,12 @@ data class SignalRecord(
         wPct += fundPct
         wR += (fundPct / 100.0) / slFrac
 
-        val wUsdt = if (riskUsdt > 0.0) {
-            riskUsdt * wR
-        } else if (positionSizeUsdt > 0.0) {
+        // v28.10: USDT result = notional x net %. (riskUsdt already contains the fees, so riskUsdt x wR
+        // charged them twice, and it was wrong whenever the user's entry price differed from the signal.)
+        val wUsdt = if (positionSizeUsdt > 0.0) {
             positionSizeUsdt * (wPct / 100.0)
+        } else if (riskUsdt > 0.0) {
+            riskUsdt * wR
         } else 0.0
 
         return Triple(wPct, wR, wUsdt)
@@ -513,6 +590,7 @@ data class SignalRecord(
         put("slMovedToBe", slMovedToBe)
         put("inBreakeven", isInBreakeven())
         put("accruedFundingPct", accruedFundingPct)
+        put("fundingExact", fundingExact)
         put("structuralConfluence", structuralConfluence)
         put("oiDeltaPct", oiDeltaPct)
         put("spreadPct", spreadPct)
@@ -617,6 +695,7 @@ data class SignalRecord(
                 tp2HitPrice = o.optDouble("tp2HitPrice", 0.0),
                 slMovedToBe = o.optBoolean("slMovedToBe", false),
                 accruedFundingPct = o.optDouble("accruedFundingPct", 0.0),
+                fundingExact = o.optBoolean("fundingExact", false),
                 structuralConfluence = o.optDouble("structuralConfluence", 0.0),
                 oiDeltaPct = o.optDouble("oiDeltaPct", 0.0),
                 spreadPct = o.optDouble("spreadPct", 0.0),
@@ -696,10 +775,12 @@ data class AppSettings(
     val depositUsdt: Double = 1000.0,
     val vaultUsdt: Double = 0.0,
     val hwmDepositUsdt: Double = 1000.0,
-    val maxRiskPct: Double = 2.2,
+    // v28.13: planned loss per trade in % of the working deposit, separate for S1 shorts and Turtle-C4 longs
+    val riskS1Pct: Double = DEFAULT_RISK_S1,
+    val riskC4Pct: Double = DEFAULT_RISK_C4,
     val maxLeverage: Int = 20,
     val maxMarginPctPerTrade: Double = 30.0,
-    // Autonomous PRO-3 Core (v28.9): app automatically selects S1_SHORT / TURTLE_C4 / CLEAN C+ Spot / USDT Shield
+    // Autonomous PRO-3 Core (v28.10): app automatically selects S1_SHORT / TURTLE_C4 / CLEAN C+ Spot / USDT Shield
     val engineS1ShortEnabled: Boolean = true,
     val engineQ2LongEnabled: Boolean = true,
     val useMarketEntry: Boolean = true,
@@ -738,8 +819,16 @@ data class AppSettings(
     val annualVaultTransferPct: Double = 70.0,
     val lastAnnualVaultTransferYear: Int = 0,
     val lastAnnualVaultMovedUsdt: Double = 0.0,
+    // Optional working deposit ceiling (USDT, 0 = unlimited; excess profit above cap goes 100% to Safe)
+    val maxWorkingDepositUsdt: Double = 0.0,
     val macroNewsGuardEnabled: Boolean = true,
     val sleepGuardEnabled: Boolean = false,
+    // v28.13: loud alarm for new signals between 23:00 and 08:00 Kyiv time
+    val nightAlarmEnabled: Boolean = true,
+    // v28.10 optional "careful profile": Turtle-C4 at half risk and half-size Spot (37.5% instead of 75%)
+    val safeProfileEnabled: Boolean = false,
+    // v28.12: a new Spot cycle is skipped when this many Turtle-C4 trades are already open (0 = rule off)
+    val spotSkipC4Count: Int = DEFAULT_SPOT_SKIP_C4,
     val fundingInPnlEnabled: Boolean = true,
     val autoRestartOnBoot: Boolean = true,
     // Scanner & Security-Hardened PC Bridge (OFF by default + random auth token!)
@@ -749,6 +838,9 @@ data class AppSettings(
     val pcAuthToken: String = "",
     val watchlistCsv: String = DEFAULT_WATCHLIST
 ) {
+    /** "S1 3.0% / C4 2.0%" for texts. */
+    fun riskLabel(): String = String.format(java.util.Locale.US, "S1 %.1f%% / C4 %.1f%%", riskS1Pct, riskC4Pct)
+
     fun toJson(includeSecrets: Boolean = true): JSONObject = JSONObject().apply {
         put("exchange", ExchangeConfig.normalize(exchange))
         put("exchangeLabel", ExchangeConfig.displayName(exchange))
@@ -764,7 +856,8 @@ data class AppSettings(
         put("depositUsdt", depositUsdt)
         put("vaultUsdt", vaultUsdt)
         put("hwmDepositUsdt", hwmDepositUsdt)
-        put("maxRiskPct", maxRiskPct)
+        put("riskS1Pct", riskS1Pct)
+        put("riskC4Pct", riskC4Pct)
         put("maxLeverage", maxLeverage)
         put("maxMarginPctPerTrade", maxMarginPctPerTrade)
         put("engineS1ShortEnabled", engineS1ShortEnabled)
@@ -802,8 +895,12 @@ data class AppSettings(
         put("annualVaultTransferPct", annualVaultTransferPct)
         put("lastAnnualVaultTransferYear", lastAnnualVaultTransferYear)
         put("lastAnnualVaultMovedUsdt", lastAnnualVaultMovedUsdt)
+        put("maxWorkingDepositUsdt", maxWorkingDepositUsdt)
         put("macroNewsGuardEnabled", macroNewsGuardEnabled)
         put("sleepGuardEnabled", sleepGuardEnabled)
+        put("nightAlarmEnabled", nightAlarmEnabled)
+        put("safeProfileEnabled", safeProfileEnabled)
+        put("spotSkipC4Count", spotSkipC4Count)
         put("fundingInPnlEnabled", fundingInPnlEnabled)
         put("autoRestartOnBoot", autoRestartOnBoot)
         put("scanIntervalSec", scanIntervalSec)
@@ -813,6 +910,20 @@ data class AppSettings(
     }
 
     companion object {
+        const val DEFAULT_SPOT_SKIP_C4 = 3
+        const val DEFAULT_RISK_S1 = 3.0
+        const val DEFAULT_RISK_C4 = 2.0
+
+        /** Before v28.13 both strategies used one number (2.2%). An own value keeps its scale: 2.2 -> 3.0 / 2.0, 1.1 -> 1.5 / 1.0. */
+        fun splitOldRisk(oldPct: Double): Pair<Double, Double> {
+            val k = (if (oldPct.isFinite() && oldPct > 0.0) oldPct else 2.2) / 2.2
+            fun norm(v: Double) = (kotlin.math.round(v * 10.0) / 10.0).coerceIn(0.25, 5.0)
+            return Pair(norm(DEFAULT_RISK_S1 * k), norm(DEFAULT_RISK_C4 * k))
+        }
+
+        /** Ceilings below this are treated as "no ceiling". */
+        const val MIN_DEPOSIT_CEILING = 100.0
+
         const val DEFAULT_WATCHLIST =
             "ETHUSDT,SOLUSDT,XRPUSDT,BNBUSDT,DOGEUSDT,ADAUSDT,AVAXUSDT,LINKUSDT,SUIUSDT,TONUSDT,DOTUSDT,LTCUSDT,BCHUSDT,NEARUSDT,APTUSDT,UNIUSDT,AAVEUSDT,ARBUSDT,OPUSDT,PEPEUSDT,SHIBUSDT,ORDIUSDT,RLCUSDT,APEUSDT,FLOWUSDT,MANTAUSDT,JTOUSDT,DASHUSDT,ZECUSDT,GALAUSDT,PENDLEUSDT,GRTUSDT,ZILUSDT,ONDOUSDT,SKYUSDT,CRVUSDT,JASMYUSDT,AXSUSDT,KASUSDT,CFXUSDT,CHZUSDT,SUSHIUSDT,COMPUSDT,SNXUSDT,LDOUSDT,CAKEUSDT,FETUSDT,RENDERUSDT,TAOUSDT,WLDUSDT,ENAUSDT,ETHFIUSDT,JUPUSDT,PYTHUSDT,EIGENUSDT,STRKUSDT,ZKUSDT,ZROUSDT,AKTUSDT,ARKMUSDT,AIXBTUSDT,GRASSUSDT,IOSTUSDT,LPTUSDT,TIAUSDT,DYMUSDT,AEVOUSDT,WUSDT,IOUSDT,SANDUSDT,MANAUSDT,ENJUSDT,ROSEUSDT,MINAUSDT,KAVAUSDT,THETAUSDT,EGLDUSDT,ENSUSDT,BLURUSDT,GMTUSDT,MAGICUSDT,WIFUSDT,POPCATUSDT,PNUTUSDT,BOMEUSDT,BRETTUSDT,NEIROUSDT,MEWUSDT,TURBOUSDT,NOTUSDT,VIRTUALUSDT,FLOKIUSDT,BONKUSDT,INJUSDT,SEIUSDT,STXUSDT,IMXUSDT,RUNEUSDT,HYPEUSDT,DYDXUSDT,GMXUSDT,TRXUSDT,XLMUSDT,HBARUSDT,FILUSDT,ATOMUSDT,ETCUSDT,ICPUSDT,ALGOUSDT,VETUSDT,XMRUSDT"
 

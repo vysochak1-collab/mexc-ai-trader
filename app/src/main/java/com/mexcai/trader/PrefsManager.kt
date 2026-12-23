@@ -46,6 +46,12 @@ class PrefsManager(context: Context) {
         return if (savedWl.isBlank()) defaultWl else savedWl
     }
 
+    private fun loadRisk(key: String, fallback: Double): Double {
+        val v = if (prefs.contains(key)) prefs.getFloat(key, fallback.toFloat()).toDouble() else fallback
+        // A Float turns 2.7 into 2.70000005: keep two decimals
+        return if (v.isFinite()) (kotlin.math.round(v * 100.0) / 100.0).coerceIn(0.25, 5.0) else fallback
+    }
+
     fun load(): AppSettings {
         val exchange = ExchangeConfig.normalize(prefs.getString("exchange", ExchangeConfig.MEXC))
         val curUtcYear = Calendar.getInstance(TimeZone.getTimeZone("UTC")).get(Calendar.YEAR)
@@ -105,58 +111,13 @@ class PrefsManager(context: Context) {
                 .putBoolean("migratedV289SpotFix22_60_70", true)
                 .apply()
         }
-        if (false && !prefs.getBoolean("migratedV287CoinMemory120d", false)) {
-            val wlKey = watchlistKey(exchange)
-            val existingDep = prefs.getFloat("depositUsdt", 1000.0f).toDouble().coerceIn(10.0, 10_000_000.0)
-            val existingHwm = prefs.getFloat("hwmDepositUsdt", existingDep.toFloat()).toDouble().coerceAtLeast(existingDep)
-            val tok = ensurePcAuthToken()
-            prefs.edit()
-                .putFloat("maxRiskPct", 2.50f)
-                .putFloat("maxMarginPctPerTrade", 30.0f)
-                .putInt("maxSlots", 4)
-                .putInt("maxSameDir", 2)
-                .putInt("dailyTarget", 6)
-                // Config G defaults (independent 3-year audit): S1_SHORT only, Market Entry, >=$10M, roll_4h>=3
-                .putBoolean("engineS1ShortEnabled", true)
-                .putBoolean("engineQ2LongEnabled", true)
-                .putBoolean("useMarketEntry", true)
-                .putInt("minS1Breadth4h", 3)
-                .putBoolean("regimeRouterEnabled", true)
-                .putFloat("minVolume24hUsd", 10_000_000f)
-                // Guards: 3-SL Guard ON, DD-Brake OFF by default, Sleep Guard OFF by default
-                .putBoolean("ddBrakeEnabled", false)
-                .putBoolean("engine3SlGuardEnabled", true)
-                .putBoolean("coinMemoryEnabled", true)
-                .putInt("coinMemoryWindowDays", 120)
-                .putInt("coinMemoryMaxConsecSl", 2)
-                .putBoolean("beSlotUnlockEnabled", true)
-                .putBoolean("pyramidEnabled", true)
-                .putBoolean("trailingStopEnabled", true)
-                .putBoolean("sleepGuardEnabled", false)
-                .putBoolean("macroNewsGuardEnabled", true)
-                .putBoolean("fundingInPnlEnabled", true)
-                .putBoolean("excludeTradFi", true)
-                .putBoolean("hotCoinsEnabled", true)
-                .putInt("hotCoinsLimit", 150)
-                // Security: PC Bridge OFF by default + random auth token!
-                .putBoolean("pcBroadcastEnabled", false)
-                .putString("pcAuthToken", tok)
-                // Capital: 50% HWM reinvest standard
-                .putBoolean("weeklyAutoCompoundEnabled", true)
-                .putFloat("weeklyCompoundSharePct", 50.0f)
-                .putFloat("hwmDepositUsdt", existingHwm.toFloat())
-                .putFloat("dailyLossCapR", 4.0f)
-                .putFloat("dailyLossCapPct", 10.0f)
-                .putString(wlKey, ExchangeConfig.defaultWatchlist(exchange))
-                .putBoolean("migratedV287CoinMemory120d", true)
-                .apply()
-        }
         val savedWl = loadWatchlistForExchange(exchange)
         val dep = prefs.getFloat("depositUsdt", 1000.0f).toDouble().coerceIn(10.0, 10_000_000.0)
         val hwm = prefs.getFloat("hwmDepositUsdt", dep.toFloat()).toDouble().coerceIn(10.0, 10_000_000.0)
         val shareRaw = prefs.getFloat("weeklyCompoundSharePct", 40.0f).toDouble()
         val normShare = if (shareRaw.isFinite()) shareRaw.coerceIn(25.0, 100.0) else 40.0
         val pcTok = ensurePcAuthToken()
+        val oldRisk = AppSettings.splitOldRisk(prefs.getFloat("maxRiskPct", 2.20f).toDouble())
 
         return AppSettings(
             exchange = exchange,
@@ -169,7 +130,8 @@ class PrefsManager(context: Context) {
             depositUsdt = dep,
             vaultUsdt = prefs.getFloat("vaultUsdt", 0.0f).toDouble().coerceIn(0.0, 100_000_000.0),
             hwmDepositUsdt = hwm,
-            maxRiskPct = prefs.getFloat("maxRiskPct", 2.20f).toDouble().coerceIn(0.25, 5.0),
+            riskS1Pct = loadRisk("riskS1Pct", oldRisk.first),
+            riskC4Pct = loadRisk("riskC4Pct", oldRisk.second),
             maxLeverage = prefs.getInt("maxLeverage", 20).coerceIn(1, 50),
             maxMarginPctPerTrade = prefs.getFloat("maxMarginPctPerTrade", 30.0f).toDouble().coerceIn(5.0, 50.0),
             engineS1ShortEnabled = true,
@@ -207,8 +169,12 @@ class PrefsManager(context: Context) {
             annualVaultTransferPct = prefs.getFloat("annualVaultTransferPct", 70.0f).toDouble().coerceIn(0.0, 100.0),
             lastAnnualVaultTransferYear = prefs.getInt("lastAnnualVaultTransferYear", 0),
             lastAnnualVaultMovedUsdt = prefs.getFloat("lastAnnualVaultMovedUsdt", 0.0f).toDouble(),
+            maxWorkingDepositUsdt = prefs.getFloat("maxWorkingDepositUsdt", 0.0f).toDouble().coerceIn(0.0, 10_000_000.0),
             macroNewsGuardEnabled = prefs.getBoolean("macroNewsGuardEnabled", true),
             sleepGuardEnabled = prefs.getBoolean("sleepGuardEnabled", false),
+            nightAlarmEnabled = prefs.getBoolean("nightAlarmEnabled", true),
+            safeProfileEnabled = prefs.getBoolean("safeProfileEnabled", false),
+            spotSkipC4Count = prefs.getInt("spotSkipC4Count", AppSettings.DEFAULT_SPOT_SKIP_C4).coerceIn(0, 9),
             fundingInPnlEnabled = prefs.getBoolean("fundingInPnlEnabled", true),
             autoRestartOnBoot = prefs.getBoolean("autoRestartOnBoot", true),
             scanIntervalSec = prefs.getInt("scanIntervalSec", 60).coerceIn(20, 600),
@@ -235,6 +201,93 @@ class PrefsManager(context: Context) {
         prefs.edit().putBoolean("pro3SpotSchmittOn", on).apply()
     }
 
+    /** Active strategy at the last scan, so a change that happened while the app was off is still announced. */
+    fun getLastBaton(): String = prefs.getString("pro3LastBaton", "") ?: ""
+
+    fun setLastBaton(baton: String) {
+        prefs.edit().putString("pro3LastBaton", baton).apply()
+    }
+
+    /** > 0: the running Spot cycle was skipped because that many Turtle-C4 trades were open when it started. */
+    fun getSpotSkippedC4(): Int = prefs.getInt("pro3SpotSkippedC4", 0)
+
+    fun setSpotSkippedC4(openC4: Int) {
+        prefs.edit().putInt("pro3SpotSkippedC4", openC4).apply()
+    }
+
+    fun getLastUpdateCheckMs(): Long = prefs.getLong("lastUpdateCheckMs", 0L)
+
+    fun setLastUpdateCheckMs(ts: Long) {
+        prefs.edit().putLong("lastUpdateCheckMs", ts).apply()
+    }
+
+    fun getLastNotifiedUpdate(): String = prefs.getString("lastNotifiedUpdate", "") ?: ""
+
+    fun setLastNotifiedUpdate(version: String) {
+        prefs.edit().putString("lastNotifiedUpdate", version).apply()
+    }
+
+    /** Coins and order plan frozen at the moment the Spot trigger fired (v28.11). */
+    fun getSpotHeld(): List<String> =
+        (prefs.getString("pro3SpotHeldCsv", "") ?: "").split(",").filter { it.isNotBlank() }
+
+    fun getSpotEntryPlan(): String = prefs.getString("pro3SpotEntryPlan", "") ?: ""
+
+    fun setSpotHeld(symbols: List<String>, entryPlan: String) {
+        prefs.edit()
+            .putString("pro3SpotHeldCsv", symbols.joinToString(","))
+            .putString("pro3SpotEntryPlan", entryPlan)
+            .putString("pro3SpotAlertedCsv", "")
+            .apply()
+    }
+
+    fun getSpotAlerted(): Set<String> =
+        (prefs.getString("pro3SpotAlertedCsv", "") ?: "").split(",").filter { it.isNotBlank() }.toSet()
+
+    fun addSpotAlerted(symbols: List<String>) {
+        prefs.edit().putString("pro3SpotAlertedCsv", (getSpotAlerted() + symbols).joinToString(",")).apply()
+    }
+
+    /** Settings, money and the running Spot cycle for the backup file. Tokens are never written there. */
+    fun exportState(): JSONObject = JSONObject().apply {
+        put("settings", load().toJson(includeSecrets = false))
+        put("spotOn", getSpotSchmittOn())
+        put("spotHeld", prefs.getString("pro3SpotHeldCsv", "") ?: "")
+        put("spotPlan", getSpotEntryPlan())
+        put("spotAlerted", prefs.getString("pro3SpotAlertedCsv", "") ?: "")
+        put("spotSkippedC4", getSpotSkippedC4())
+    }
+
+    /** Counterpart of [exportState]. The exchange, its coin list and the PC bridge stay as they are on this phone. */
+    fun restoreState(state: JSONObject): AppSettings {
+        val o = JSONObject((state.optJSONObject("settings") ?: return load()).toString())
+        for (k in listOf("exchange", "watchlistCsv", "pcBroadcastEnabled", "pcPort")) o.remove(k)
+        val cur = saveFromJson(o.toString())
+        prefs.edit()
+            .putString("lastWeeklyCompoundKey", o.optString("lastWeeklyCompoundKey", ""))
+            .putFloat("lastWeeklyAddedUsdt", o.optDouble("lastWeeklyAddedUsdt", 0.0).toFloat())
+            .putFloat("lastWeeklyVaultAddedUsdt", o.optDouble("lastWeeklyVaultAddedUsdt", 0.0).toFloat())
+            .putLong("lastWeeklyCompoundAt", o.optLong("lastWeeklyCompoundAt", 0L))
+            .putInt("lastAnnualVaultTransferYear", o.optInt("lastAnnualVaultTransferYear", cur.lastAnnualVaultTransferYear))
+            .putFloat("lastAnnualVaultMovedUsdt", o.optDouble("lastAnnualVaultMovedUsdt", 0.0).toFloat())
+            .putBoolean("pro3SpotSchmittOn", state.optBoolean("spotOn", false))
+            .putString("pro3SpotHeldCsv", state.optString("spotHeld", ""))
+            .putString("pro3SpotEntryPlan", state.optString("spotPlan", ""))
+            .putString("pro3SpotAlertedCsv", state.optString("spotAlerted", ""))
+            .putInt("pro3SpotSkippedC4", state.optInt("spotSkippedC4", 0))
+            .apply()
+        return load()
+    }
+
+    /** The deposit typed by hand already contains the result of this month: it must not be booked a second time. */
+    fun markMonthSettled(monthKey: String) {
+        prefs.edit()
+            .putString("lastWeeklyCompoundKey", monthKey)
+            .putFloat("lastWeeklyAddedUsdt", 0f)
+            .putFloat("lastWeeklyVaultAddedUsdt", 0f)
+            .apply()
+    }
+
     fun wasScannerRunning(): Boolean = prefs.getBoolean("wasScannerRunning", false)
 
     fun updateDeposit(amountUsdt: Double): AppSettings {
@@ -245,6 +298,32 @@ class PrefsManager(context: Context) {
             .putFloat("depositUsdt", safe.toFloat())
             .putFloat("hwmDepositUsdt", nextHwm.toFloat())
             .apply()
+        return load()
+    }
+
+    private fun normCeiling(raw: Double): Double =
+        if (raw.isFinite() && raw >= AppSettings.MIN_DEPOSIT_CEILING) raw.coerceAtMost(10_000_000.0) else 0.0
+
+    fun updateMaxWorkingDeposit(amountUsdt: Double): AppSettings {
+        prefs.edit().putFloat("maxWorkingDepositUsdt", normCeiling(amountUsdt).toFloat()).apply()
+        return load()
+    }
+
+    /**
+     * v28.12: books the part of the working deposit above the ceiling into the Safe. The last monthly settlement is
+     * shifted by the same amount, so "correct the last month" still starts from the right deposit and Safe.
+     */
+    fun recordCeilingMove(moved: Double, newDepositUsdt: Double, newVaultUsdt: Double, newHwmUsdt: Double): AppSettings {
+        val cur = load()
+        val e = prefs.edit()
+            .putFloat("depositUsdt", newDepositUsdt.toFloat())
+            .putFloat("vaultUsdt", newVaultUsdt.toFloat())
+            .putFloat("hwmDepositUsdt", newHwmUsdt.toFloat())
+        if (cur.lastWeeklyCompoundKey.isNotBlank()) {
+            e.putFloat("lastWeeklyAddedUsdt", (cur.lastWeeklyAddedUsdt - moved).toFloat())
+            e.putFloat("lastWeeklyVaultAddedUsdt", (cur.lastWeeklyVaultAddedUsdt + moved).toFloat())
+        }
+        e.apply()
         return load()
     }
 
@@ -335,6 +414,11 @@ class PrefsManager(context: Context) {
         return load()
     }
 
+    private fun readRisk(o: JSONObject, key: String, fallback: Double): Double {
+        val v = o.optDouble(key, fallback)
+        return if (v.isFinite() && v > 0.0) (kotlin.math.round(v * 100.0) / 100.0).coerceIn(0.25, 5.0) else fallback
+    }
+
     fun saveFromJson(jsonStr: String): AppSettings {
         val o = JSONObject(jsonStr)
         val cur = load()
@@ -353,6 +437,10 @@ class PrefsManager(context: Context) {
         val normShare = if (rawShare.isFinite()) rawShare.coerceIn(25.0, 100.0) else cur.weeklyCompoundSharePct
         val rawAnnPct = o.optDouble("annualVaultTransferPct", cur.annualVaultTransferPct)
         val normAnnPct = if (rawAnnPct.isFinite()) rawAnnPct.coerceIn(0.0, 100.0) else cur.annualVaultTransferPct
+        val rawMaxWork = o.optDouble("maxWorkingDepositUsdt", cur.maxWorkingDepositUsdt)
+        val normMaxWork = normCeiling(rawMaxWork)
+        // A backup of v28.12 still holds the single risk number
+        val oldRisk = if (o.has("maxRiskPct")) AppSettings.splitOldRisk(o.optDouble("maxRiskPct", 2.2)) else null
 
         val updated = AppSettings(
             exchange = nextExchange,
@@ -367,7 +455,8 @@ class PrefsManager(context: Context) {
             depositUsdt = nextDep,
             vaultUsdt = nextVault,
             hwmDepositUsdt = nextHwm,
-            maxRiskPct = o.optDouble("maxRiskPct", cur.maxRiskPct).coerceIn(0.25, 5.0),
+            riskS1Pct = readRisk(o, "riskS1Pct", oldRisk?.first ?: cur.riskS1Pct),
+            riskC4Pct = readRisk(o, "riskC4Pct", oldRisk?.second ?: cur.riskC4Pct),
             maxLeverage = o.optInt("maxLeverage", cur.maxLeverage).coerceIn(1, 50),
             maxMarginPctPerTrade = o.optDouble("maxMarginPctPerTrade", cur.maxMarginPctPerTrade).coerceIn(5.0, 50.0),
             engineS1ShortEnabled = o.optBoolean("engineS1ShortEnabled", cur.engineS1ShortEnabled),
@@ -405,8 +494,12 @@ class PrefsManager(context: Context) {
             annualVaultTransferPct = normAnnPct,
             lastAnnualVaultTransferYear = cur.lastAnnualVaultTransferYear,
             lastAnnualVaultMovedUsdt = cur.lastAnnualVaultMovedUsdt,
+            maxWorkingDepositUsdt = normMaxWork,
             macroNewsGuardEnabled = o.optBoolean("macroNewsGuardEnabled", cur.macroNewsGuardEnabled),
             sleepGuardEnabled = o.optBoolean("sleepGuardEnabled", cur.sleepGuardEnabled),
+            nightAlarmEnabled = o.optBoolean("nightAlarmEnabled", cur.nightAlarmEnabled),
+            safeProfileEnabled = o.optBoolean("safeProfileEnabled", cur.safeProfileEnabled),
+            spotSkipC4Count = o.optInt("spotSkipC4Count", cur.spotSkipC4Count).coerceIn(0, 9),
             fundingInPnlEnabled = o.optBoolean("fundingInPnlEnabled", cur.fundingInPnlEnabled),
             autoRestartOnBoot = o.optBoolean("autoRestartOnBoot", cur.autoRestartOnBoot),
             scanIntervalSec = o.optInt("scanIntervalSec", cur.scanIntervalSec).coerceIn(20, 600),
@@ -427,7 +520,8 @@ class PrefsManager(context: Context) {
             .putFloat("depositUsdt", updated.depositUsdt.toFloat())
             .putFloat("vaultUsdt", updated.vaultUsdt.toFloat())
             .putFloat("hwmDepositUsdt", updated.hwmDepositUsdt.toFloat())
-            .putFloat("maxRiskPct", updated.maxRiskPct.toFloat())
+            .putFloat("riskS1Pct", updated.riskS1Pct.toFloat())
+            .putFloat("riskC4Pct", updated.riskC4Pct.toFloat())
             .putInt("maxLeverage", updated.maxLeverage)
             .putFloat("maxMarginPctPerTrade", updated.maxMarginPctPerTrade.toFloat())
             .putBoolean("engineS1ShortEnabled", updated.engineS1ShortEnabled)
@@ -459,8 +553,12 @@ class PrefsManager(context: Context) {
             .putFloat("weeklyCompoundSharePct", updated.weeklyCompoundSharePct.toFloat())
             .putBoolean("annualVaultTransferEnabled", updated.annualVaultTransferEnabled)
             .putFloat("annualVaultTransferPct", updated.annualVaultTransferPct.toFloat())
+            .putFloat("maxWorkingDepositUsdt", updated.maxWorkingDepositUsdt.toFloat())
             .putBoolean("macroNewsGuardEnabled", updated.macroNewsGuardEnabled)
             .putBoolean("sleepGuardEnabled", updated.sleepGuardEnabled)
+            .putBoolean("nightAlarmEnabled", updated.nightAlarmEnabled)
+            .putBoolean("safeProfileEnabled", updated.safeProfileEnabled)
+            .putInt("spotSkipC4Count", updated.spotSkipC4Count)
             .putBoolean("fundingInPnlEnabled", updated.fundingInPnlEnabled)
             .putBoolean("autoRestartOnBoot", updated.autoRestartOnBoot)
             .putInt("scanIntervalSec", updated.scanIntervalSec)

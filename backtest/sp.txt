@@ -1,0 +1,22 @@
+base s1=0 c4=0
+as_is
+btc_only spbtc=.75 spalt=0
+alt_only spbtc=0 spalt=.75
+ema25_off spema25=0
+no_golden spgolden=0
+nq0 nq=0
+nq3 nq=3
+nq10 nq=10
+lo3 splo=3
+lo0 splo=0
+lo8 splo=8
+hi20 sphi=20
+hi_off sphi=99
+exit-2 spexit=-2
+exit-4 spexit=-4
+exit+2 spexit=2
+exitEMA20 spexitema=20
+exitEMA100 spexitema=100
+limit0 splimit=0
+ema200full win1d=700
+golden_off_lo3 spgolden=0 splo=3

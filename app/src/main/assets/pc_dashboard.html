@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>MEXC AI Trader v28.9 PRO-3 Автопілот — PC Bridge & Mini-Widget</title>
+<title>MEXC AI Trader — PC Bridge & Mini-Widget</title>
 <style>
   :root {
     --bg: #0B0E14; --card: #131722; --card2: #1E222D; --surface: rgba(11,14,20,0.88);
@@ -89,7 +89,7 @@
 <div id="fullView">
   <div class="header">
     <div>
-      <h2 style="margin:0;font-size:19px" id="pcHeaderTitle">🤖 MEXC AI Trader v28.9 PRO-3 Автопілот — PC Bridge</h2>
+      <h2 style="margin:0;font-size:19px" id="pcHeaderTitle">🤖 MEXC AI Trader — PC Bridge</h2>
       <div style="color:var(--muted);font-size:12px;margin-top:2px" id="connStatus">Підключення до телефону...</div>
     </div>
     <div class="row">
@@ -126,7 +126,7 @@
 
 <div id="miniOnlyView" style="display:none">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border)">
-    <b style="font-size:13px;color:var(--blue)" id="miniHeaderBrand">🤖 MEXC AI v28.9 PRO-3</b>
+    <b style="font-size:13px;color:var(--blue)" id="miniHeaderBrand">🤖 MEXC AI</b>
     <span id="miniConnDot" style="font-size:11px;color:var(--green)">● LIVE</span>
   </div>
   <div id="miniOnlyBody"></div>
@@ -230,11 +230,14 @@ function showToast(msg, type = "ok") {
   toastTimer = setTimeout(() => { el.className = ""; }, 2600);
 }
 
+// Same rule as in the app: coins below $1 keep five significant digits (PEPE 0.0000038891, not 0.000004)
 function fmtP(p) {
   p = Number(p || 0);
-  if (p >= 1000) return p.toFixed(2);
-  if (p >= 1) return p.toFixed(4);
-  return p.toFixed(6);
+  const a = Math.abs(p);
+  if (!isFinite(a) || a === 0) return "0";
+  if (a >= 1000) return p.toFixed(2);
+  if (a >= 1) return p.toFixed(4);
+  return p.toFixed(Math.min(14, Math.max(6, Math.ceil(-Math.log10(a)) + 4)));
 }
 
 function fmtQty(q) {
@@ -370,7 +373,7 @@ function buildMiniWidgetHtml(sig) {
   const pnlCol = pnl >= 0 ? "#00E676" : "#FF5263";
   const dirCol = sig.direction === "LONG" ? "#00E676" : "#FF5263";
   const isClosed = sig.status === "WIN" || sig.status === "LOSS" || sig.status === "EXPIRED" || sig.status === "CLOSED_MANUAL";
-  const statusTag = sig.status === "ACTIVE_USER" ? "✅ В УГОДІ" : (sig.makerFilled ? "⚡ MAKER FILL" : sig.status);
+  const statusTag = sig.status === "ACTIVE_USER" ? "✅ В УГОДІ" : (sig.makerFilled && !isClosed ? "🤖 АВТО-СУПРОВІД" : sig.status);
 
   return `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
@@ -399,7 +402,7 @@ function buildMiniWidgetHtml(sig) {
       </div>
     </div>
     <div data-act="copy" data-val="${fmtP(sig.makerEntryPrice)}" data-lbl="Вхід" style="cursor:pointer;display:flex;justify-content:space-between;background:#132038;padding:6px 9px;border-radius:8px;margin-bottom:5px;font-family:monospace;color:#38BDF8">
-      <span>${sig.marketEntry ? "⚡ РИНОК (0.02%)" : "💰 ЛІМІТ (0%)"}</span><b>${fmtP(sig.makerEntryPrice)} 📋</b>
+      <span>${sig.marketEntry ? "⚡ РИНОК" : "💰 ЛІМІТ (0%)"}</span><b>${fmtP(sig.makerEntryPrice)} 📋</b>
     </div>
     <div data-act="copy" data-val="${fmtP(sig.activeSlPrice > 0 ? sig.activeSlPrice : sig.slPrice)}" data-lbl="Stop-Market" style="cursor:pointer;display:flex;justify-content:space-between;background:#132038;padding:6px 9px;border-radius:8px;margin-bottom:5px;font-family:monospace;color:#FF5263">
       <span>🛑 Stop-Market (${sig.trailingSlActive ? "📈 Трейл 2.6" : (sig.slReason || "ATR")})</span><b>${fmtP(sig.activeSlPrice > 0 ? sig.activeSlPrice : sig.slPrice)} 📋</b>
@@ -511,7 +514,7 @@ function renderDashboard(force = false) {
   document.getElementById("pcWr").textContent = "Live WR: " + Number(st.winrate || 0).toFixed(1) + "%";
   document.getElementById("pcPf").textContent = "PF: " + Number(st.profitFactor || 0).toFixed(2);
   document.getElementById("pcSlots").textContent = `Ризик-слоти: ${st.openSlots || 0}/${set.maxSlots || 4}` + (st.openBeUnlocked ? ` (+${st.openBeUnlocked}🔓БУ)` : "") + ` • 24h: ${st.dailyCount24h || 0}/${set.dailyTarget || 6}`;
-  const sbTop = state.spotBarbell || {}; document.getElementById("pcShield").textContent = `🤖 Автопілот: ${sbTop.activeBaton || "AUTO"} • Vol30: ${Number(sbTop.btcVol30dPct||0).toFixed(0)}% • Шир4h: ${state.s1Breadth4h || 0}/3`;
+  const sbTop = state.spotBarbell || {}; document.getElementById("pcShield").textContent = `🤖 Автопілот: ${sbTop.activeBaton || "AUTO"} • Vol20: ${Number(sbTop.btcVol20dPct ?? sbTop.btcVol30dPct ?? 0).toFixed(0)}% • Шир4h: ${state.s1Breadth4h || 0}/3`;
   const macPc = state.macroNews || {};
   const pcMacEl = document.getElementById("pcMacro");
   if (pcMacEl) {
@@ -545,7 +548,7 @@ function renderDashboard(force = false) {
   const pcWsEl = document.getElementById("pcWs");
   if (wsPc.connected) {
     const tks = Number(wsPc.ticks || 0);
-    const wsSrcLbl = wsPc.state === "WS_BYBIT" ? "Bybit WS" : (wsPc.state === "WS_BINANCE" ? "Binance WS" : "MEXC WS");
+    const wsSrcLbl = wsPc.state === "BYBIT_WS" ? "Bybit WS" : (wsPc.state === "BINANCE_WS" ? "Binance WS" : "MEXC WS");
     pcWsEl.textContent = `⚡ ${wsSrcLbl} (${tks >= 1000 ? (tks/1000).toFixed(1)+"k" : tks})`;
     pcWsEl.style.color = "var(--green)";
   } else {
@@ -553,21 +556,23 @@ function renderDashboard(force = false) {
     pcWsEl.style.color = "var(--amber)";
   }
   const ram = state.ram || {};
-  document.getElementById("pcRam").textContent = `RAM: ${Number(ram.usedMb||0).toFixed(0)}/${Number(ram.maxMb||0).toFixed(0)}MB • Ризик ${Number(set.maxRiskPct||2.2).toFixed(2)}%`;
+  document.getElementById("pcRam").textContent = `RAM: ${Number(ram.usedMb||0).toFixed(0)}/${Number(ram.maxMb||0).toFixed(0)}MB • Ризик S1 ${Number(set.riskS1Pct||3).toFixed(1)}% / C4 ${Number(set.riskC4Pct||2).toFixed(1)}%`;
   const rs = state.riskSummary || {};
   const dep = Number(rs.depositUsdt ?? set.depositUsdt ?? 500);
   const sbPc = state.spotBarbell || {};
-  document.getElementById("pcRrMode").textContent = sbPc.spotTriggerOn
-    ? `📊 CLEAN C+ Спот: 🟢 75% ON (40% BTC / 60% ${sbPc.volRsTop3 || "Top-3"})`
+  document.getElementById("pcRrMode").textContent = Number(sbPc.spotSkippedC4 || 0) > 0
+    ? `📊 CLEAN C+ Спот: ⏸ цикл пропущено (угод C4 на старті: ${sbPc.spotSkippedC4})`
+    : sbPc.spotTriggerOn
+    ? `📊 CLEAN C+ Спот: 🟢 ${sbPc.spotAllocPct || 75}% ON (40% BTC / 60% ${sbPc.volRsTop3 || "Top-3"})`
     : `📊 CLEAN C+ Спот: 🛡️ USDT EARN (${sbPc.phaseNameUk || "Очікування"} • Альти ${sbPc.nQualSpot || 0}/6)`;
   const vltPc = Number(rs.vaultUsdt ?? set.vaultUsdt ?? 0);
   const annPc = (set.annualVaultTransferEnabled !== false && Number(set.annualVaultTransferPct ?? 70) > 0) ? ` • 🎆${Math.round(Number(set.annualVaultTransferPct ?? 70))}%/рік` : "";
-  document.getElementById("pcDepositBadge").textContent = `💵 У роботі: $${dep.toFixed(0)} • 🏦 Сейф: $${vltPc.toFixed(0)} (${Math.round(Number(set.weeklyCompoundSharePct ?? 40))}% HWM${annPc})`;
+  document.getElementById("pcDepositBadge").textContent = `💵 У роботі: $${dep.toFixed(0)} • 🏦 Сейф: $${vltPc.toFixed(0)} (${Math.round(Number(set.weeklyCompoundSharePct ?? 40))}% HWM${annPc})${Number(set.maxWorkingDepositUsdt || 0) > 0 ? ` • 🧱 Стеля $${Number(set.maxWorkingDepositUsdt).toFixed(0)}` : ""}`;
   const exCodePc = getActiveExchange();
   const exNamePc = getExchangeName(exCodePc);
-  const hdrT = document.getElementById("pcHeaderTitle"); if (hdrT) hdrT.textContent = `🤖 ${exNamePc} AI Trader v28.9 PRO-3 Автопілот — PC Bridge`;
+  const hdrT = document.getElementById("pcHeaderTitle"); if (hdrT) hdrT.textContent = `🤖 ${exNamePc} AI Trader v${state.appVersion || ""} — PC Bridge`;
   const hdrBtn = document.getElementById("btnHeaderMexc"); if (hdrBtn) hdrBtn.textContent = `🚀 Перейти в ${exNamePc}`;
-  const miniBrand = document.getElementById("miniHeaderBrand"); if (miniBrand) miniBrand.textContent = `🤖 ${exNamePc} AI v28.9 PRO-3`;
+  const miniBrand = document.getElementById("miniHeaderBrand"); if (miniBrand) miniBrand.textContent = `🤖 ${exNamePc} AI v${state.appVersion || ""}`;
   const exSel = document.getElementById("pcExchangeSelect"); if (exSel && document.activeElement !== exSel) exSel.value = exCodePc;
   const depInp = document.getElementById("pcDepositInput");
   if (depInp && document.activeElement !== depInp) depInp.value = Math.round(dep * 100) / 100;
@@ -593,7 +598,7 @@ function renderDashboard(force = false) {
               <b style="font-size:16px">${s.symbol}</b>
               <span class="badge ${s.direction}">${s.direction}</span>
               ${(s.inBreakeven || s.slMovedToBe) ? '<span class="badge" style="background:#00E676;color:#041E11;border:none">🔓 БУ</span>' : ""}${s.pyramid2Triggered ? '<span class="badge" style="background:#A78BFA;color:#140826;border:none">🚀 ПІР 1+2</span>' : (s.pyramidTriggered ? '<span class="badge" style="background:#F59E0B;color:#1C1202;border:none">🔥 ПІР 1 (+50%)</span>' : "")}
-              <span class="badge ${s.status}">${s.status === "ACTIVE_USER" ? "✅ В УГОДІ" : (s.makerFilled ? "⚡ FILL" : s.status)}</span>
+              <span class="badge ${s.status}">${s.status === "ACTIVE_USER" ? "✅ В УГОДІ" : (s.makerFilled && !isClosed ? "🤖 АВТО" : s.status)}</span>
             </div>
             <div style="text-align:right">
               <b style="color:var(--blue)">AI ${(s.aiProb * 100).toFixed(1)}% (${evR >= 0 ? "+" : ""}${evR.toFixed(2)}R)</b>
@@ -617,7 +622,7 @@ function renderDashboard(force = false) {
             <span style="color:var(--muted)">Лікв ~${fmtP(s.estLiqPrice)}</span>
           </div>
           ${!s.userEntered && s.status === "TRACKING" ? `<div class="lvl" style="border-color:${s.entryTimingStatus === "PLACE_NOW" ? "var(--green)" : (s.entryTimingStatus === "APPROACHING" ? "var(--amber)" : "var(--border)")};background:${s.entryTimingStatus === "PLACE_NOW" ? "rgba(38,166,154,0.16)" : "var(--surface)"}"><b style="color:${s.entryTimingStatus === "PLACE_NOW" ? "var(--green)" : (s.entryTimingStatus === "APPROACHING" ? "var(--amber)" : "var(--muted)")};font-size:11.5px">${s.entryTimingLabel || "⏳ Чекай підходу до Maker"}</b><span>${Number(s.entryTimingScore || 50)}%</span></div>` : ""}
-          <div class="lvl" data-act="copy" data-val="${fmtP(s.makerEntryPrice)}" data-lbl="Вхід"><span>${s.marketEntry ? "⚡ РИНОК (0.02%)" : "💰 ЛІМІТ (0%)"}</span><b style="color:var(--blue)">${fmtP(s.makerEntryPrice)} 📋</b></div>
+          <div class="lvl" data-act="copy" data-val="${fmtP(s.makerEntryPrice)}" data-lbl="Вхід"><span>${s.marketEntry ? "⚡ РИНОК" : "💰 ЛІМІТ (0%)"}</span><b style="color:var(--blue)">${fmtP(s.makerEntryPrice)} 📋</b></div>
           <div class="lvl" data-act="copy" data-val="${fmtP(s.activeSlPrice > 0 ? s.activeSlPrice : s.slPrice)}" data-lbl="Stop-Market"><span>🛑 Stop-Market (${s.trailingSlActive ? "📈 Трейл 2.6" : (s.slReason || "ATR")})</span><b style="color:var(--red)">${fmtP(s.activeSlPrice > 0 ? s.activeSlPrice : s.slPrice)} 📋</b></div>
           <div class="lvl" style="border-color:rgba(0,230,118,0.32)"><span>📈 Вихід: <b style="color:var(--green)">${(s.strategy==="S1_SHORT" && Number(s.tpPrice||0)>0) ? ("🎯 TP 6.0R (0%): " + fmtP(s.tpPrice)) : "🐢 БЕЗ ФІКС. TP • BE @ +2R"}</b></span><b style="color:var(--amber)">${s.strategy==="TURTLE_C4" ? "Don-10D Low" : "Трейл 2.6 ATR"}</b></div>
           ${s.tradeAdvisory ? `<div style="margin-top:6px;padding:6px 9px;border-radius:8px;background:var(--card2);font-size:11.5px;font-weight:700;color:${s.tradeAdvisory.includes("⚠️") ? "var(--red)" : "var(--green)"}">${s.tradeAdvisory}</div>` : ""}${s.userEntered && s.status === "ACTIVE_USER" && s.pyramid1AlertSent && !s.pyramidTriggered ? `<button style="width:100%;margin-top:6px;background:var(--amber);color:#1C1202;border:none;border-radius:9px;padding:8px;font-weight:800;cursor:pointer" data-act="pyramid" data-id="${s.id}" data-step="1" data-price="${livePx}">🔥 Підтвердити Пір1 (+50%)</button>` : ""}${s.userEntered && s.status === "ACTIVE_USER" && s.pyramidTriggered && s.pyramid2AlertSent && !s.pyramid2Triggered ? `<button style="width:100%;margin-top:6px;background:var(--purple);color:#fff;border:none;border-radius:9px;padding:8px;font-weight:800;cursor:pointer" data-act="pyramid" data-id="${s.id}" data-step="2" data-price="${livePx}">🚀 Підтвердити Пір2 (+35%)</button>` : ""}
@@ -673,6 +678,12 @@ async function pollPhone(force = false) {
 
 document.getElementById("btnConnect").addEventListener("click", () => {
   apiBase = document.getElementById("apiBaseInput").value.trim().replace(/\/$/, "");
+  if (location.protocol === "file:") {
+    // The phone answers only to its own page (no CORS), so a saved copy of this file can never connect
+    localStorage.setItem("mexc_ai_pc_host", apiBase);
+    location.href = apiBase + "/";
+    return;
+  }
   pcToken = (document.getElementById("apiTokenInput").value || "").trim();
   localStorage.setItem("mexc_ai_pc_host", apiBase);
   localStorage.setItem("mexc_ai_pc_token", pcToken);
@@ -733,8 +744,12 @@ document.getElementById("btnCloseFallback").addEventListener("click", () => {
   window.addEventListener("mouseup", () => { down = false; });
 })();
 
-pollPhone(true);
-setInterval(() => pollPhone(false), 2500);
+if (location.protocol === "file:") {
+  document.getElementById("connStatus").textContent = "Вкажіть адресу телефону (вкладка «ПК / OTA») і натисніть «Підкл.»: відкриється сторінка з самого телефону";
+} else {
+  pollPhone(true);
+  setInterval(() => pollPhone(false), 2500);
+}
 </script>
 </body>
 </html>

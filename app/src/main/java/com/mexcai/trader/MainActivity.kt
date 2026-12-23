@@ -36,7 +36,6 @@ class MainActivity : AppCompatActivity() {
 
     private var webView: WebView? = null
     private var pendingImportMerge = true
-    private lateinit var updater: GitHubUpdater
     private var chartLiveStream: ChartLiveStream? = null
     @Volatile private var chartTabVisible: Boolean = false
     @Volatile private var lastChartWsPushMs: Long = 0L
@@ -88,7 +87,7 @@ class MainActivity : AppCompatActivity() {
             try {
                 val raw = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
                 if (!raw.isNullOrBlank()) {
-                    val msg = AppRuntime.brain.importExperienceBundle(raw, pendingImportMerge, AppRuntime.journal)
+                    val msg = AppRuntime.importBackup(raw, pendingImportMerge)
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed) {
                             Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
@@ -111,7 +110,6 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppRuntime.ensureInit(this)
-        updater = GitHubUpdater(this)
         chartLiveStream = ChartLiveStream { sym, px, chg, fb, ts, src ->
             if (chartTabVisible && !isFinishing && !isDestroyed) {
                 lastChartWsPushMs = ts
@@ -151,6 +149,8 @@ class MainActivity : AppCompatActivity() {
 
         AppRuntime.listeners.add(stateListener)
         AppRuntime.chartTickListeners.add(chartTickListener)
+        // v28.12: look for a new version when the app is opened, also when the scanner is off
+        AppRuntime.ioExecutor.execute { AppRuntime.checkForUpdate(force = false) }
     }
 
     private fun requestInitialPermissions() {
@@ -188,7 +188,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        AppRuntime.ioExecutor.execute { AppRuntime.checkAndApplyMonthlyHwmCompound() }
+        NightAlarm.stop(this)
+        AppRuntime.ioExecutor.execute {
+            AppRuntime.checkAndApplyMonthlyHwmCompound()
+            AppRuntime.checkAndApplyAnnualVaultTransfer()
+        }
         val sym = AppRuntime.activeChartSymbol
         if (chartTabVisible && sym.isNotBlank()) {
             chartLiveStream?.subscribe(sym, AppRuntime.activeExchange())
@@ -291,11 +295,32 @@ class MainActivity : AppCompatActivity() {
                 val updated = AppRuntime.updateDeposit(amountUsdt)
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
+                        val overCeiling = amountUsdt.isFinite() && amountUsdt > updated.depositUsdt + 0.01
                         Toast.makeText(
                             this@MainActivity,
-                            "💵 Депозит: $${String.format(Locale.US, "%.2f", updated.depositUsdt)} • Плечі та позиції перераховано",
-                            Toast.LENGTH_SHORT
+                            "💵 Депозит: $${String.format(Locale.US, "%.2f", updated.depositUsdt)}" +
+                                if (overCeiling) " (стеля). Решту перенесено у Сейф" else " • Плечі та позиції перераховано",
+                            if (overCeiling) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
                         ).show()
+                        pushStateToJs()
+                    }
+                }
+            }
+        }
+
+        /** Manual ceiling of the working deposit, 0 = no ceiling. Works at once. */
+        @JavascriptInterface
+        fun setMaxWorkingDeposit(amountUsdt: Double) {
+            AppRuntime.ioExecutor.execute {
+                val (updated, moved) = AppRuntime.updateMaxWorkingDeposit(amountUsdt)
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        val msg = when {
+                            updated.maxWorkingDepositUsdt <= 0.0 -> "🧱 Стелю депозиту вимкнено"
+                            moved > 0.0 -> "🧱 Стеля $${String.format(Locale.US, "%.0f", updated.maxWorkingDepositUsdt)}: $${String.format(Locale.US, "%.2f", moved)} перенесено у Сейф"
+                            else -> "🧱 Стеля депозиту: $${String.format(Locale.US, "%.0f", updated.maxWorkingDepositUsdt)}"
+                        }
+                        Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
                         pushStateToJs()
                     }
                 }
@@ -503,7 +528,8 @@ class MainActivity : AppCompatActivity() {
                     val chartEx = AppRuntime.activeExchange()
                     val candles = AppRuntime.api.fetchKlines(norm, interval, 210, bypassCache = true, exchange = chartEx)
                     val c1h = if (interval == "1h" && candles.size >= 200) candles else AppRuntime.api.fetchKlines(norm, "1h", 210, exchange = chartEx)
-                    val c4h = if (interval == "4h" && candles.size >= 120) candles else AppRuntime.api.fetchKlines(norm, "4h", 120, exchange = chartEx)
+                    // The same number of candles as in the scanner, otherwise EMA/ATR and the SL could differ slightly
+                    val c4h = if (interval == "4h" && candles.size >= 120) candles.takeLast(120) else AppRuntime.api.fetchKlines(norm, "4h", 120, exchange = chartEx)
                     val btc1h = if (norm == "BTCUSDT" && c1h.size >= 400) c1h else AppRuntime.api.fetchKlines("BTCUSDT", "1h", 500, exchange = chartEx)
                     if (AppRuntime.latestTickers.isEmpty()) {
                         AppRuntime.replaceTickersAtomic(AppRuntime.api.fetchAllTickers(chartEx))
@@ -585,9 +611,17 @@ class MainActivity : AppCompatActivity() {
                             val sLvls = StructuralTargetEngine.extractLevels(closed1hChart, closed4hChart, clPx, cAtr, cPdh, cPdl, fBpsChart)
                             put("structureLevels", sLvls.toChartJson())
                         }
-                        if (evalSig != null) {
-                            put("evaluatedSignal", evalSig.toJson())
-                            put("passesAllFilters", true)
+                        val tracked = AppRuntime.journal.getOpenForTracking().firstOrNull { it.symbol == norm && !it.userEntered }
+                        if (tracked != null) {
+                            // Already in the journal: the chart shows and confirms that very record, not a second copy of it
+                            val windowOver = nowChartMs > (tracked.createdAt / 14_400_000L) * 14_400_000L + 5_400_000L
+                            put("evaluatedSignal", tracked.toJson().put("rejectReason", if (windowOver) "вікно входу (90 хв) минуло" else ""))
+                            put("passesAllFilters", !windowOver)
+                        } else if (evalSig != null) {
+                            // The setup is judged by the same admission rules as in the scanner (breadth, limits, pauses)
+                            val blocked = AppRuntime.entryBlockReason(evalSig, settings, nowChartMs)
+                            put("evaluatedSignal", evalSig.toJson().put("rejectReason", blocked ?: ""))
+                            put("passesAllFilters", blocked == null)
                         }
                         if (activeUserSig != null) put("activeTrade", activeUserSig.toJson())
                     }
@@ -771,12 +805,12 @@ class MainActivity : AppCompatActivity() {
         fun exportAiBundle() {
             AppRuntime.ioExecutor.execute {
                 try {
-                    val bundleJson = AppRuntime.brain.exportExperienceBundle(AppRuntime.journal, AppRuntime.prefs.load())
+                    val bundleJson = AppRuntime.exportBackup()
                     val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
                     val expDir = File(cacheDir, "exports").apply { mkdirs() }
-                    val outFile = File(expDir, "mexc_ai_v28_8_journal_$stamp.json")
+                    val outFile = File(expDir, "mexc_ai_journal_$stamp.json")
                     outFile.writeText(bundleJson)
-                    shareFile(outFile, "Експорт журналу v28.8 (Передача на інший телефон)")
+                    shareFile(outFile, "Резервна копія журналу MEXC AI Trader")
                 } catch (e: Exception) {
                     runOnUiThread {
                         Toast.makeText(this@MainActivity, "Помилка експорту: ${e.message}", Toast.LENGTH_LONG).show()
@@ -827,7 +861,7 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun saveSettings(jsonStr: String) {
             val prevEx = AppRuntime.activeExchange()
-            val savedSettings = AppRuntime.prefs.saveFromJson(jsonStr)
+            val savedSettings = AppRuntime.saveSettingsFromJson(jsonStr)
             val exChanged = savedSettings.exchange != prevEx
             if (exChanged) {
                 AppRuntime.api.clearAllCaches()
@@ -851,6 +885,17 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        /** Rings for ten seconds exactly the way a night signal does and says what could keep it silent. */
+        @JavascriptInterface
+        fun testNightAlarm() {
+            val message = try {
+                NightAlarm.test(this@MainActivity)
+            } catch (e: Exception) {
+                "❌ Будильник не запустився: ${e.message}"
+            }
+            sendJsEvent("onNightAlarmTest", JSONObject().put("message", message).toString())
+        }
+
         @JavascriptInterface
         fun testTelegram() {
             val cur = AppRuntime.prefs.load()
@@ -868,7 +913,7 @@ class MainActivity : AppCompatActivity() {
                 val ramStr = String.format(Locale.US, "%.0f/%.0f MB", ram.optDouble("usedMb", 0.0), ram.optDouble("maxMb", 0.0))
                 val (ok, detail) = AppRuntime.telegram.sendHtmlDetailed(
                     testSettings,
-                    "<b>✅ ${ExchangeConfig.displayName(testSettings.exchange)} AI Trader v${BuildConfig.VERSION_NAME} підключено!</b>\n🕒 Сесія: ${AppRuntime.brain.detectCurrentSession()}\n⚡ S1 G-Core v28.8 (2.5% + 3-SL Guard • ≥$10M • Ширина 4h≥3 • 50% HWM) | RAM: $ramStr\n💻 PC Bridge: ${AppRuntime.pcServerUrl.ifBlank { "Запустіть сканер" }}",
+                    "<b>✅ ${ExchangeConfig.displayName(testSettings.exchange)} AI Trader v${BuildConfig.VERSION_NAME} підключено!</b>\n🕒 Сесія: ${AppRuntime.brain.detectCurrentSession()}\n🤖 Активна стратегія: ${AppRuntime.spotBarbell.activeBatonUk} | RAM: $ramStr\n💻 PC Bridge: ${AppRuntime.pcServerUrl.ifBlank { "Запустіть сканер" }}",
                     force = true
                 )
                 if (ok && (effToken != saved.telegramBotToken || effChat != saved.telegramChatId)) {
@@ -893,23 +938,15 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun checkOtaUpdate() {
             AppRuntime.ioExecutor.execute {
-                val s = AppRuntime.prefs.load()
-                val info = updater.checkLatestRelease(s.githubOwner, s.githubRepo, s.githubToken)
-                val out = JSONObject().apply {
-                    put("hasUpdate", info.hasUpdate)
-                    put("currentVersion", info.currentVersion)
-                    put("latestVersion", info.latestVersion)
-                    put("downloadUrl", info.downloadUrl)
-                    put("releaseNotes", info.releaseNotes)
-                }
-                sendJsEvent("onOtaResult", out.toString())
+                val info = AppRuntime.checkForUpdate(force = true) ?: return@execute
+                sendJsEvent("onOtaResult", info.toJson().toString())
             }
         }
 
         @JavascriptInterface
         fun downloadAndInstallUpdate(url: String) {
             AppRuntime.ioExecutor.execute {
-                val res = updater.downloadAndInstall(url) { pct ->
+                val res = AppRuntime.updater.downloadAndInstall(url) { pct ->
                     sendJsEvent("onOtaProgress", JSONObject().put("percent", pct).toString())
                 }
                 if (res != "OK") {

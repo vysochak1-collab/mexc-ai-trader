@@ -171,7 +171,7 @@ class MarketApiClient {
                     requestMethod = "GET"
                     connectTimeout = timeoutMs
                     readTimeout = timeoutMs
-                    setRequestProperty("User-Agent", "MexcAiTrader/25.7")
+                    setRequestProperty("User-Agent", "MexcAiTrader/${BuildConfig.VERSION_NAME}")
                     setRequestProperty("Accept", "application/json")
                 }
                 val code = conn.responseCode
@@ -212,14 +212,20 @@ class MarketApiClient {
             val arr = root.optJSONArray("data") ?: return AssetFilter.dynamicTradFiCount()
             val found = HashSet<String>()
             val cycles = HashMap<String, Int>()
+            val mkFees = HashMap<String, Double>()
+            val tkFees = HashMap<String, Double>()
             val tradfiKeywords = listOf("tradfi", "stock", "equit", "etf", "commodit", "forex", "metal", "index", "pre-ipo", "pre_ipo")
             for (i in 0 until arr.length()) {
                 val item = arr.optJSONObject(i) ?: continue
                 val mSym = item.optString("symbol", "")
                 if (!mSym.endsWith("_USDT")) continue
                 val normSym = mSym.replace("_", "").uppercase(Locale.US)
-                val cyc = item.optInt("collectCycle", item.optInt("fundingInterval", 8))
+                val cyc = item.optInt("collectCycle", item.optInt("fundingInterval", 0))
                 if (cyc in 1..24) cycles[normSym] = cyc
+                val mkRate = item.optDouble("makerFeeRate", Double.NaN)
+                if (mkRate.isFinite() && mkRate in 0.0..0.002) mkFees[normSym] = mkRate
+                val tkRate = item.optDouble("takerFeeRate", Double.NaN)
+                if (tkRate.isFinite() && tkRate in 0.0..0.002) tkFees[normSym] = tkRate
                 if (normSym == "SPXUSDT") continue // SPX6900 crypto token
                 val platesSb = StringBuilder()
                 val cpArr = item.optJSONArray("conceptPlate")
@@ -238,13 +244,37 @@ class MarketApiClient {
             if (found.isNotEmpty()) {
                 AssetFilter.updateDynamicTradFi(found)
             }
+            // v28.12: contract/detail no longer carries the funding interval, so every coin counted as 8h although
+            // almost half of the liquid ones settle every 4h or 1h. The funding_rate list has the real interval.
+            fetchMexcFundingCycles()?.let { cycles.putAll(it) }
             if (cycles.isNotEmpty()) {
                 mexcFundingCycles = cycles
             }
-            lastTradFiCatalogSyncMs = now
+            if (mkFees.isNotEmpty() || tkFees.isNotEmpty()) {
+                ExchangeConfig.updateMexcContractFees(mkFees, tkFees)
+            }
+            // Without the funding intervals the whole sync is repeated in 10 minutes, not in 6 hours
+            lastTradFiCatalogSyncMs = if (mexcFundingCycles.isEmpty()) now - 6L * 3600L * 1000L + 600_000L else now
             AssetFilter.dynamicTradFiCount()
         } catch (_: Exception) {
             AssetFilter.dynamicTradFiCount()
+        }
+    }
+
+    /** Funding interval in hours for every MEXC contract, null when the request failed. */
+    private fun fetchMexcFundingCycles(): Map<String, Int>? {
+        val raw = httpGet("https://contract.mexc.com/api/v1/contract/funding_rate", 10_000, 1) ?: return null
+        return try {
+            val arr = JSONObject(raw).optJSONArray("data") ?: return null
+            val out = HashMap<String, Int>(arr.length() * 2)
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val cyc = item.optInt("collectCycle", 0)
+                if (cyc in 1..24) out[item.optString("symbol", "").replace("_", "").uppercase(Locale.US)] = cyc
+            }
+            out.ifEmpty { null }
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -274,7 +304,7 @@ class MarketApiClient {
                         if (lastPrice <= 0.0) continue
                         val funding = item.optDouble("fundingRate", 0.0)
                         val holdVol = item.optDouble("holdVol", 0.0)
-                        val vol24 = item.optDouble("amount24", item.optDouble("volume24", 0.0))
+                        val vol24 = item.optDouble("amount24", 0.0) // USDT; "volume24" is in contracts, not comparable
                         val riseFall = item.optDouble("riseFallRate", 0.0) * 100.0
                         if (holdVol > 0.0) recordOiSample(normSym, holdVol, now, ExchangeConfig.MEXC)
                         val cycH = item.optInt("collectCycle", 0).takeIf { it in 1..24 } ?: (mexcFundingCycles[normSym] ?: 8)
@@ -283,7 +313,7 @@ class MarketApiClient {
                             mexcSymbol = mSym,
                             lastPrice = lastPrice,
                             fundingRate = funding,
-                            nextFundingTime = estimateNextFundingUtc(),
+                            nextFundingTime = estimateNextFundingUtc(cycH),
                             openInterest = holdVol,
                             volume24h = vol24,
                             change24hPct = riseFall,
@@ -295,23 +325,6 @@ class MarketApiClient {
             }
         }
 
-        val binRaw = httpGet("https://fapi.binance.com/fapi/v1/premiumIndex", 8_000, 0)
-        if (!binRaw.isNullOrBlank()) {
-            try {
-                val arr = JSONArray(binRaw)
-                for (i in 0 until arr.length()) {
-                    val item = arr.optJSONObject(i) ?: continue
-                    val sym = item.optString("symbol", "")
-                    if (!sym.endsWith("USDT") || sym.contains("-") || sym.contains("_")) continue
-                    val nextFt = item.optLong("nextFundingTime", estimateNextFundingUtc())
-                    val existing = result[sym]
-                    if (existing != null) {
-                        result[sym] = existing.copy(nextFundingTime = nextFt)
-                    }
-                }
-            } catch (_: Exception) {
-            }
-        }
         return result
     }
 
@@ -484,8 +497,9 @@ class MarketApiClient {
             "1d" -> "Day1"
             else -> "Min60"
         }
+        val safeLim = limit.coerceIn(1, 1500)
         val nowSec = now / 1000L
-        val startSec = nowSec - stepSec * (limit + 5)
+        val startSec = nowSec - stepSec * (safeLim + 5)
         val mexcUrl = "https://contract.mexc.com/api/v1/contract/kline/$mexcSym?interval=$mexcInterval&start=$startSec&end=$nowSec"
         val mexcRaw = httpGet(mexcUrl, 9_000, 1)
         if (!mexcRaw.isNullOrBlank()) {
@@ -538,7 +552,7 @@ class MarketApiClient {
             "1d" -> "D"
             else -> "60"
         }
-        val lim = limit.coerceIn(20, 500)
+        val lim = limit.coerceIn(20, 1000)
         val url = "https://api.bybit.com/v5/market/kline?category=linear&symbol=$bySym&interval=$byInt&limit=$lim"
         val raw = httpGet(url, 9_000, 1)
         if (!raw.isNullOrBlank()) {
@@ -570,7 +584,8 @@ class MarketApiClient {
 
     private fun fetchBinanceKlines(normSym: String, interval: String, limit: Int): List<Candle> {
         val binSymKl = toBinanceSymbol(normSym)
-        val binUrl = "https://fapi.binance.com/fapi/v1/klines?symbol=$binSymKl&interval=$interval&limit=$limit"
+        val safeLim = limit.coerceIn(1, 1500)
+        val binUrl = "https://fapi.binance.com/fapi/v1/klines?symbol=$binSymKl&interval=$interval&limit=$safeLim"
         val binRaw = httpGet(binUrl, 9_000, 1)
         if (!binRaw.isNullOrBlank()) {
             try {
@@ -670,6 +685,60 @@ class MarketApiClient {
             fundingHistCache[key] = CacheEntry(list, now + 1_800_000L)
         }
         return list
+    }
+
+    /**
+     * Real funding settlements (time, rate) of a contract in (fromMs, toMs], oldest first. Null when the exchange did not
+     * answer; an empty list means that nothing was settled in that time.
+     */
+    fun fetchFundingSettlements(symbol: String, fromMs: Long, toMs: Long, exchange: String = AppRuntime.activeExchange()): List<Pair<Long, Double>>? {
+        if (toMs <= fromMs) return emptyList()
+        val normSym = symbol.uppercase(Locale.US).replace("_", "")
+        val out = java.util.TreeMap<Long, Double>()
+        fun add(ts: Long, rate: Double) { if (ts > fromMs && ts <= toMs && rate.isFinite()) out[ts] = rate }
+        try {
+            when (ExchangeConfig.normalize(exchange)) {
+                ExchangeConfig.BYBIT -> {
+                    var end = toMs
+                    for (page in 0 until 10) {
+                        val raw = httpGet("https://api.bybit.com/v5/market/funding/history?category=linear&symbol=${toBybitSymbol(normSym)}&startTime=$fromMs&endTime=$end&limit=200", 8_000, 1) ?: return null
+                        val arr = JSONObject(raw).optJSONObject("result")?.optJSONArray("list") ?: return null
+                        var oldest = Long.MAX_VALUE
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            val ts = o.optString("fundingRateTimestamp", "0").toLongOrNull() ?: continue
+                            add(ts, o.optString("fundingRate", "").toDoubleOrNull() ?: continue)
+                            oldest = minOf(oldest, ts)
+                        }
+                        if (arr.length() < 200 || oldest <= fromMs) break
+                        end = oldest - 1L
+                    }
+                }
+                ExchangeConfig.BINANCE -> {
+                    val raw = httpGet("https://fapi.binance.com/fapi/v1/fundingRate?symbol=${toBinanceSymbol(normSym)}&startTime=$fromMs&endTime=$toMs&limit=1000", 8_000, 1) ?: return null
+                    val arr = JSONArray(raw)
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        add(o.optLong("fundingTime", 0L), o.optString("fundingRate", "").toDoubleOrNull() ?: continue)
+                    }
+                }
+                else -> for (page in 1..20) {
+                    val raw = httpGet("https://contract.mexc.com/api/v1/contract/funding_rate/history?symbol=${toMexcSymbol(normSym)}&page_num=$page&page_size=100", 8_000, 1) ?: return null
+                    val arr = JSONObject(raw).optJSONObject("data")?.optJSONArray("resultList") ?: return null
+                    var oldest = Long.MAX_VALUE
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val ts = o.optLong("settleTime", 0L)
+                        add(ts, o.optDouble("fundingRate", Double.NaN))
+                        oldest = minOf(oldest, ts)
+                    }
+                    if (arr.length() < 100 || oldest <= fromMs) break
+                }
+            }
+        } catch (_: Exception) {
+            return null
+        }
+        return out.map { Pair(it.key, it.value) }
     }
 
     fun fetchOrderBookImbalance(symbol: String, exchange: String = AppRuntime.activeExchange()): Double =
@@ -783,16 +852,17 @@ class MarketApiClient {
                 val item = JSONObject(mexcRaw).optJSONObject("data") ?: return null
                 val lastPrice = item.optDouble("lastPrice", 0.0)
                 if (lastPrice <= 0.0) return null
+                val cycH = item.optInt("collectCycle", 0).takeIf { it in 1..24 } ?: (mexcFundingCycles[normSym] ?: 8)
                 TickerSnapshot(
                     symbol = normSym,
                     mexcSymbol = mexcSym,
                     lastPrice = lastPrice,
                     fundingRate = item.optDouble("fundingRate", 0.0),
-                    nextFundingTime = estimateNextFundingUtc(),
+                    nextFundingTime = estimateNextFundingUtc(cycH),
                     openInterest = item.optDouble("holdVol", 0.0),
-                    volume24h = item.optDouble("amount24", item.optDouble("volume24", 0.0)),
+                    volume24h = item.optDouble("amount24", 0.0),
                     change24hPct = item.optDouble("riseFallRate", 0.0) * 100.0,
-                    fundingCycleHours = item.optInt("collectCycle", 0).takeIf { it in 1..24 } ?: (mexcFundingCycles[normSym] ?: 8)
+                    fundingCycleHours = cycH
                 )
             } catch (_: Exception) { null }
         }
@@ -891,9 +961,9 @@ class MarketApiClient {
         }
     }
 
-    private fun estimateNextFundingUtc(): Long {
+    private fun estimateNextFundingUtc(cycleHours: Int = 8): Long {
         val now = System.currentTimeMillis()
-        val eightHours = 8L * 3600L * 1000L
-        return ((now / eightHours) + 1L) * eightHours
+        val step = cycleHours.coerceIn(1, 24) * 3600L * 1000L
+        return ((now / step) + 1L) * step
     }
 }

@@ -6,7 +6,7 @@ plugins {
 }
 
 val versionMajor = 28
-val versionMinor = 9
+val versionMinor = 13
 val versionPatch = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1).coerceIn(0, 9999)
 
 val localKsProps = Properties().apply {
@@ -20,6 +20,15 @@ val envKsPass = System.getenv("KEYSTORE_PASSWORD") ?: localKsProps.getProperty("
 val envKeyAlias = System.getenv("KEY_ALIAS") ?: localKsProps.getProperty("keyAlias") ?: ""
 val envKeyPass = System.getenv("KEY_PASSWORD") ?: localKsProps.getProperty("keyPassword") ?: ""
 val hasExternalKeystore = !envKsPath.isNullOrBlank() && file(envKsPath).exists() && envKsPass.isNotBlank() && envKeyAlias.isNotBlank()
+
+// v28.12: the permanent key of this app (v25.0 ... v28.1 were signed with it). It is used whenever GitHub Secrets are
+// empty, so every build has the same signature and installs over the previous one. After 19 Dec 2026 the file was
+// missing and each build got a new temporary debug key: that was the "package conflicts" error on every update.
+val repoKeystore = file("mexc_release.jks")
+val hasPermanentKey = hasExternalKeystore || repoKeystore.exists()
+if (System.getenv("GITHUB_ACTIONS") == "true" && !hasPermanentKey) {
+    throw GradleException("Немає app/mexc_release.jks і не задані KEYSTORE_* у GitHub Secrets: APK з тимчасовим ключем не встановиться поверх старої версії.")
+}
 
 android {
     namespace = "com.mexcai.trader"
@@ -35,12 +44,19 @@ android {
     }
 
     signingConfigs {
-        if (hasExternalKeystore) {
+        if (hasPermanentKey) {
             create("release") {
-                storeFile = file(envKsPath!!)
-                storePassword = envKsPass
-                keyAlias = envKeyAlias
-                keyPassword = envKeyPass
+                if (hasExternalKeystore) {
+                    storeFile = file(envKsPath!!)
+                    storePassword = envKsPass
+                    keyAlias = envKeyAlias
+                    keyPassword = envKeyPass.ifBlank { envKsPass }
+                } else {
+                    storeFile = repoKeystore
+                    storePassword = "MexcAiRelease2026!"
+                    keyAlias = "mexc_ai_release"
+                    keyPassword = "MexcAiRelease2026!"
+                }
                 enableV1Signing = true
                 enableV2Signing = true
                 enableV3Signing = true
@@ -57,7 +73,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = if (hasExternalKeystore) {
+            signingConfig = if (hasPermanentKey) {
                 signingConfigs.getByName("release")
             } else {
                 signingConfigs.getByName("debug")
@@ -70,6 +86,11 @@ android {
 
     buildFeatures {
         buildConfig = true
+    }
+
+    testOptions {
+        // Unit tests run on the JVM: android.jar stubs return defaults instead of throwing
+        unitTests.isReturnDefaultValues = true
     }
 
     compileOptions {
@@ -89,6 +110,8 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")

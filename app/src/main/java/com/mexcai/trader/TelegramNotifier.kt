@@ -8,6 +8,16 @@ import java.util.Locale
 
 class TelegramNotifier {
 
+    private val pending = PendingMessages()
+
+    /** Called every minute while the scanner runs: delivers what failed because of the network. */
+    fun flushPending(settings: AppSettings) {
+        if (pending.size() == 0 || !settings.telegramEnabled) return
+        AppRuntime.ioExecutor.execute {
+            pending.flush(System.currentTimeMillis()) { sendOnce(settings, it).first in 200..299 }
+        }
+    }
+
     private fun cleanToken(raw: String): String {
         val t = raw.filterNot { it.isWhitespace() }
         return if (t.startsWith("bot", ignoreCase = true) && t.length > 10 && t[3].isDigit()) {
@@ -75,23 +85,27 @@ class TelegramNotifier {
         if (!force && !settings.telegramEnabled) {
             return Pair(false, "Перемикач Telegram вимкнений у налаштуваннях")
         }
-        val token = cleanToken(settings.telegramBotToken)
-        val chatId = cleanChatId(settings.telegramChatId)
-        if (token.isBlank() || chatId.isBlank()) {
+        if (cleanToken(settings.telegramBotToken).isBlank() || cleanChatId(settings.telegramChatId).isBlank()) {
             return Pair(false, "Заповніть Telegram Bot Token та Chat ID")
         }
-        var (code, resp) = executeSend(token, chatId, htmlMessage, useHtml = true)
-        if (code == 400 && resp.contains("parse entities", ignoreCase = true)) {
-            val plain = stripHtmlTags(htmlMessage)
-            val retry = executeSend(token, chatId, plain, useHtml = false)
-            code = retry.first
-            resp = retry.second
-        }
+        val (code, resp) = sendOnce(settings, htmlMessage)
+        // No network, Telegram overloaded or rate limit: the message is kept and sent again (not the "Test" button)
+        if (!force && (code == -1 || code == 429 || code >= 500)) pending.add(htmlMessage, System.currentTimeMillis())
         return if (code in 200..299) {
             Pair(true, "OK")
         } else {
             Pair(false, formatTelegramError(code, resp))
         }
+    }
+
+    private fun sendOnce(settings: AppSettings, htmlMessage: String): Pair<Int, String> {
+        val token = cleanToken(settings.telegramBotToken)
+        val chatId = cleanChatId(settings.telegramChatId)
+        if (token.isBlank() || chatId.isBlank()) return Pair(0, "")
+        val first = executeSend(token, chatId, htmlMessage, useHtml = true)
+        return if (first.first == 400 && first.second.contains("parse entities", ignoreCase = true)) {
+            executeSend(token, chatId, stripHtmlTags(htmlMessage), useHtml = false)
+        } else first
     }
 
     fun sendHtml(settings: AppSettings, htmlMessage: String, force: Boolean = false): Boolean =
@@ -101,7 +115,7 @@ class TelegramNotifier {
         val dirEmoji = if (s.direction == "LONG") "🟢 LONG" else "🔴 SHORT"
         val exName = ExchangeConfig.displayName(settings.exchange)
         val msg = buildString {
-            append("<b>⚡ ${exName.uppercase(Locale.US)} v28.9 PRO-3: ${s.symbol} $dirEmoji (${s.aiLeverage}x)</b>\n")
+            append("<b>⚡ ${exName.uppercase(Locale.US)} v${BuildConfig.VERSION_NAME} PRO-3: ${s.symbol} $dirEmoji (${s.aiLeverage}x)</b>\n")
             append("🎯 Двигун: <code>${s.canonicalEngine()}</code> | ⭐ <b>${s.riskGrade}</b> | 🕒 <b>${s.session}</b>\n")
             val qtyFmt = when {
                 s.positionQty >= 1000.0 -> fmt(s.positionQty, 1)
@@ -113,7 +127,7 @@ class TelegramNotifier {
             append("⚖️ <b>1. Плече та Сума (від депозиту):</b>\n")
             append("   • Плече: <b>${s.aiLeverage}x</b> | Маржа: <code>$${fmt(s.marginUsdt, 2)}</code> | Позиція: <code>$${fmt(s.positionSizeUsdt, 2)}</code>\n")
             append("   • К-сть монет: <code>$qtyFmt</code> | Ризик (SL): <b>-$${fmt(s.riskUsdt, 2)}</b> (${fmt(s.riskPct, 2)}% • ${s.aiRiskReason})\n")
-            append("🚪 <b>2. Вхід:</b> <b>⚡ РИНКОВИЙ ОРДЕР (0.02% Taker) ЗАРАЗ</b> ≈ <code>${fmtPrice(s.makerEntryPrice)}</code>\n")
+            append("🚪 <b>2. Вхід:</b> <b>⚡ РИНКОВИЙ ОРДЕР (${ExchangeConfig.takerFeeLabel(s.exchange, s.symbol)} Taker) ЗАРАЗ</b> ≈ <code>${fmtPrice(s.makerEntryPrice)}</code>\n")
             append("🛑 <b>3. Stop-Loss (Stop-Market):</b> <code>${fmtPrice(s.slPrice)}</code> (${s.slReason}) | Лікв: ~${fmtPrice(s.estLiqPrice)}\n")
             if (s.canonicalEngine() == "S1_SHORT" && s.tpPrice > 0.0) {
                 append("🎯 <b>4. Тейк і Вихід:</b> лімітка <b>TP 6.0R (Maker 0%)</b> на <code>${fmtPrice(s.tpPrice)}</code> + трейлінг <b>2.6 ATR1H</b> (до 10д)\n")
@@ -138,7 +152,8 @@ class TelegramNotifier {
         sendHtml(settings, msg)
     }
 
-    fun sendOutcome(settings: AppSettings, s: SignalRecord, wrPct: Double, engState: EngineRiskState) {
+    /** [closeByHand]: the holding time is over and nothing on the exchange closes the position by itself. */
+    fun sendOutcome(settings: AppSettings, s: SignalRecord, wrPct: Double, engState: EngineRiskState, closeByHand: Boolean = false) {
         val resEmoji = if (s.status == "WIN" || s.pnlR > 0) "🏆 WIN" else "❌ LOSS"
         val userTag = if (s.userEntered) " [МОЯ УГОДА]" else " [АВТО-АНАЛІЗ]"
         val uSign = if (s.pnlUsdt >= 0.0) "+" else "-"
@@ -148,6 +163,7 @@ class TelegramNotifier {
             "\n🛡 ${engState.engine}: серія стопів ${engState.consecLosses}/3 • PF ${fmt(engState.pf, 2)}"
         }
         val msg = buildString {
+            if (closeByHand) append("<b>⏳ ЗАКРИЙТЕ ПОЗИЦІЮ ЗАРАЗ ПО РИНКУ: ${s.symbol}</b>\nТермін утримання (${s.maxHoldHours / 24} діб) вичерпано.\n\n")
             append("<b>$resEmoji$userTag: ${s.symbol} (${s.direction})</b>\n")
             append("🎯 ${s.canonicalEngine()} | 🕒 ${s.session}\n")
             append("📊 Результат: <b>${fmt(s.pnlPct, 2)}%</b> (<b>${uSign}$${fmt(kotlin.math.abs(s.pnlUsdt), 2)}</b> | ${fmt(s.pnlR, 2)}R)\n")
@@ -166,9 +182,5 @@ class TelegramNotifier {
     }
 
     private fun fmt(v: Double, dec: Int): String = String.format(Locale.US, "%.${dec}f", v)
-    private fun fmtPrice(p: Double): String = when {
-        p >= 1000.0 -> fmt(p, 2)
-        p >= 1.0 -> fmt(p, 4)
-        else -> fmt(p, 6)
-    }
+    private fun fmtPrice(p: Double): String = PriceFmt.fmt(p)
 }
