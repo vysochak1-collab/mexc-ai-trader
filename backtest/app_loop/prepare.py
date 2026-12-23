@@ -4,6 +4,7 @@
 1) python3 prepare.py <папка проєкту> <нова порожня папка>
 2) у новій папці (потрібні ANDROID_HOME та інтернет для Robolectric):
    gradle :app:testReleaseUnitTest --tests '*AppInLoopTest*' -Dh0=447072 -Dh1=499656 -Dbin=/шлях/real.bin -Dailout=/папка/для/csv
+   (-Dcalm=false -Dnstop=false: без двох правил v28.14, тобто v28.13)
 3) у файлах ail_trades.csv, ail_spot.csv, ail_eq.csv угоди, цикли Споту та капітал по місяцях."""
 import glob, os, shutil, sys
 P, N = (os.path.abspath(a) for a in sys.argv[1:3])
@@ -85,7 +86,7 @@ s = s.replace('        unitTests.isReturnDefaultValues = true\n', """        uni
         unitTests.all {
             it.testLogging.showStandardStreams = true
             it.maxHeapSize = "3500m"
-            for (k in listOf("h0", "h1", "ailout", "bin", "skip", "dbg", "dsym", "fund")) System.getProperty(k)?.let { v -> it.systemProperty(k, v) }
+            for (k in listOf("h0", "h1", "ailout", "bin", "skip", "dbg", "dsym", "fund", "calm", "nstop")) System.getProperty(k)?.let { v -> it.systemProperty(k, v) }
         }
 """)
 s = s.replace('    testImplementation("junit:junit:4.13.2")', '    testImplementation("junit:junit:4.13.2")\n    testImplementation("org.robolectric:robolectric:4.13")')

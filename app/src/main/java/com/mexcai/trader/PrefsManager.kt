@@ -174,6 +174,8 @@ class PrefsManager(context: Context) {
             sleepGuardEnabled = prefs.getBoolean("sleepGuardEnabled", false),
             nightAlarmEnabled = prefs.getBoolean("nightAlarmEnabled", true),
             safeProfileEnabled = prefs.getBoolean("safeProfileEnabled", false),
+            c4CalmRiskEnabled = prefs.getBoolean("c4CalmRiskEnabled", true),
+            nightStopsFrozen = prefs.getBoolean("nightStopsFrozen", true),
             spotSkipC4Count = prefs.getInt("spotSkipC4Count", AppSettings.DEFAULT_SPOT_SKIP_C4).coerceIn(0, 9),
             fundingInPnlEnabled = prefs.getBoolean("fundingInPnlEnabled", true),
             autoRestartOnBoot = prefs.getBoolean("autoRestartOnBoot", true),
@@ -499,6 +501,8 @@ class PrefsManager(context: Context) {
             sleepGuardEnabled = o.optBoolean("sleepGuardEnabled", cur.sleepGuardEnabled),
             nightAlarmEnabled = o.optBoolean("nightAlarmEnabled", cur.nightAlarmEnabled),
             safeProfileEnabled = o.optBoolean("safeProfileEnabled", cur.safeProfileEnabled),
+            c4CalmRiskEnabled = o.optBoolean("c4CalmRiskEnabled", cur.c4CalmRiskEnabled),
+            nightStopsFrozen = o.optBoolean("nightStopsFrozen", cur.nightStopsFrozen),
             spotSkipC4Count = o.optInt("spotSkipC4Count", cur.spotSkipC4Count).coerceIn(0, 9),
             fundingInPnlEnabled = o.optBoolean("fundingInPnlEnabled", cur.fundingInPnlEnabled),
             autoRestartOnBoot = o.optBoolean("autoRestartOnBoot", cur.autoRestartOnBoot),
@@ -558,6 +562,8 @@ class PrefsManager(context: Context) {
             .putBoolean("sleepGuardEnabled", updated.sleepGuardEnabled)
             .putBoolean("nightAlarmEnabled", updated.nightAlarmEnabled)
             .putBoolean("safeProfileEnabled", updated.safeProfileEnabled)
+            .putBoolean("c4CalmRiskEnabled", updated.c4CalmRiskEnabled)
+            .putBoolean("nightStopsFrozen", updated.nightStopsFrozen)
             .putInt("spotSkipC4Count", updated.spotSkipC4Count)
             .putBoolean("fundingInPnlEnabled", updated.fundingInPnlEnabled)
             .putBoolean("autoRestartOnBoot", updated.autoRestartOnBoot)

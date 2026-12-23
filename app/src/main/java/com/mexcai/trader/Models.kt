@@ -827,6 +827,10 @@ data class AppSettings(
     val nightAlarmEnabled: Boolean = true,
     // v28.10 optional "careful profile": Turtle-C4 at half risk and half-size Spot (37.5% instead of 75%)
     val safeProfileEnabled: Boolean = false,
+    // v28.14: risk of Turtle-C4 follows the calmness of BTC (x0.5 .. x1.5), no new C4 while its ATR14(1D) is above 4.5%
+    val c4CalmRiskEnabled: Boolean = true,
+    // v28.14: stops are not moved between 00:00 and 08:00 Kyiv time
+    val nightStopsFrozen: Boolean = true,
     // v28.12: a new Spot cycle is skipped when this many Turtle-C4 trades are already open (0 = rule off)
     val spotSkipC4Count: Int = DEFAULT_SPOT_SKIP_C4,
     val fundingInPnlEnabled: Boolean = true,
@@ -838,8 +842,12 @@ data class AppSettings(
     val pcAuthToken: String = "",
     val watchlistCsv: String = DEFAULT_WATCHLIST
 ) {
-    /** "S1 3.0% / C4 2.0%" for texts. */
-    fun riskLabel(): String = String.format(java.util.Locale.US, "S1 %.1f%% / C4 %.1f%%", riskS1Pct, riskC4Pct)
+    /** "S1 3.0% / C4 1.0–3.0%" for texts; one number for C4 when its risk does not follow BTC. */
+    fun riskLabel(): String = if (c4CalmRiskEnabled) {
+        String.format(java.util.Locale.US, "S1 %.1f%% / C4 %.1f–%.1f%%", riskS1Pct, riskC4Pct * 0.5, riskC4Pct * 1.5)
+    } else {
+        String.format(java.util.Locale.US, "S1 %.1f%% / C4 %.1f%%", riskS1Pct, riskC4Pct)
+    }
 
     fun toJson(includeSecrets: Boolean = true): JSONObject = JSONObject().apply {
         put("exchange", ExchangeConfig.normalize(exchange))
@@ -900,6 +908,8 @@ data class AppSettings(
         put("sleepGuardEnabled", sleepGuardEnabled)
         put("nightAlarmEnabled", nightAlarmEnabled)
         put("safeProfileEnabled", safeProfileEnabled)
+        put("c4CalmRiskEnabled", c4CalmRiskEnabled)
+        put("nightStopsFrozen", nightStopsFrozen)
         put("spotSkipC4Count", spotSkipC4Count)
         put("fundingInPnlEnabled", fundingInPnlEnabled)
         put("autoRestartOnBoot", autoRestartOnBoot)

@@ -355,7 +355,7 @@ class MonitorService : Service() {
      * Runs safely on BOTH WS housekeeping and REST fallback (throttled to >= 55s):
      *  - Re-reads fresh open signals AFTER TP/SL evaluation (zero stale snapshot bugs!)
      *  - Macro News Pre-Warning (60 min before US CPI/FOMC/NFP)
-     *  - Structural 1H Trailing Stop (EMA20 / 6-bar Swing +/- 0.35 ATR) strictly matched to activeEx
+     *  - Trailing stops (S1 2.6 ATR1H, C4 break-even and Donchian-10D), not between 00:00 and 08:00 Kyiv time (v28.14)
      */
     private fun runPeriodicTradeAssist(now: Long, settings: AppSettings, activeEx: String): Boolean {
         if (now - lastAssistRunMs < 55_000L) return false
@@ -386,7 +386,7 @@ class MonitorService : Service() {
             }
         }
 
-        if (settings.trailingStopEnabled) {
+        if (settings.trailingStopEnabled && !(settings.nightStopsFrozen && NightStops.isFrozen(now))) {
             for (sig in freshOpen) {
                 val isOpenTrail = sig.isOpenTrailStrategy()
                 val isFlush = sig.isFlush24hStrategy()
@@ -426,7 +426,7 @@ class MonitorService : Service() {
                     if (canonEng == "TURTLE_C4") {
                         var bestSl = sig.effectiveSlPrice()
                         val holdTs = maxOf(sig.makerFilledAt, sig.userEnteredAt)
-                        val bestR = maxOf(closedRNow, TradeReplay.bestClosedR(closed, holdTs, isL, baseIn, origSlDist))
+                        val bestR = maxOf(closedRNow, TradeReplay.bestClosedR(closed, holdTs, isL, baseIn, origSlDist, settings.nightStopsFrozen))
                         if (!sig.isInBreakeven() && bestR >= 2.0) {
                             val bePx = baseIn * 1.0010
                             if (bePx > bestSl && bePx < lastClosedPx && bePx < curPx) {
@@ -450,7 +450,7 @@ class MonitorService : Service() {
                         val trMult = 2.6
                         candidateSl = if (isL) lastClosedPx - atr * trMult else lastClosedPx + atr * trMult
                         // v28.10: after an outage use the tightest level reached since the entry, as if never interrupted
-                        val ratchet = TradeReplay.ratchetAtrTrail(closed, maxOf(sig.makerFilledAt, sig.userEnteredAt), isL, trMult)
+                        val ratchet = TradeReplay.ratchetAtrTrail(closed, maxOf(sig.makerFilledAt, sig.userEnteredAt), isL, trMult, settings.nightStopsFrozen)
                         val ratchetRoom = if (isL) curPx - ratchet else ratchet - curPx
                         if (ratchet > 0.0 && ratchetRoom >= atr * 0.35) candidateSl = ratchet
                         reasonLbl = "${RiskManager.engineShortTag(sig.strategy)} 2.6 ATR"
@@ -1097,7 +1097,8 @@ class MonitorService : Service() {
                     openC4Count = AppRuntime.journal.countOpenByEngine("TURTLE_C4"),
                     spotSkipC4Count = settings.spotSkipC4Count,
                     prevSpotSkippedC4 = prevSkippedC4,
-                    nQualKnown = lastSpotSyncUtcDay.isNotBlank()
+                    nQualKnown = lastSpotSyncUtcDay.isNotBlank(),
+                    c4CalmRisk = settings.c4CalmRiskEnabled
                 )
                 // v28.12: what to do with the coins is said explicitly, and it no longer depends on the app having
                 // been running: an exit that happened while the phone was off used to pass without any message.
@@ -1164,7 +1165,8 @@ class MonitorService : Service() {
                                 alertedSpotSymbols = AppRuntime.prefs.getSpotAlerted(),
                                 spotEntryPlan = AppRuntime.prefs.getSpotEntryPlan(),
                                 safeProfile = settings.safeProfileEnabled,
-                                prevSpotSkippedC4 = AppRuntime.prefs.getSpotSkippedC4()
+                                prevSpotSkippedC4 = AppRuntime.prefs.getSpotSkippedC4(),
+                                c4CalmRisk = settings.c4CalmRiskEnabled
                             )
                         }
                         AppRuntime.ioExecutor.execute {
@@ -1274,7 +1276,8 @@ class MonitorService : Service() {
                                     macroRegime = macroRegime,
                                     btcLivePrice = liveBtcPx,
                                     dynamicTop10Ranks = dynamicTop10RanksC4,
-                                    onRawS1Breakdown = { AppRuntime.recordS1Breakout(sym, nowScanMs) }
+                                    onRawS1Breakdown = { AppRuntime.recordS1Breakout(sym, nowScanMs) },
+                                    btcAtr1dPct = AppRuntime.spotBarbell.btcAtr1dPct
                                 )
                                 delay(10L)
                                 if (preCand != null) {
@@ -1362,7 +1365,8 @@ class MonitorService : Service() {
             val brakeTag = if (settings.ddBrakeEnabled && ddBrake.brakeMult < 0.99) " • 🛡 ${ddBrake.brakeLabel}" else ""
             val dCapTag = if (dailyCapBlocked) " • 🛑 ДЕНЬ СТОП (${String.format(Locale.US, "%.1f", dailyLossState.sumR24h)}R)" else ""
             val macroTag = if (macroBlocked) " • 📰 МАКРО-ПАУЗА (${macroStatus.activeEventName})" else ""
-            val sleepTag = if (sleepBlocked) " • 🌙 СОН 00–08 (Київ)" else ""
+            val sleepTag = (if (sleepBlocked) " • 🌙 СОН 00–08 (Київ)" else "") +
+                (if (settings.nightStopsFrozen && openTotal > 0 && NightStops.isFrozen(nowScanMs)) " • 🌙 Стопи без змін до 08:00" else "")
             val breadthTag = " • 🤖 $activeBatonNow • Vol20:${String.format(Locale.US, "%.0f", AppRuntime.spotBarbell.btcVol20dPct)}% • 🌊 Шир4h:$s1BreadthNow/3" +
                 (if (c4Overheated && activeBatonNow == "TURTLE_C4") " • 🐢 C4 пауза: ${String.format(Locale.US, "%.0f", AppRuntime.altsAboveEma50Pct)}% альтів > EMA50" else "")
             val secTxt = String.format(Locale.US, "%.1fс", durMs / 1000.0)
@@ -1491,7 +1495,7 @@ class MonitorService : Service() {
         val sizeStr = String.format(Locale.US, "%.0f", s.positionSizeUsdt)
         val engTag = RiskManager.engineShortTag(s.strategy)
         val tpTxt = if (s.tpPrice > 0.0) " • TP ${PriceFmt.fmt(s.tpPrice)}" else ""
-        val text = "${if (s.entryTimingStatus == "PLACE_NOW") "🎯 Вхід зараз" else "Вхід"} ≈ ${PriceFmt.fmt(s.makerEntryPrice)} • SL ${PriceFmt.fmt(s.slPrice)}$tpTxt\nМаржа $$marginStr • Позиція $$sizeStr\nВихід: ${s.tpReason}"
+        val text = "${if (s.entryTimingStatus == "PLACE_NOW") "🎯 Вхід зараз" else "Вхід"} ≈ ${PriceFmt.fmt(s.makerEntryPrice)} • SL ${PriceFmt.fmt(s.effectiveSlPrice())}$tpTxt\nМаржа $$marginStr • Позиція $$sizeStr\nВихід: ${s.tpReason}"
         // The tested entry is valid for 90 min after the 4H close, then the notification disappears by itself
         val entryWindowEndMs = NightAlarm.entryValidUntil(s.createdAt)
         val notif = NotificationCompat.Builder(this, CH_SIGNALS)

@@ -58,6 +58,10 @@ data class SpotBarbellStatus(
     val distPct: Double = 0.0,
     val dd14d: Double = 0.0,
     val btcVol20dPct: Double = 0.0,
+    // v28.14: average daily swing of BTC (ATR14 of closed days) in % of its price, 0 = not known yet
+    val btcAtr1dPct: Double = 0.0,
+    // Multiplier of the Turtle-C4 risk that follows from it (1.0 when the rule is off)
+    val c4RiskMult: Double = 1.0,
     val volRegime: String = "NORM",
     val phaseId: Int = 3,
     val phaseNameUk: String = "Очікування даних...",
@@ -83,6 +87,8 @@ data class SpotBarbellStatus(
         put("dd14d", dd14d)
         put("btcVol20dPct", btcVol20dPct)
         put("btcVol30dPct", btcVol20dPct)
+        put("btcAtr1dPct", btcAtr1dPct)
+        put("c4RiskMult", c4RiskMult)
         put("volRegime", volRegime)
         put("phaseId", phaseId)
         put("phaseNameUk", phaseNameUk)
@@ -169,7 +175,8 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
         openC4Count: Int = 0,
         spotSkipC4Count: Int = 0,
         prevSpotSkippedC4: Int = 0,
-        nQualKnown: Boolean = true
+        nQualKnown: Boolean = true,
+        c4CalmRisk: Boolean = false
     ): SpotBarbellStatus {
         val closed = extractCompletedBars(btc1d, 86_400_000L, nowMs)
         if (closed.size < 55) {
@@ -209,6 +216,9 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
             varSum += d * d
         }
         val btcVol20dPct = sqrt(varSum / max(1, vWin - 1).toDouble()) * sqrt(365.0) * 100.0
+        val btcAtr1dPct = calcAtr(closed, 14) / lastClosedClose * 100.0
+        val c4RiskMult = if (c4CalmRisk) RiskManager.c4CalmMult(btcAtr1dPct) else 1.0
+        val c4AtrStop = c4CalmRisk && btcAtr1dPct > RiskManager.C4_MAX_BTC_ATR_PCT
         val volRegime = when {
             btcVol20dPct < 40.0 -> "CALM"
             btcVol20dPct < 65.0 -> "NORM"
@@ -247,7 +257,7 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
             waitingForAlts -> "USDT_SHIELD"
             nextSpotOn -> "SPOT_CC"
             distPct <= 0.0 -> if (btcVol20dPct < 65.0) "S1_SHORT" else "USDT_SHIELD"
-            else -> if (btcVol20dPct < 65.0) "TURTLE_C4" else "USDT_SHIELD"
+            else -> if (btcVol20dPct < 65.0 && !c4AtrStop) "TURTLE_C4" else "USDT_SHIELD"
         }
 
         val eligibleTop3 = spotCandidates.filter { it.passesVolCap }.sortedByDescending { it.score }.take(3)
@@ -294,6 +304,8 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
 
         val distFmt = String.format(Locale.US, "%+.1f%%", distPct)
         val volFmt = String.format(Locale.US, "%.0f%%", btcVol20dPct)
+        val atrFmt = String.format(Locale.US, "%.1f%%", btcAtr1dPct)
+        val c4RiskTag = if (c4CalmRisk) " • ризик ×${String.format(Locale.US, "%.2f", c4RiskMult)}, ATR BTC $atrFmt" else ""
         val e50200Tag = if (ema50Above200) "EMA50>200" else "EMA50≤200"
 
         val activeBatonUk = when {
@@ -301,7 +313,8 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
             skippedC4 > 0 -> "⏸ СПОТ-ФАЗА, вхід пропущено (відкритих угод C4: $skippedC4) • Капітал у USDT • Нові ф'ючерсні входи на паузі"
             activeBaton == "SPOT_CC" -> "🟢 СПОТ CLEAN C+ PRO v2 ($spotSharePct% капіталу • Ф'ючерси на паузі SOFT)"
             activeBaton == "S1_SHORT" -> "🔴 S1_SHORT Ф'ючерс (Ведмежа фаза • $distFmt • Vol20=$volFmt)"
-            activeBaton == "TURTLE_C4" -> "🐢 4H TURTLE-C4 LONG (Рання/вузька бичка • $distFmt • Vol20=$volFmt)"
+            activeBaton == "TURTLE_C4" -> "🐢 4H TURTLE-C4 LONG (Рання/вузька бичка • $distFmt • Vol20=$volFmt$c4RiskTag)"
+            distPct > 0.0 && btcVol20dPct < 65.0 && c4AtrStop -> "🛡️ USDT CASH SHIELD (денний хід BTC $atrFmt > ${RiskManager.C4_MAX_BTC_ATR_PCT}% • Нові Turtle-C4 на паузі)"
             else -> "🛡️ USDT CASH SHIELD (ШТОРМ Vol20=$volFmt ≥ 65% • Нові входи на паузі)"
         }
 
@@ -316,6 +329,8 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
             distPct = distPct,
             dd14d = dd14d,
             btcVol20dPct = btcVol20dPct,
+            btcAtr1dPct = btcAtr1dPct,
+            c4RiskMult = c4RiskMult,
             volRegime = volRegime,
             phaseId = phaseId,
             phaseNameUk = phaseNameUk,
@@ -683,7 +698,8 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
         btcLivePrice: Double = 0.0,
         dynamicTop10Ranks: Map<String, Int> = emptyMap(),
         onRawS1Breakdown: (() -> Unit)? = null,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        btcAtr1dPct: Double = 0.0
     ): SignalRecord? {
         if (activeBaton != "S1_SHORT" && activeBaton != "TURTLE_C4") return null
         val normSym = symbol.trim().uppercase(Locale.US).replace("_", "")
@@ -721,8 +737,18 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
         val engState = engineStates[picked.strategy] ?: EngineRiskState(picked.strategy)
         // Intentional v28.10 design (6y verified): DD-Brake stays OFF (avoids double-cutting with 3-SL Guard; -15R alarm stays ON),
         // flat risk per strategy (default S1 3.0%, C4 2.0%) + Engine 3-SL Guard (x0.50) + Storm Shield (Vol20 >= 65%) provide capital protection.
-        val profileMult = if (settings.safeProfileEnabled && picked.strategy == "TURTLE_C4") 0.5 else 1.0
-        val profileTag = if (profileMult < 1.0) "Обережний ×0.50" else ""
+        val isC4 = picked.strategy == "TURTLE_C4"
+        val calmMult = if (isC4 && settings.c4CalmRiskEnabled) RiskManager.c4CalmMult(btcAtr1dPct) else 1.0
+        val profileMult = (if (settings.safeProfileEnabled && isC4) 0.5 else 1.0) * calmMult
+        val profileTag = listOfNotNull(
+            if (settings.safeProfileEnabled && isC4) "Обережний ×0.50" else null,
+            if (calmMult != 1.0) "ATR BTC ${String.format(Locale.US, "%.1f%% ×%.2f", btcAtr1dPct, calmMult)}" else null
+        ).joinToString(" • ")
+        // v28.14: the first trailing level of S1 is known at the entry. It used to replace the stop a minute after the message,
+        // and with stops that are not moved at night the exchange would have kept the old one until the morning.
+        val entryTrail = if (picked.strategy == "S1_SHORT" && settings.trailingStopEnabled) {
+            TradeReplay.entryAtrTrail(closed1h, picked.entryPx, picked.slPrice, isLong = false, mult = 2.6)
+        } else 0.0
         val effSettingsForRisk = settings.copy(useMarketEntry = true, ddBrakeEnabled = false, engine3SlGuardEnabled = true)
         val riskPlan = RiskManager.calculate(
             direction = picked.direction,
@@ -767,7 +793,10 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
             tpReason = picked.tpReason,
             slReason = picked.slReason,
             breakevenPrice = bePx,
-            activeSlPrice = picked.slPrice,
+            activeSlPrice = if (entryTrail > 0.0) entryTrail else picked.slPrice,
+            trailingSlActive = entryTrail > 0.0,
+            trailingSlReason = if (entryTrail > 0.0) "S1 2.6 ATR" else "",
+            trailingSlUpdatedAt = if (entryTrail > 0.0) nowMs else 0L,
             structuralConfluence = picked.rankScore,
             fundingBps = normFundingBps8h,
             nextFundingTime = ticker?.nextFundingTime ?: 0L,

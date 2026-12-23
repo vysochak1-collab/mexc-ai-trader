@@ -51,7 +51,7 @@ class CoreV2813Test {
         // from now on the two new numbers decide
         AppRuntime.saveSettingsFromJson("""{"riskS1Pct":2.7,"riskC4Pct":1.9}""")
         s = AppRuntime.prefs.load()
-        assertEquals(2.7, s.riskS1Pct, 1e-9); assertEquals(1.9, s.riskC4Pct, 1e-9); assertEquals("S1 2.7% / C4 1.9%", s.riskLabel())
+        assertEquals(2.7, s.riskS1Pct, 1e-9); assertEquals(1.9, s.riskC4Pct, 1e-9); assertEquals("S1 2.7% / C4 1.9%", s.copy(c4CalmRiskEnabled = false).riskLabel())
         // new installation
         ctx.stored.map.clear(); s = AppRuntime.prefs.load()
         assertEquals(3.0, s.riskS1Pct, 1e-9); assertEquals(2.0, s.riskC4Pct, 1e-9); assertTrue(s.nightAlarmEnabled)

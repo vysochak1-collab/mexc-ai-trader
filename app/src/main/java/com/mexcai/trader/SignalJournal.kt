@@ -414,7 +414,7 @@ class SignalJournal(context: Context) {
             if (refTs < ddResetAt) continue
             cumR += r.pnlR
             if (cumR > peakR) peakR = cumR
-            cumPct += r.pnlR * RiskManager.baseRiskPct(r.strategy, settings)
+            cumPct += r.pnlR * RiskManager.baseRiskPct(r.strategy, settings) * (if (r.setupRiskMult > 0.0) r.setupRiskMult else 1.0)
             if (cumPct > peakPct) peakPct = cumPct
         }
         val curDdR = cumR - peakR

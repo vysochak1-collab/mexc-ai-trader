@@ -849,6 +849,9 @@ object AppRuntime {
                 put("openRiskUsdt", openRisk)
                 put("riskS1Pct", settings.riskS1Pct)
                 put("riskC4Pct", settings.riskC4Pct)
+                // What a Turtle-C4 trade would risk today
+                put("riskC4NowPct", (settings.riskC4Pct * spotBarbell.c4RiskMult * (if (settings.safeProfileEnabled) 0.5 else 1.0)).coerceIn(0.25, 4.5))
+                put("stopsFrozenNow", settings.nightStopsFrozen && NightStops.isFrozen(System.currentTimeMillis()))
                 put("maxLeverage", settings.maxLeverage)
             })
             put("ddBrake", ddBrake.toJson(settings.ddBrakeEnabled))

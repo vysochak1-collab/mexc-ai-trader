@@ -573,7 +573,8 @@ class MainActivity : AppCompatActivity() {
                             .sortedByDescending { it.volume24h }
                             .take(10)
                             .mapIndexed { idx, t -> t.symbol to (idx + 1) }
-                            .toMap()
+                            .toMap(),
+                        btcAtr1dPct = AppRuntime.spotBarbell.btcAtr1dPct
                     )?.copy(obImbalance = obImb, spreadPct = obSnap.spreadPct, oiDeltaPct = oiDelta)
 
                     val activeUserSig = AppRuntime.journal.getActiveUserTrades().firstOrNull { it.symbol == norm }

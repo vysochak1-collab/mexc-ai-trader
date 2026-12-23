@@ -115,6 +115,19 @@ object RiskManager {
         if (engineShortTag(strategy) == "S1") safePositive(settings.riskS1Pct, AppSettings.DEFAULT_RISK_S1).coerceIn(0.25, 5.0)
         else safePositive(settings.riskC4Pct, AppSettings.DEFAULT_RISK_C4).coerceIn(0.25, 5.0)
 
+    /** v28.14: risk of Turtle-C4 at this ATR14(1D) of BTC is exactly the number from the settings. */
+    const val C4_CALM_ATR_PCT = 2.4
+
+    /** Above this ATR14(1D) of BTC no new Turtle-C4 trades are opened. */
+    const val C4_MAX_BTC_ATR_PCT = 4.5
+
+    /**
+     * v28.14: Turtle-C4 earned almost everything while BTC was calm, so it risks more then and less while BTC swings:
+     * base x 2.4 / ATR14(1D) of BTC in %, between x0.5 and x1.5. Works the same with an ATR of 5 to 20 days.
+     */
+    fun c4CalmMult(btcAtr1dPct: Double): Double =
+        if (btcAtr1dPct.isFinite() && btcAtr1dPct > 0.0) (C4_CALM_ATR_PCT / btcAtr1dPct).coerceIn(0.5, 1.5) else 1.0
+
     fun engineShortTag(strategy: String): String = when (strategy) {
         "S1_SHORT", "S1_4H_SQUEEZE" -> "S1"
         "TURTLE_C4", "TURTLE_C4_LONG", "4H_TURTLE_C4" -> "C4"
@@ -152,10 +165,11 @@ object RiskManager {
 
         val asymMult = engineAsymmetryMult(strategy)
         val regMult = regimeRiskMultiplier(strategy, marketRegime, settings.regimeRouterEnabled)
-        val softMult = safeFinite(setupRiskMult, 1.0).coerceIn(0.35, 1.35)
+        // x0.5 .. x1.5 by the calmness of BTC, halved once more by the careful profile
+        val softMult = safeFinite(setupRiskMult, 1.0).coerceIn(0.25, 1.5)
         val brakeMult = if (settings.ddBrakeEnabled) safeFinite(ddBrake.brakeMult, 1.0).coerceIn(0.50, 1.0) else 1.0
         val guardMult = if (settings.engine3SlGuardEnabled && engineState.guard3SlActive) 0.50 else 1.0
-        val totalMult = (asymMult * regMult * softMult * brakeMult * guardMult).coerceIn(0.20, 2.0)
+        val totalMult = (asymMult * regMult * softMult * brakeMult * guardMult).coerceIn(0.10, 2.0)
 
         val targetRiskPct = (baseRiskPct * totalMult).coerceIn(0.25, 4.50)
         val mkFee = ExchangeConfig.makerFeeFrac(settings.exchange, symbol)

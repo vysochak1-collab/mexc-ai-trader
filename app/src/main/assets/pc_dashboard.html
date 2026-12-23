@@ -556,7 +556,7 @@ function renderDashboard(force = false) {
     pcWsEl.style.color = "var(--amber)";
   }
   const ram = state.ram || {};
-  document.getElementById("pcRam").textContent = `RAM: ${Number(ram.usedMb||0).toFixed(0)}/${Number(ram.maxMb||0).toFixed(0)}MB • Ризик S1 ${Number(set.riskS1Pct||3).toFixed(1)}% / C4 ${Number(set.riskC4Pct||2).toFixed(1)}%`;
+  document.getElementById("pcRam").textContent = `RAM: ${Number(ram.usedMb||0).toFixed(0)}/${Number(ram.maxMb||0).toFixed(0)}MB • Ризик S1 ${Number(set.riskS1Pct||3).toFixed(1)}% / C4 ${Number((state.riskSummary||{}).riskC4NowPct||set.riskC4Pct||2).toFixed(1)}%`;
   const rs = state.riskSummary || {};
   const dep = Number(rs.depositUsdt ?? set.depositUsdt ?? 500);
   const sbPc = state.spotBarbell || {};

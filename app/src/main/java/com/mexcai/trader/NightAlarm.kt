@@ -55,7 +55,7 @@ object NightAlarm {
         val first = signals.first()
         val title = if (signals.size == 1) "⏰ Новий сигнал: ${first.symbol} ${first.direction}" else "⏰ Нові сигнали: ${signals.size}"
         val lines = signals.joinToString("\n") {
-            "${it.symbol} ${it.direction} • вхід ≈ ${PriceFmt.fmt(it.makerEntryPrice)} • SL ${PriceFmt.fmt(it.slPrice)}"
+            "${it.symbol} ${it.direction} • вхід ≈ ${PriceFmt.fmt(it.makerEntryPrice)} • SL ${PriceFmt.fmt(it.effectiveSlPrice())}"
         }
         val c = Calendar.getInstance(kyivTimeZone()).apply { timeInMillis = entryValidUntil(first.createdAt) }
         val until = String.format(Locale.US, "%02d:%02d", c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE))

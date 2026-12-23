@@ -128,7 +128,8 @@ class TelegramNotifier {
             append("   • Плече: <b>${s.aiLeverage}x</b> | Маржа: <code>$${fmt(s.marginUsdt, 2)}</code> | Позиція: <code>$${fmt(s.positionSizeUsdt, 2)}</code>\n")
             append("   • К-сть монет: <code>$qtyFmt</code> | Ризик (SL): <b>-$${fmt(s.riskUsdt, 2)}</b> (${fmt(s.riskPct, 2)}% • ${s.aiRiskReason})\n")
             append("🚪 <b>2. Вхід:</b> <b>⚡ РИНКОВИЙ ОРДЕР (${ExchangeConfig.takerFeeLabel(s.exchange, s.symbol)} Taker) ЗАРАЗ</b> ≈ <code>${fmtPrice(s.makerEntryPrice)}</code>\n")
-            append("🛑 <b>3. Stop-Loss (Stop-Market):</b> <code>${fmtPrice(s.slPrice)}</code> (${s.slReason}) | Лікв: ~${fmtPrice(s.estLiqPrice)}\n")
+            val slWhy = if (s.trailingSlActive) "${s.trailingSlReason}; розмір позиції пораховано від ${fmtPrice(s.slPrice)}" else s.slReason
+            append("🛑 <b>3. Stop-Loss (Stop-Market):</b> <code>${fmtPrice(s.effectiveSlPrice())}</code> ($slWhy) | Лікв: ~${fmtPrice(s.estLiqPrice)}\n")
             if (s.canonicalEngine() == "S1_SHORT" && s.tpPrice > 0.0) {
                 append("🎯 <b>4. Тейк і Вихід:</b> лімітка <b>TP 6.0R (Maker 0%)</b> на <code>${fmtPrice(s.tpPrice)}</code> + трейлінг <b>2.6 ATR1H</b> (до 10д)\n")
             } else {
@@ -147,7 +148,7 @@ class TelegramNotifier {
             append("<b>✅ ПІДТВЕРДЖЕНО ВХІД: ${s.symbol} (${s.direction})</b>\n")
             append("🎯 Двигун: <code>${s.canonicalEngine()}</code> | 🕒 ${s.session}\n")
             append("💵 Ціна входу: <code>${fmtPrice(s.userEntryPrice)}</code>\n")
-            append("🛑 SL: <code>${fmtPrice(s.slPrice)}</code> | Ризик: <b>-$${fmt(s.riskUsdt, 2)}</b> (${fmt(s.riskPct, 2)}%)")
+            append("🛑 SL: <code>${fmtPrice(s.effectiveSlPrice())}</code> | Ризик: <b>-$${fmt(s.riskUsdt, 2)}</b> (${fmt(s.riskPct, 2)}%)")
         }
         sendHtml(settings, msg)
     }

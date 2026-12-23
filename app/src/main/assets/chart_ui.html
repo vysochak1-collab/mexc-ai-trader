@@ -564,7 +564,7 @@
   <div class="brand">
     <div class="brand-logo">⚡</div>
     <span id="brandTitleTxt">MEXC AI</span>
-    <span class="ver-chip" id="verLbl">v28.13</span>
+    <span class="ver-chip" id="verLbl">v28.14</span>
   </div>
   <div class="row" style="gap:5px">
     <button class="theme-toggle-btn" id="themeQuickBtn" onclick="toggleBothThemes()" title="Темна / Світла тема">🌙</button>
@@ -1010,7 +1010,7 @@
       <div class="muted">Програма сама обирає стратегію за закритою добою BTC (1D EMA50/200 • Vol20 • Альти Топ-30) і передає естафету м'яко (SOFT handoff):</div>
       <div style="margin-top:5px">
         • <b>Ведмежа фаза</b> (BTC ≤ EMA50, Vol20 &lt; 65%) → <b>S1_SHORT</b> (≥$5M, Шир4h≥3, TP 6.0R + Трейл 2.6 ATR)<br/>
-        • <b>Рання/вузька бичка</b> (BTC &gt; EMA50, Vol20 &lt; 65%) → <b>4H Turtle-C4 LONG</b> (Топ-10, CONFIRM_4H, BE +2R, Don-10D Low)<br/>
+        • <b>Рання/вузька бичка</b> (BTC &gt; EMA50, Vol20 &lt; 65%, денний хід BTC до 4.5%) → <b>4H Turtle-C4 LONG</b> (Топ-10, CONFIRM_4H, BE +2R, Don-10D Low; ризик тим більший, чим спокійніший BTC)<br/>
         • <b>Широкий бичий тренд</b> (BTC +6%..+15%, EMA50&gt;200, n≥6 → вихід ≤0% або EMA50≤200) → <b>CLEAN C+ PRO v2 Спот</b> (75%: 40% BTC + 60% Top-3, Maker −1.5%, незалежний чек EMA25 о 00:00 UTC); цикл пропускається, якщо на старті вже відкрито забагато угод Turtle-C4 (число нижче)<br/>
         • <b>Шторм</b> (Vol20 ≥ 65% без Споту) → <b>USDT Cash Shield</b> (пауза нових ф'ючерсів)
       </div>
@@ -1038,6 +1038,10 @@
           <label>Ризик Turtle-C4, % (станд. 2.0)</label>
           <input id="setRiskC4" type="number" step="0.1" min="0.25" max="5" value="2.0" />
         </div>
+      </div>
+      <div class="switch-row">
+        <span style="font-weight:700">🐢 Ризик Turtle-C4 за спокоєм BTC: від половини до ×1.5 числа вище (2% → 1–3%); якщо денний хід BTC понад 4.5%, нові C4 не відкриваються</span>
+        <input type="checkbox" id="setC4Calm" checked />
       </div>
       <div class="grid2">
         <div>
@@ -1117,6 +1121,10 @@
       <div class="switch-row">
         <span style="font-weight:700">🌙 Нічна пауза сну: без нових сигналів 00:00–08:00 за Києвом (станд. вимкнено)</span>
         <input type="checkbox" id="setSleepGuard" />
+      </div>
+      <div class="switch-row">
+        <span style="font-weight:700">🛑 Не пересувати стопи вночі (00:00–08:00 за Києвом)</span>
+        <input type="checkbox" id="setNightStops" checked />
       </div>
       <div class="switch-row">
         <span style="font-weight:700">⏰ Будильник на нові сигнали вночі (23:00–08:00 за Києвом)</span>
@@ -1807,7 +1815,7 @@ function renderState() {
     }
   }
   document.getElementById("scanStatusTxt").textContent = appState.lastScanStatus || "";
-  document.getElementById("thrPill").textContent = `Ризик S1 ${num(set.riskS1Pct, 3).toFixed(1)}% • C4 ${num(set.riskC4Pct, 2).toFixed(1)}%`;
+  document.getElementById("thrPill").textContent = `Ризик S1 ${num(set.riskS1Pct, 3).toFixed(1)}% • C4 ${num((appState.riskSummary || {}).riskC4NowPct, num(set.riskC4Pct, 2)).toFixed(1)}%`;
 
   const ddb = appState.ddBrake || st.ddBrake || {};
   const alarmBar = document.getElementById("alarm15RBar");
@@ -1832,9 +1840,9 @@ function renderState() {
     document.getElementById("m3RegimeTitle").textContent = sb.activeBatonUk || "🤖 АВТОНОМНЕ ЯДРО PRO-3: Ініціалізація...";
     document.getElementById("m3RegimeSub").textContent =
       `${sb.phaseNameUk || "Фаза"} • BTC ${Number(sb.distPct || 0) >= 0 ? "+" : ""}${Number(sb.distPct || 0).toFixed(1)}% до EMA50 • ` +
-      `${sb.ema50AboveEma200 ? "EMA50>200" : "EMA50≤200"} • Vol20 ${Number(sb.btcVol20dPct ?? sb.btcVol30dPct ?? 0).toFixed(0)}% [${sb.volRegime || "NORM"}] • Альти ${sb.nQualSpot || 0}/6`;
+      `${sb.ema50AboveEma200 ? "EMA50>200" : "EMA50≤200"} • Vol20 ${Number(sb.btcVol20dPct ?? sb.btcVol30dPct ?? 0).toFixed(0)}% [${sb.volRegime || "NORM"}] • ATR ${Number(sb.btcAtr1dPct || 0).toFixed(1)}% • Альти ${sb.nQualSpot || 0}/6`;
     const m3Pill = document.getElementById("m3RegimePill");
-    m3Pill.textContent = baton === "SPOT_CC" ? (Number(sb.spotSkippedC4 || 0) > 0 ? "СПОТ ПРОПУСК" : "СПОТ ON") : (baton === "TURTLE_C4" ? "C4 LONG" : (baton === "S1_SHORT" ? "S1 SHORT" : "ШТОРМ"));
+    m3Pill.textContent = baton === "SPOT_CC" ? (Number(sb.spotSkippedC4 || 0) > 0 ? "СПОТ ПРОПУСК" : "СПОТ ON") : (baton === "TURTLE_C4" ? "C4 LONG" : (baton === "S1_SHORT" ? "S1 SHORT" : "ПАУЗА"));
     m3Pill.className = "badge " + (isBullBaton ? "LONG" : (baton === "S1_SHORT" ? "SHORT" : "SESS"));
   }
 
@@ -2132,7 +2140,7 @@ function renderState() {
           </div>
           <div class="lvl-meta-box">
             <div class="lvl-meta-line"><span style="color:var(--green);font-weight:800;flex-shrink:0">📈 Вихід:</span><span style="color:var(--text)">${exitDesc}</span></div>
-            <div class="lvl-meta-line"><span style="color:var(--red);font-weight:800;flex-shrink:0">🛑 Стоп:</span><span style="color:var(--muted)">Stop-Market ${fmtP(activeSl)} (${s.slReason || "ATR Stop"})</span></div>
+            <div class="lvl-meta-line"><span style="color:var(--red);font-weight:800;flex-shrink:0">🛑 Стоп:</span><span style="color:var(--muted)">Stop-Market ${fmtP(activeSl)} (${s.trailingSlActive ? (s.trailingSlReason || "трейл") : (s.slReason || "ATR Stop")})</span></div>
           </div>`;
         })()}
         ${s.tradeAdvisory ? `<div class="lvl-row" style="margin-top:5px;font-size:11px;padding:6px 8px;border-color:${s.tradeAdvisory.includes("⚠️") ? "rgba(255,82,99,0.55)" : "rgba(0,230,118,0.38)"}"><b style="color:${s.tradeAdvisory.includes("⚠️") ? "var(--red)" : "var(--green)"}">${s.tradeAdvisory}</b></div>` : ""}
@@ -2244,6 +2252,7 @@ const SETTINGS_FIELDS = [
   ["setDailyLossOn", "c", s => s.dailyLossCapEnabled !== false], ["setDailyLossR", "v", s => num(s.dailyLossCapR, 4).toFixed(1)],
   ["setDailyLossPct", "v", s => num(s.dailyLossCapPct, 10).toFixed(1)], ["setMacroGuard", "c", s => s.macroNewsGuardEnabled !== false],
   ["setSleepGuard", "c", s => !!s.sleepGuardEnabled], ["setNightAlarm", "c", s => s.nightAlarmEnabled !== false], ["setSafeProfile", "c", s => !!s.safeProfileEnabled],
+  ["setC4Calm", "c", s => s.c4CalmRiskEnabled !== false], ["setNightStops", "c", s => s.nightStopsFrozen !== false],
   ["setFundingPnl", "c", s => s.fundingInPnlEnabled !== false], ["setAutoBoot", "c", s => s.autoRestartOnBoot !== false],
   ["setScanSec", "v", s => num(s.scanIntervalSec, 60)], ["setPcPort", "v", s => num(s.pcPort, 8765)], ["setWatchlist", "v", s => s.watchlistCsv || ""]
 ];
@@ -3597,6 +3606,8 @@ function saveSettingsForm() {
     sleepGuardEnabled: document.getElementById("setSleepGuard").checked,
     nightAlarmEnabled: document.getElementById("setNightAlarm").checked,
     safeProfileEnabled: document.getElementById("setSafeProfile").checked,
+    c4CalmRiskEnabled: document.getElementById("setC4Calm").checked,
+    nightStopsFrozen: document.getElementById("setNightStops").checked,
     fundingInPnlEnabled: document.getElementById("setFundingPnl").checked,
     autoRestartOnBoot: document.getElementById("setAutoBoot").checked,
     scanIntervalSec: parseInt(document.getElementById("setScanSec").value, 10) || 60,
