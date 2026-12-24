@@ -75,6 +75,12 @@ data class SpotBarbellStatus(
     val spotExitAlertsUk: String = "",
     // v28.12: > 0 = this Spot cycle is skipped, the value is how many Turtle-C4 trades were open when it started
     val spotSkippedC4: Int = 0,
+    // v28.16: EMA200 of BTC against its value 20 days ago
+    val ema200Rising: Boolean = false,
+    // How many closed 4H candles the stop of Turtle-C4 looks back
+    val c4TrailBars: Int = AiBrainEngine.C4_TRAIL_BARS,
+    // S1 may short weak coins although BTC is above EMA50
+    val s1OnWeakCoins: Boolean = false,
     val labelUk: String = "📊 Автопілот PRO-3: очікування 1D даних BTC..."
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
@@ -101,6 +107,9 @@ data class SpotBarbellStatus(
         put("spotPlanUk", spotPlanUk)
         put("spotExitAlertsUk", spotExitAlertsUk)
         put("spotSkippedC4", spotSkippedC4)
+        put("ema200Rising", ema200Rising)
+        put("c4TrailBars", c4TrailBars)
+        put("s1OnWeakCoins", s1OnWeakCoins)
         put("labelUk", labelUk)
     }
 }
@@ -108,6 +117,25 @@ data class SpotBarbellStatus(
 class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) {
     companion object {
         const val C4_MAX_ALT_BREADTH_PCT = 60.0
+
+        // v28.15: S1 needs 3 calm 4H candles before the breakdown (it was 4) and breakdowns on 2 coins (it was 3)
+        const val S1_MIN_SQUEEZE_BARS = 3
+        const val S1_MIN_BREADTH = 2
+
+        // v28.16, rules for a long decline (one switch in the settings). Numbers after "was" are used when it is off.
+        const val C4_TRAIL_BARS = 60          // 10 days of 4H candles
+        const val C4_TRAIL_BARS_BEAR = 40     // while EMA50 of BTC is not above EMA200 (was 60)
+        const val C4_HOLD_HOURS = 1440
+        const val C4_HOLD_HOURS_DECLINE = 720 // was 1440
+        const val BTC_CLOSED_DAYS = 499       // history behind EMA50 / EMA200 of BTC
+        const val SPOT_EMA200_SLOPE_DAYS = 20 // Spot is not bought while EMA200 of BTC is not above its value 20 days ago
+        const val BTC_DAYS_TO_LOAD = BTC_CLOSED_DAYS + SPOT_EMA200_SLOPE_DAYS + 1 // + today's candle
+        const val S1_WEAK_DAYS = 30           // S1 also shorts coins that did worse than BTC over 30 days and closed below their EMA50
+
+        // Only a guard against division by zero: it has to stay far below the price of any coin (SATS costs 6e-9)
+        private const val MIN_PRICE = 1e-15
+
+        fun c4TrailText(bars: Int): String = if (bars == C4_TRAIL_BARS) "Donchian-10D Low (60×4H)" else "за мінімумом $bars свічок 4H"
     }
 
     private val lock = Any()
@@ -176,9 +204,11 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
         spotSkipC4Count: Int = 0,
         prevSpotSkippedC4: Int = 0,
         nQualKnown: Boolean = true,
-        c4CalmRisk: Boolean = false
+        c4CalmRisk: Boolean = false,
+        declineRules: Boolean = false
     ): SpotBarbellStatus {
-        val closed = extractCompletedBars(btc1d, 86_400_000L, nowMs)
+        val closedAll = extractCompletedBars(btc1d, 86_400_000L, nowMs)
+        val closed = closedAll.takeLast(BTC_CLOSED_DAYS)
         if (closed.size < 55) {
             return SpotBarbellStatus(
                 activeBaton = "USDT_SHIELD",
@@ -200,6 +230,12 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
         val dist14Ago = ((closed[idx14Ago].close - ema50Series[idx14Ago]) / ema50Series[idx14Ago].coerceAtLeast(1e-6)) * 100.0
         val dd14d = distPct - dist14Ago
         val ema50Above200 = ema50 > ema200
+        // The value 20 days ago exactly as the app computed it on that day: from the 499 days before it
+        val daysBefore = closedAll.dropLast(SPOT_EMA200_SLOPE_DAYS).takeLast(BTC_CLOSED_DAYS)
+        val ema200Rising = daysBefore.size >= 35 && ema200 > calcEma(daysBefore, min(200, n))
+        // v28.16: in a long decline a short rally can lift EMA50 above a falling EMA200; Spot bought there mostly lost
+        val spotTrendOk = ema50Above200 && (!declineRules || ema200Rising)
+        val c4TrailBars = if (declineRules && !ema50Above200) C4_TRAIL_BARS_BEAR else C4_TRAIL_BARS
         val btcDailyBull = distPct > 0.0
 
         val vWin = min(20, n - 1)
@@ -237,7 +273,7 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
         // PRO-3 Spot Fix (6y + 2027 verified): enter only in healthy bull corridor [+6%..+15%),
         // exit cleanly on BTC <= EMA50_1D OR golden-cross loss (EMA50 <= EMA200).
         val nextSpotOn = if (!prevSpotTriggerOn) {
-            distPct >= 6.0 && distPct < 15.0 && ema50Above200 && nQualSpot >= 6
+            distPct >= 6.0 && distPct < 15.0 && spotTrendOk && nQualSpot >= 6
         } else {
             distPct > 0.0 && ema50Above200
         }
@@ -251,7 +287,7 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
             else -> 0
         }
         // The list of alts has not been loaded since the start: Spot may be due, so do not open Turtle-C4 on a guess.
-        val waitingForAlts = !nQualKnown && !prevSpotTriggerOn && distPct >= 6.0 && distPct < 15.0 && ema50Above200
+        val waitingForAlts = !nQualKnown && !prevSpotTriggerOn && distPct >= 6.0 && distPct < 15.0 && spotTrendOk
 
         val activeBaton = when {
             waitingForAlts -> "USDT_SHIELD"
@@ -299,7 +335,7 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
                 "$spotSharePct% у BTC Спот (ліміт ${fmtShortPrice(lastClosedClose * 0.985)}; альтів під умови немає) + $spotReservePct% USDT резерв"
             }
         } else {
-            "100% USDT Earn (очікування входу: BTC +6%..+15%, EMA50>EMA200, n_qual ≥ 6)"
+            "100% USDT Earn (очікування входу: BTC +6%..+15%, EMA50>EMA200${if (declineRules) ", EMA200 росте" else ""}, n_qual ≥ 6)"
         }
 
         val distFmt = String.format(Locale.US, "%+.1f%%", distPct)
@@ -313,7 +349,7 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
             skippedC4 > 0 -> "⏸ СПОТ-ФАЗА, вхід пропущено (відкритих угод C4: $skippedC4) • Капітал у USDT • Нові ф'ючерсні входи на паузі"
             activeBaton == "SPOT_CC" -> "🟢 СПОТ CLEAN C+ PRO v2 ($spotSharePct% капіталу • Ф'ючерси на паузі SOFT)"
             activeBaton == "S1_SHORT" -> "🔴 S1_SHORT Ф'ючерс (Ведмежа фаза • $distFmt • Vol20=$volFmt)"
-            activeBaton == "TURTLE_C4" -> "🐢 4H TURTLE-C4 LONG (Рання/вузька бичка • $distFmt • Vol20=$volFmt$c4RiskTag)"
+            activeBaton == "TURTLE_C4" -> "🐢 4H TURTLE-C4 LONG (Рання/вузька бичка • $distFmt • Vol20=$volFmt$c4RiskTag)" + (if (declineRules) " + S1 на слабких монетах" else "")
             distPct > 0.0 && btcVol20dPct < 65.0 && c4AtrStop -> "🛡️ USDT CASH SHIELD (денний хід BTC $atrFmt > ${RiskManager.C4_MAX_BTC_ATR_PCT}% • Нові Turtle-C4 на паузі)"
             else -> "🛡️ USDT CASH SHIELD (ШТОРМ Vol20=$volFmt ≥ 65% • Нові входи на паузі)"
         }
@@ -340,6 +376,9 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
             activeBatonUk = activeBatonUk,
             spotAllocPct = if (nextSpotOn && skippedC4 == 0) spotShare else 0.0,
             spotSkippedC4 = skippedC4,
+            ema200Rising = ema200Rising,
+            c4TrailBars = c4TrailBars,
+            s1OnWeakCoins = declineRules && activeBaton == "TURTLE_C4",
             volRsTop3 = when {
                 !nextSpotOn -> top3Str
                 heldSpotSymbols.isEmpty() -> top3Str
@@ -416,6 +455,20 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
         val c = closed.last().close
         if (!c.isFinite() || c <= 0.0) return null
         return c > calcEma(closed, 50)
+    }
+
+    /**
+     * v28.16: a coin that S1 may short although BTC is above EMA50: its last closed day is not above its own EMA50
+     * and over 30 days it did not do better than BTC. null = too few daily candles, or the last day is missing.
+     */
+    fun isWeakAgainstBtc(candles1d: List<Candle>, btc1d: List<Candle>, nowMs: Long = System.currentTimeMillis()): Boolean? {
+        val coin = extractCompletedBars(candles1d, 86_400_000L, nowMs)
+        val btc = extractCompletedBars(btc1d, 86_400_000L, nowMs)
+        if (coin.size < 51 || btc.size <= S1_WEAK_DAYS || abs(coin.last().time - btc.last().time) >= 86_400_000L) return null
+        val c = coin.last().close; val c30 = coin[coin.size - 1 - S1_WEAK_DAYS].close
+        val b = btc.last().close; val b30 = btc[btc.size - 1 - S1_WEAK_DAYS].close
+        if (listOf(c, c30, b, b30).any { !it.isFinite() || it <= 0.0 }) return null
+        return c <= calcEma(coin.takeLast(150), 50) && c / c30 <= b / b30
     }
 
     /**
@@ -536,7 +589,7 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
                 if (idx == n4 - 2) sqzBeforeBreakout = sqzRun
             }
         }
-        if (sqzBeforeBreakout < 4) return null
+        if (sqzBeforeBreakout < S1_MIN_SQUEEZE_BARS) return null
 
         val volWinStart = max(0, n4 - 21)
         val volWinEnd = n4 - 1
@@ -555,7 +608,7 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
 
         val c4 = last4.close
         val o4 = last4.open
-        val rng4 = max(last4.high - last4.low, 1e-9)
+        val rng4 = max(last4.high - last4.low, MIN_PRICE)
         val br4 = abs(c4 - o4) / rng4
         if (br4 < 0.50) return null
 
@@ -566,7 +619,7 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
         onRawS1Breakdown?.invoke()
 
         val rsi4h = calcRsiWilder(closed4h, 14)
-        val distE50Pct = ((c4 / max(e50, 1e-9)) - 1.0) * 100.0
+        val distE50Pct = ((c4 / max(e50, MIN_PRICE)) - 1.0) * 100.0
         if (rsi4h < 30.0 || distE50Pct <= -10.0) return null
 
         val slDist = (a14 * 1.45).coerceIn(close1h * 0.0130, close1h * 0.0360)
@@ -607,7 +660,9 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
         closed4h: List<Candle>,
         livePrice: Double,
         dynamicTop10Ranks: Map<String, Int>,
-        nowMs: Long
+        nowMs: Long,
+        holdHours: Int,
+        trailBars: Int
     ): EngineCandidate? {
         val topRank = dynamicTop10Ranks[symbol] ?: return null
         val n4 = closed4h.size
@@ -656,7 +711,7 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
         if (!(cBo > hi42 && cBo > e50Bo && vzBo >= 0.80)) return null
 
         val refPx = if (confirmBar.open > 0.0) confirmBar.open else cBo
-        val slFrac = (2.0 * a14Bo / max(cBo, 1e-9)).coerceIn(0.018, 0.070)
+        val slFrac = (2.0 * a14Bo / max(cBo, MIN_PRICE)).coerceIn(0.018, 0.070)
         val slPrice = max(refPx * 0.05, refPx * (1.0 - slFrac))
         if (livePrice <= slPrice) return null
         if (livePrice > refPx * (1.0 + slFrac * 0.85)) return null
@@ -672,9 +727,9 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
             slPrice = slPrice,
             slDist = slDist,
             tpPrice = 0.0,
-            tpReason = "🐢 БЕЗ ФІКС. TP • BE @ +2.0R • Трейл Donchian-10D Low (60×4H)",
+            tpReason = "🐢 БЕЗ ФІКС. TP • BE @ +2.0R • Трейл ${c4TrailText(trailBars)}",
             slReason = "C4: 2.0×ATR14(4H) = ${String.format(Locale.US, "%.2f", slFrac * 100.0)}% (CONFIRM_4H)",
-            maxHoldHours = 1440,
+            maxHoldHours = holdHours,
             rankScore = rank,
             aiProb = 0.68,
             expectedEvR = 0.95,
@@ -699,7 +754,10 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
         dynamicTop10Ranks: Map<String, Int> = emptyMap(),
         onRawS1Breakdown: (() -> Unit)? = null,
         nowMs: Long = System.currentTimeMillis(),
-        btcAtr1dPct: Double = 0.0
+        btcAtr1dPct: Double = 0.0,
+        c4TrailBars: Int = C4_TRAIL_BARS,
+        /** v28.16: given in the C4 phase when S1 may short weak coins; asked only if the coin has an S1 signal. */
+        weakCoin: (() -> Boolean)? = null
     ): SignalRecord? {
         if (activeBaton != "S1_SHORT" && activeBaton != "TURTLE_C4") return null
         val normSym = symbol.trim().uppercase(Locale.US).replace("_", "")
@@ -716,16 +774,20 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
         val livePrice = ticker?.lastPrice?.takeIf { it.isFinite() && it > 0.0 } ?: candles1h.last().close
 
         val atr1h = calcAtr(closed1h, 14).coerceAtLeast(close * 0.004)
-        val altAtrPct = atr1h / max(close, 1e-6)
+        // v28.15: the floor used to be 1e-6, so a coin below 0.000001 USDT looked too calm for S1 and was never traded
+        val altAtrPct = atr1h / max(close, MIN_PRICE)
         val session = detectCurrentSession(nowMs)
         val btcCtx = detectBtcContext(closedBtc)
 
         val fundCycleH = (ticker?.fundingCycleHours ?: 8).coerceIn(1, 24)
         val normFundingBps8h = (ticker?.fundingRate ?: 0.0) * 10_000.0 * (8.0 / fundCycleH.toDouble())
 
+        val s1Weak = activeBaton == "TURTLE_C4" && weakCoin != null && normSym != "BTCUSDT"
+        val c4HoldHours = if (settings.declineRulesEnabled) C4_HOLD_HOURS_DECLINE else C4_HOLD_HOURS
         val picked = when (activeBaton) {
             "S1_SHORT" -> evaluateS1Short(normSym, closed4h, close, livePrice, altAtrPct, btcCtx, nowMs, onRawS1Breakdown)
-            "TURTLE_C4" -> evaluateTurtleC4Long(normSym, closed4h, livePrice, dynamicTop10Ranks, nowMs)
+            "TURTLE_C4" -> evaluateTurtleC4Long(normSym, closed4h, livePrice, dynamicTop10Ranks, nowMs, c4HoldHours, c4TrailBars)
+                ?: if (s1Weak) evaluateS1Short(normSym, closed4h, close, livePrice, altAtrPct, btcCtx, nowMs, onRawS1Breakdown)?.takeIf { weakCoin?.invoke() == true } else null
             else -> null
         } ?: return null
 
@@ -770,9 +832,9 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
         val isLong = picked.direction == "LONG"
         val bePx = if (isLong) picked.entryPx * 1.0010 else picked.entryPx * 0.9990
         val noteTxt = if (picked.strategy == "TURTLE_C4") {
-            "🐢 Turtle-Bull C4 PRO-3 • CONFIRM_4H • BE @ +2.0R • Трейл Donchian-10D Low (60д)"
+            "🐢 Turtle-Bull C4 PRO-3 • CONFIRM_4H • BE @ +2.0R • Трейл ${c4TrailText(c4TrailBars)} (до ${picked.maxHoldHours / 24}д)"
         } else {
-            "📉 S1 SHORT PRO-3 • TP 6.0R (Maker 0%) + Трейл 2.6 ATR1H"
+            "📉 S1 SHORT PRO-3 • ${if (s1Weak) "слабка монета при BTC > EMA50 • " else ""}TP 6.0R (Maker 0%) + Трейл 2.6 ATR1H"
         }
 
         return SignalRecord(
@@ -877,7 +939,7 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
             val t = closedAlt[i].time
             val bIdx = btcMap[t] ?: continue
             if (bIdx <= 0) continue
-            val rA = ln(closedAlt[i].close.coerceAtLeast(1e-6) / closedAlt[i - 1].close.coerceAtLeast(1e-6))
+            val rA = ln(closedAlt[i].close.coerceAtLeast(MIN_PRICE) / closedAlt[i - 1].close.coerceAtLeast(MIN_PRICE))
             val rB = ln(closedBtc[bIdx].close.coerceAtLeast(1e-6) / closedBtc[bIdx - 1].close.coerceAtLeast(1e-6))
             altRet.add(rA)
             btcRet.add(rB)
@@ -902,7 +964,7 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
         val btcAtrPct = (calcAtr(closedBtc, 14) / btcClose).coerceAtLeast(0.003)
         val btcImp = ((0.65 * btcR1 + 0.35 * (btcR3 / 2.2) + 0.55 * btcLiveIntraRet) / btcAtrPct).coerceIn(-3.5, 3.5)
 
-        val alt24 = ln(closedAlt.last().close.coerceAtLeast(1e-6) / closedAlt[max(0, closedAlt.size - 25)].close.coerceAtLeast(1e-6))
+        val alt24 = ln(closedAlt.last().close.coerceAtLeast(MIN_PRICE) / closedAlt[max(0, closedAlt.size - 25)].close.coerceAtLeast(MIN_PRICE))
         val btc24 = ln(btcClose / closedBtc[max(0, lastBtcIdx - 24)].close.coerceAtLeast(1e-6))
         val rs24Pct = ((alt24 - beta24 * btc24) * 100.0).coerceIn(-40.0, 40.0)
         val safeAtr = altAtrPct.coerceAtLeast(0.005)
@@ -966,7 +1028,7 @@ class AiBrainEngine(@Suppress("UNUSED_PARAMETER") private val context: Context) 
         val rets = DoubleArray(w)
         for (i in 0 until w) {
             val p1 = candles[n - w + i].close
-            val p0 = candles[n - w - 1 + i].close.coerceAtLeast(1e-9)
+            val p0 = candles[n - w - 1 + i].close.coerceAtLeast(MIN_PRICE)
             rets[i] = (p1 / p0) - 1.0
         }
         val mean = rets.average()

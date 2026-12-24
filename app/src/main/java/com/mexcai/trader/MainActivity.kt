@@ -574,7 +574,14 @@ class MainActivity : AppCompatActivity() {
                             .take(10)
                             .mapIndexed { idx, t -> t.symbol to (idx + 1) }
                             .toMap(),
-                        btcAtr1dPct = AppRuntime.spotBarbell.btcAtr1dPct
+                        btcAtr1dPct = AppRuntime.spotBarbell.btcAtr1dPct,
+                        c4TrailBars = AppRuntime.spotBarbell.c4TrailBars,
+                        weakCoin = if (settings.declineRulesEnabled) ({
+                            AppRuntime.brain.isWeakAgainstBtc(
+                                AppRuntime.api.fetchKlines(norm, "1d", 151, exchange = chartEx),
+                                AppRuntime.api.fetchKlines("BTCUSDT", "1d", AiBrainEngine.BTC_DAYS_TO_LOAD, exchange = chartEx), nowChartMs
+                            ) == true
+                        }) else null
                     )?.copy(obImbalance = obImb, spreadPct = obSnap.spreadPct, oiDeltaPct = oiDelta)
 
                     val activeUserSig = AppRuntime.journal.getActiveUserTrades().firstOrNull { it.symbol == norm }

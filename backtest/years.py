@@ -1,10 +1,10 @@
-"""Прибуток по роках для v28.13 і v28.14: гроші, просадка всередині року, угоди, внесок стратегій, старт кожного року з $1000.
+"""Прибуток по роках для v28.15 і v28.16: гроші, просадка всередині року, угоди, внесок стратегій, старт кожного року з $1000.
 Запуск: python3 years.py <папка з real.bin і зібраним sim>"""
 import csv, re, subprocess, sys, tempfile
 from datetime import datetime, timezone
 W = (sys.argv[1] if len(sys.argv) > 1 else '.').rstrip('/') + '/'
-OLD = 'win1d=499 win1da=149 brstrict=1 vault=1 fundmk=1 hwmshift=1 spskip=2 s1risk=1.364 c4risk=.909 '
-NEW = OLD + 'c4at=2.4 c4atmax=4.5 slpt=3 slky=1 slh0=0 slh1=8 '
+OLD = 'win1d=499 win1da=149 brstrict=1 vault=1 fundmk=1 hwmshift=1 spskip=2 s1risk=1.364 c4risk=.909 c4at=2.4 c4atmax=4.5 slpt=3 slky=1 slh0=0 slh1=8 sqzmin=3 brmin=2 '
+NEW = OLD + 'trb=40 bdef=1 spsl=1 c4hold=720 s1x=2 '
 T = tempfile.mkdtemp()
 hour = lambda y: int(datetime(y, 1, 1, tzinfo=timezone.utc).timestamp() // 3600)
 
@@ -14,7 +14,7 @@ def run(params, a, b):
     days = [[float(x) for x in r] for r in csv.reader(open(T + '/daily.csv'))]
     return tuple(map(float, re.search(r'EQ (\d+) MDD\s*([\d.]+)', out).groups())), days, rd('trades'), rd('spot')
 
-for name, params in (('v28.13', OLD), ('v28.14', NEW)):
+for name, params in (('v28.15', OLD), ('v28.16', NEW)):
     (_, dd), days, trades, spot = run(params, hour(2021), hour(2027)); prev = [1000.0, 0.0, 0.0, 0.0]
     print(f'\n{name}: найбільша просадка {dd}%, дані до {datetime.fromtimestamp(days[-1][0] * 86400, timezone.utc):%d.%m.%Y}')
     print('рік      старт    кінець   прибуток      %  просадка |       S1        C4      Спот | угод S1 C4 Спот | старт року з $1000')

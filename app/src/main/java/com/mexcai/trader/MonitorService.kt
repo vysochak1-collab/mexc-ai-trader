@@ -355,7 +355,7 @@ class MonitorService : Service() {
      * Runs safely on BOTH WS housekeeping and REST fallback (throttled to >= 55s):
      *  - Re-reads fresh open signals AFTER TP/SL evaluation (zero stale snapshot bugs!)
      *  - Macro News Pre-Warning (60 min before US CPI/FOMC/NFP)
-     *  - Trailing stops (S1 2.6 ATR1H, C4 break-even and Donchian-10D), not between 00:00 and 08:00 Kyiv time (v28.14)
+     *  - Trailing stops (S1 2.6 ATR1H, C4 break-even and the low of 60 or 40 4H candles), not between 00:00 and 08:00 Kyiv time (v28.14)
      */
     private fun runPeriodicTradeAssist(now: Long, settings: AppSettings, activeEx: String): Boolean {
         if (now - lastAssistRunMs < 55_000L) return false
@@ -439,10 +439,12 @@ class MonitorService : Service() {
                         val c4h = AppRuntime.api.fetchKlines(sig.symbol, "4h", 70, exchange = sig.exchange)
                         val closed4h = if (c4h.size >= 3 && c4h.last().time + 14_400_000L > now - 5_000L) c4h.dropLast(1) else c4h
                         if (closed4h.size >= 60) {
-                            val lo60 = closed4h.takeLast(60).minOf { it.low }
-                            if (lo60 > bestSl * 1.0005 && lo60 < lastClosedPx && lo60 < curPx) {
-                                candidateSl = lo60
-                                reasonLbl = "C4 Donchian-10D Low"
+                            // v28.16: 40 candles instead of 60 while EMA50 of BTC is not above EMA200
+                            val trailBars = AppRuntime.spotBarbell.c4TrailBars
+                            val lowN = closed4h.takeLast(trailBars).minOf { it.low }
+                            if (lowN > bestSl * 1.0005 && lowN < lastClosedPx && lowN < curPx) {
+                                candidateSl = lowN
+                                reasonLbl = if (trailBars == AiBrainEngine.C4_TRAIL_BARS) "C4 Donchian-10D Low" else "C4 мінімум $trailBars свічок 4H"
                                 validTrail = true
                             }
                         }
@@ -1022,7 +1024,7 @@ class MonitorService : Service() {
             val m3State = AppRuntime.brain.computeM3MarketState(btc1h, nowScanMs)
             AppRuntime.m3MarketState = m3State
 
-            val btc1d = AppRuntime.api.fetchKlines("BTCUSDT", "1d", 500, exchange = scanExchange)
+            val btc1d = AppRuntime.api.fetchKlines("BTCUSDT", "1d", AiBrainEngine.BTC_DAYS_TO_LOAD, exchange = scanExchange)
             val liveBtcPx = AppRuntime.getTicker("BTCUSDT")?.lastPrice ?: closedBtcForRegime.lastOrNull()?.close ?: 0.0
             // Give the exchange 10s after 00:00 UTC to publish the closed daily candles. Until then the phase is not
             // recomputed: a new BTC day must not be judged with yesterday's list of alts.
@@ -1098,7 +1100,8 @@ class MonitorService : Service() {
                     spotSkipC4Count = settings.spotSkipC4Count,
                     prevSpotSkippedC4 = prevSkippedC4,
                     nQualKnown = lastSpotSyncUtcDay.isNotBlank(),
-                    c4CalmRisk = settings.c4CalmRiskEnabled
+                    c4CalmRisk = settings.c4CalmRiskEnabled,
+                    declineRules = settings.declineRulesEnabled
                 )
                 // v28.12: what to do with the coins is said explicitly, and it no longer depends on the app having
                 // been running: an exit that happened while the phone was off used to pass without any message.
@@ -1166,7 +1169,8 @@ class MonitorService : Service() {
                                 spotEntryPlan = AppRuntime.prefs.getSpotEntryPlan(),
                                 safeProfile = settings.safeProfileEnabled,
                                 prevSpotSkippedC4 = AppRuntime.prefs.getSpotSkippedC4(),
-                                c4CalmRisk = settings.c4CalmRiskEnabled
+                                c4CalmRisk = settings.c4CalmRiskEnabled,
+                                declineRules = settings.declineRulesEnabled
                             )
                         }
                         AppRuntime.ioExecutor.execute {
@@ -1213,6 +1217,9 @@ class MonitorService : Service() {
                 .mapIndexed { idx, t -> t.symbol to (idx + 1) }
                 .toMap()
             val activeBatonNow = AppRuntime.spotBarbell.activeBaton
+            // v28.16: while BTC is above EMA50, S1 still shorts weak coins. Its signal can only appear in the first 90 minutes
+            // after a 4H close, so the whole list is loaded then; the rest of the time only the Top-10 of Turtle-C4 is scanned.
+            val s1OnWeakNow = activeBatonNow == "TURTLE_C4" && settings.declineRulesEnabled && nowScanMs % 14_400_000L <= 5_400_000L
 
             var hotAddedCount = 0
             val watchlist = if (settings.hotCoinsEnabled && tickersSnap.isNotEmpty()) {
@@ -1235,7 +1242,7 @@ class MonitorService : Service() {
                 baseWatchlist
             }.let { wl ->
                 when (activeBatonNow) {
-                    "TURTLE_C4" -> dynamicTop10RanksC4.keys.toList()
+                    "TURTLE_C4" -> if (s1OnWeakNow) (dynamicTop10RanksC4.keys + wl).toList() else dynamicTop10RanksC4.keys.toList()
                     "S1_SHORT" -> wl
                     else -> emptyList()
                 }
@@ -1255,7 +1262,8 @@ class MonitorService : Service() {
 
                                 val preTick = tickersSnap[sym] ?: tickersSnap[ExchangeConfig.toLinearContractSymbol(sym)]
                                 if (tickersSnap.size >= 40 && (preTick == null || preTick.lastPrice <= 0.0)) return@withPermit null
-                                if (activeBatonNow == "S1_SHORT" && preTick != null && preTick.volume24h > 0.0 && preTick.volume24h < 2_000_000.0) return@withPermit null
+                                val scannedForS1 = activeBatonNow == "S1_SHORT" || !dynamicTop10RanksC4.containsKey(sym)
+                                if (scannedForS1 && preTick != null && preTick.volume24h > 0.0 && preTick.volume24h < 2_000_000.0) return@withPermit null
 
                                 val c1h = AppRuntime.api.fetchKlines(sym, "1h", 210, exchange = scanExchange)
                                 if (c1h.size < 60) return@withPermit null
@@ -1277,7 +1285,11 @@ class MonitorService : Service() {
                                     btcLivePrice = liveBtcPx,
                                     dynamicTop10Ranks = dynamicTop10RanksC4,
                                     onRawS1Breakdown = { AppRuntime.recordS1Breakout(sym, nowScanMs) },
-                                    btcAtr1dPct = AppRuntime.spotBarbell.btcAtr1dPct
+                                    btcAtr1dPct = AppRuntime.spotBarbell.btcAtr1dPct,
+                                    c4TrailBars = AppRuntime.spotBarbell.c4TrailBars,
+                                    weakCoin = if (s1OnWeakNow) ({
+                                        AppRuntime.brain.isWeakAgainstBtc(AppRuntime.api.fetchKlines(sym, "1d", 151, exchange = scanExchange), btc1d, nowScanMs) == true
+                                    }) else null
                                 )
                                 delay(10L)
                                 if (preCand != null) {
@@ -1367,7 +1379,7 @@ class MonitorService : Service() {
             val macroTag = if (macroBlocked) " • 📰 МАКРО-ПАУЗА (${macroStatus.activeEventName})" else ""
             val sleepTag = (if (sleepBlocked) " • 🌙 СОН 00–08 (Київ)" else "") +
                 (if (settings.nightStopsFrozen && openTotal > 0 && NightStops.isFrozen(nowScanMs)) " • 🌙 Стопи без змін до 08:00" else "")
-            val breadthTag = " • 🤖 $activeBatonNow • Vol20:${String.format(Locale.US, "%.0f", AppRuntime.spotBarbell.btcVol20dPct)}% • 🌊 Шир4h:$s1BreadthNow/3" +
+            val breadthTag = " • 🤖 $activeBatonNow • Vol20:${String.format(Locale.US, "%.0f", AppRuntime.spotBarbell.btcVol20dPct)}% • 🌊 Шир4h:$s1BreadthNow/${settings.minS1Breadth4h}" +
                 (if (c4Overheated && activeBatonNow == "TURTLE_C4") " • 🐢 C4 пауза: ${String.format(Locale.US, "%.0f", AppRuntime.altsAboveEma50Pct)}% альтів > EMA50" else "")
             val secTxt = String.format(Locale.US, "%.1fс", durMs / 1000.0)
             val cmTag = if (settings.coinMemoryEnabled && coinMemPausedMap.isNotEmpty()) " • 🧊 CM:${coinMemPausedMap.size}" else ""

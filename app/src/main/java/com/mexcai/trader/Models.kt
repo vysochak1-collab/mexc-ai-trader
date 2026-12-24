@@ -784,7 +784,7 @@ data class AppSettings(
     val engineS1ShortEnabled: Boolean = true,
     val engineQ2LongEnabled: Boolean = true,
     val useMarketEntry: Boolean = true,
-    val minS1Breadth4h: Int = 3,
+    val minS1Breadth4h: Int = AiBrainEngine.S1_MIN_BREADTH,
     val regimeRouterEnabled: Boolean = true,
     // Verified 6y Risk Guards: 3-SL Guard ON, BE Slot Unlock ON, Trailing ON; overfitted layers OFF
     val ddBrakeEnabled: Boolean = false,
@@ -831,6 +831,9 @@ data class AppSettings(
     val c4CalmRiskEnabled: Boolean = true,
     // v28.14: stops are not moved between 00:00 and 08:00 Kyiv time
     val nightStopsFrozen: Boolean = true,
+    // v28.16, rules for a long decline: S1 on weak coins also above EMA50 of BTC, a closer stop of Turtle-C4 while EMA50 of BTC
+    // is not above EMA200, C4 for 30 days at most, Spot only while EMA200 of BTC rises
+    val declineRulesEnabled: Boolean = true,
     // v28.12: a new Spot cycle is skipped when this many Turtle-C4 trades are already open (0 = rule off)
     val spotSkipC4Count: Int = DEFAULT_SPOT_SKIP_C4,
     val fundingInPnlEnabled: Boolean = true,
@@ -910,6 +913,7 @@ data class AppSettings(
         put("safeProfileEnabled", safeProfileEnabled)
         put("c4CalmRiskEnabled", c4CalmRiskEnabled)
         put("nightStopsFrozen", nightStopsFrozen)
+        put("declineRulesEnabled", declineRulesEnabled)
         put("spotSkipC4Count", spotSkipC4Count)
         put("fundingInPnlEnabled", fundingInPnlEnabled)
         put("autoRestartOnBoot", autoRestartOnBoot)

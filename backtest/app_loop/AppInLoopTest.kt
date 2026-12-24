@@ -62,7 +62,7 @@ class AppInLoopTest {
         if (System.getProperty("fund") != "0") E2eClock.funding = { s, from, to -> val y = by[s]!!; y.ft.indices.filter { y.ft[it] * H > from && y.ft[it] * H <= to }.map { Pair((y.ft[it] * H).toLong(), y.fr[it]) } }
         val app = RuntimeEnvironment.getApplication(); AppRuntime.ensureInit(app)
         ExchangeConfig.updateMexcContractFees(ys.associate { it.name to 0.0 }, ys.associate { it.name to 0.0002 })
-        AppRuntime.prefs.saveFromJson("""{"macroNewsGuardEnabled":false,"depositUsdt":1000,"spotSkipC4Count":${System.getProperty("skip") ?: "3"},"telegramEnabled":false,"nightAlarmEnabled":false,"c4CalmRiskEnabled":${System.getProperty("calm") ?: "true"},"nightStopsFrozen":${System.getProperty("nstop") ?: "true"}}"""); AppRuntime.prefs.resetHwmToCurrentDeposit()
+        AppRuntime.prefs.saveFromJson("""{"macroNewsGuardEnabled":false,"depositUsdt":1000,"spotSkipC4Count":${System.getProperty("skip") ?: "3"},"telegramEnabled":false,"nightAlarmEnabled":false,"c4CalmRiskEnabled":${System.getProperty("calm") ?: "true"},"nightStopsFrozen":${System.getProperty("nstop") ?: "true"},"declineRulesEnabled":${System.getProperty("decl") ?: "true"}}"""); AppRuntime.prefs.resetHwmToCurrentDeposit()
         AppRuntime.scannerRunning.set(true)
         val svc = Robolectric.buildService(MonitorService::class.java).create().get()
         val fi = IntArray(ys.size)

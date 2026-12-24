@@ -133,7 +133,10 @@ class TelegramNotifier {
             if (s.canonicalEngine() == "S1_SHORT" && s.tpPrice > 0.0) {
                 append("🎯 <b>4. Тейк і Вихід:</b> лімітка <b>TP 6.0R (Maker 0%)</b> на <code>${fmtPrice(s.tpPrice)}</code> + трейлінг <b>2.6 ATR1H</b> (до 10д)\n")
             } else {
-                append("🐢 <b>4. Тейк і Вихід:</b> <b>БЕЗ ФІКС. TP</b> — авто-БУ (+0.1%) на +2.0R + трейл <b>Donchian-10D Low (60×4H)</b> (до 60д)\n")
+                append("🐢 <b>4. Тейк і Вихід:</b> <b>БЕЗ ФІКС. TP</b> — авто-БУ (+0.1%) на +2.0R + трейл <b>${AiBrainEngine.c4TrailText(AppRuntime.spotBarbell.c4TrailBars)}</b> (до ${s.maxHoldHours / 24}д)\n")
+            }
+            if (s.canonicalEngine() == "S1_SHORT" && s.marketRegime == "TURTLE_C4") {
+                append("📉 <i>Слабка монета: нижче своєї EMA50 на дні й за 30 днів гірша за BTC. Тому шорт дозволено й при BTC вище EMA50.</i>\n")
             }
             if (s.belowMinNotional) {
                 append("⚠️ <i>Позиція &lt;$5 (мін. ліміт $exName) — збільште депозит або ризик%</i>\n")

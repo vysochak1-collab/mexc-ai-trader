@@ -307,8 +307,8 @@ class CoreV2812Test {
     @Test fun chartAppliesTheScannerRules() {
         val set = AppRuntime.prefs.load().copy(macroNewsGuardEnabled = false)
         val s1 = trade("z", "ADAUSDT", strat = "S1_SHORT"); AppRuntime.latestTickers["ADAUSDT"] = tick("ADAUSDT", 100.0)
-        assertTrue(AppRuntime.entryBlockReason(s1, set)!!.contains("потрібно 3"))
-        listOf("A", "B", "C").forEach { AppRuntime.recordS1Breakout("${it}USDT") }
+        assertTrue(AppRuntime.entryBlockReason(s1, set)!!.contains("потрібно 2"))
+        listOf("A", "B").forEach { AppRuntime.recordS1Breakout("${it}USDT") }
         assertNull(AppRuntime.entryBlockReason(s1, set))
         AppRuntime.latestTickers["ADAUSDT"] = tick("ADAUSDT", 100.0, vol = 3e6)
         assertNotNull(AppRuntime.entryBlockReason(s1, set))

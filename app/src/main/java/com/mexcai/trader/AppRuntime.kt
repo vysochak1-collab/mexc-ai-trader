@@ -571,7 +571,7 @@ object AppRuntime {
             if (vol in 0.01..4_999_999.99) return "обсяг 24h менший за $5 млн"
             val need = settings.minS1Breadth4h.coerceIn(1, 10)
             val have = pruneAndCountS1Breadth4h(nowMs)
-            if (have < need) return "пробій лише на $have монетах, потрібно $need"
+            if (have < need) return if (have == 1) "вниз пробила лише 1 монета, потрібно $need" else "вниз пробило монет: $have, потрібно $need"
         }
         if (engine == "TURTLE_C4" && settings.safeProfileEnabled && brain.isC4BreadthOverheated(altsAboveEma50Pct)) {
             return "обережний профіль: понад 60% альтів уже вище EMA50"

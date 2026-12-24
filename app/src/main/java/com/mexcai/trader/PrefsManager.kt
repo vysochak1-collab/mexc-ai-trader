@@ -69,7 +69,7 @@ class PrefsManager(context: Context) {
                 .putBoolean("engineS1ShortEnabled", true)
                 .putBoolean("engineQ2LongEnabled", true)
                 .putBoolean("useMarketEntry", true)
-                .putInt("minS1Breadth4h", 3)
+                .putInt("minS1Breadth4h", AiBrainEngine.S1_MIN_BREADTH)
                 .putBoolean("regimeRouterEnabled", true)
                 .putFloat("minVolume24hUsd", 5_000_000f)
                 .putBoolean("ddBrakeEnabled", false)
@@ -137,7 +137,7 @@ class PrefsManager(context: Context) {
             engineS1ShortEnabled = true,
             engineQ2LongEnabled = true,
             useMarketEntry = true,
-            minS1Breadth4h = 3,
+            minS1Breadth4h = AiBrainEngine.S1_MIN_BREADTH,
             regimeRouterEnabled = true,
             ddBrakeEnabled = false,
             engine3SlGuardEnabled = true,
@@ -176,6 +176,7 @@ class PrefsManager(context: Context) {
             safeProfileEnabled = prefs.getBoolean("safeProfileEnabled", false),
             c4CalmRiskEnabled = prefs.getBoolean("c4CalmRiskEnabled", true),
             nightStopsFrozen = prefs.getBoolean("nightStopsFrozen", true),
+            declineRulesEnabled = prefs.getBoolean("declineRulesEnabled", true),
             spotSkipC4Count = prefs.getInt("spotSkipC4Count", AppSettings.DEFAULT_SPOT_SKIP_C4).coerceIn(0, 9),
             fundingInPnlEnabled = prefs.getBoolean("fundingInPnlEnabled", true),
             autoRestartOnBoot = prefs.getBoolean("autoRestartOnBoot", true),
@@ -464,7 +465,7 @@ class PrefsManager(context: Context) {
             engineS1ShortEnabled = o.optBoolean("engineS1ShortEnabled", cur.engineS1ShortEnabled),
             engineQ2LongEnabled = o.optBoolean("engineQ2LongEnabled", cur.engineQ2LongEnabled),
             useMarketEntry = o.optBoolean("useMarketEntry", cur.useMarketEntry),
-            minS1Breadth4h = o.optInt("minS1Breadth4h", cur.minS1Breadth4h).coerceIn(1, 10),
+            minS1Breadth4h = cur.minS1Breadth4h, // part of the strategy: a backup of an older version must not bring its 3 back
             regimeRouterEnabled = o.optBoolean("regimeRouterEnabled", cur.regimeRouterEnabled),
             ddBrakeEnabled = o.optBoolean("ddBrakeEnabled", cur.ddBrakeEnabled),
             engine3SlGuardEnabled = o.optBoolean("engine3SlGuardEnabled", cur.engine3SlGuardEnabled),
@@ -503,6 +504,7 @@ class PrefsManager(context: Context) {
             safeProfileEnabled = o.optBoolean("safeProfileEnabled", cur.safeProfileEnabled),
             c4CalmRiskEnabled = o.optBoolean("c4CalmRiskEnabled", cur.c4CalmRiskEnabled),
             nightStopsFrozen = o.optBoolean("nightStopsFrozen", cur.nightStopsFrozen),
+            declineRulesEnabled = o.optBoolean("declineRulesEnabled", cur.declineRulesEnabled),
             spotSkipC4Count = o.optInt("spotSkipC4Count", cur.spotSkipC4Count).coerceIn(0, 9),
             fundingInPnlEnabled = o.optBoolean("fundingInPnlEnabled", cur.fundingInPnlEnabled),
             autoRestartOnBoot = o.optBoolean("autoRestartOnBoot", cur.autoRestartOnBoot),
@@ -564,6 +566,7 @@ class PrefsManager(context: Context) {
             .putBoolean("safeProfileEnabled", updated.safeProfileEnabled)
             .putBoolean("c4CalmRiskEnabled", updated.c4CalmRiskEnabled)
             .putBoolean("nightStopsFrozen", updated.nightStopsFrozen)
+            .putBoolean("declineRulesEnabled", updated.declineRulesEnabled)
             .putInt("spotSkipC4Count", updated.spotSkipC4Count)
             .putBoolean("fundingInPnlEnabled", updated.fundingInPnlEnabled)
             .putBoolean("autoRestartOnBoot", updated.autoRestartOnBoot)

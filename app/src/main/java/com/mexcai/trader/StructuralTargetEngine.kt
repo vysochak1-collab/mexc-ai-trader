@@ -273,7 +273,7 @@ object StructuralTargetEngine {
         val h = lastClosedBar.high
         val l = lastClosedBar.low
         val c = lastClosedBar.close
-        val rng = max(h - l, 1e-9)
+        val rng = max(h - l, 1e-15)
         val bodyLow = min(o, c)
         val bodyHigh = max(o, c)
         val lowerWickRatio = (bodyLow - l) / rng
@@ -318,7 +318,7 @@ object StructuralTargetEngine {
         }
 
         // v26.9 Flush-Absorption Detector (inspired by signal_bot.py: >=2.4 ATR drop + OI flush <= -2% + absorption)
-        val barMoveAtr = (c - o) / max(atr1h, 1e-9)
+        val barMoveAtr = (c - o) / max(atr1h, 1e-15)
         val deltaProxy = (c - o) / rng
         if (barMoveAtr <= -2.40 && oiDeltaPct <= -2.0 && volZ20 >= 2.20 && deltaProxy >= -0.65 && lowerWickRatio >= 0.22) {
             val strength = ((volZ20 / 3.0) * 0.50 + min(0.55, abs(oiDeltaPct) * 0.08) + lowerWickRatio * 0.45).coerceIn(0.55, 1.50)

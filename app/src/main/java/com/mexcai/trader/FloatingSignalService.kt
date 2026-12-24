@@ -528,7 +528,7 @@ class FloatingSignalService : Service() {
         val exitTxt = if (sized.canonicalEngine() == "S1_SHORT" && sized.tpPrice > 0.0) {
             "🎯 TP 6.0R (Maker 0%): ${fmtPrice(sized.tpPrice)} • Трейл 2.6 ATR"
         } else {
-            "🐢 БЕЗ TP • BE @ +2.0R • Трейл Don-10D Low"
+            "🐢 БЕЗ TP • BE @ +2.0R • Трейл: мін. ${AppRuntime.spotBarbell.c4TrailBars}×4H"
         }
         tpRow?.text = exitTxt
         val (pIdx, pTot) = AppRuntime.getOverlayPositionInfo()

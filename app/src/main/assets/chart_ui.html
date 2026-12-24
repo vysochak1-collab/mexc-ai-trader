@@ -564,7 +564,7 @@
   <div class="brand">
     <div class="brand-logo">⚡</div>
     <span id="brandTitleTxt">MEXC AI</span>
-    <span class="ver-chip" id="verLbl">v28.14</span>
+    <span class="ver-chip" id="verLbl">v28.16</span>
   </div>
   <div class="row" style="gap:5px">
     <button class="theme-toggle-btn" id="themeQuickBtn" onclick="toggleBothThemes()" title="Темна / Світла тема">🌙</button>
@@ -725,7 +725,7 @@
   <!-- Risk Telemetry Strip -->
   <div class="risk-strip">
     <div class="risk-chip">🎯 Ризик-слоти: <b id="rkSlots" style="color:var(--blue)">0/4</b></div>
-    <div class="risk-chip">🌊 Шир4h: <b id="rkBreadth" style="color:var(--amber)">0/3</b></div>
+    <div class="risk-chip">🌊 Шир4h: <b id="rkBreadth" style="color:var(--amber)">0/2</b></div>
     <div class="risk-chip">⚖️ L/S: <b id="rkLS" style="color:var(--text)">0L / 0S</b></div>
     <div class="risk-chip">📅 24h: <b id="rkDaily" style="color:var(--amber)">0/6</b></div>
     <div class="risk-chip" id="rkShieldChip">🛡 DD-Brake: <b id="rkShield" style="color:var(--green)">OK (1.0×)</b></div>
@@ -1009,10 +1009,11 @@
       <div style="font-weight:900;font-size:12px;color:var(--blue);margin-bottom:4px">🤖 Повністю автономний автопілот PRO-3 (без ручних перемикачів)</div>
       <div class="muted">Програма сама обирає стратегію за закритою добою BTC (1D EMA50/200 • Vol20 • Альти Топ-30) і передає естафету м'яко (SOFT handoff):</div>
       <div style="margin-top:5px">
-        • <b>Ведмежа фаза</b> (BTC ≤ EMA50, Vol20 &lt; 65%) → <b>S1_SHORT</b> (≥$5M, Шир4h≥3, TP 6.0R + Трейл 2.6 ATR)<br/>
-        • <b>Рання/вузька бичка</b> (BTC &gt; EMA50, Vol20 &lt; 65%, денний хід BTC до 4.5%) → <b>4H Turtle-C4 LONG</b> (Топ-10, CONFIRM_4H, BE +2R, Don-10D Low; ризик тим більший, чим спокійніший BTC)<br/>
+        • <b>Ведмежа фаза</b> (BTC ≤ EMA50, Vol20 &lt; 65%) → <b>S1_SHORT</b> (≥$5M, Шир4h≥2, TP 6.0R + Трейл 2.6 ATR)<br/>
+        • <b>Рання/вузька бичка</b> (BTC &gt; EMA50, Vol20 &lt; 65%, денний хід BTC до 4.5%) → <b>4H Turtle-C4 LONG</b> (Топ-10, CONFIRM_4H, BE +2R, стоп за мінімумом 60 свічок 4H; ризик тим більший, чим спокійніший BTC)<br/>
         • <b>Широкий бичий тренд</b> (BTC +6%..+15%, EMA50&gt;200, n≥6 → вихід ≤0% або EMA50≤200) → <b>CLEAN C+ PRO v2 Спот</b> (75%: 40% BTC + 60% Top-3, Maker −1.5%, незалежний чек EMA25 о 00:00 UTC); цикл пропускається, якщо на старті вже відкрито забагато угод Turtle-C4 (число нижче)<br/>
-        • <b>Шторм</b> (Vol20 ≥ 65% без Споту) → <b>USDT Cash Shield</b> (пауза нових ф'ючерсів)
+        • <b>Шторм</b> (Vol20 ≥ 65% без Споту) → <b>USDT Cash Shield</b> (пауза нових ф'ючерсів)<br/>
+        • <b>Правила для довгого спаду</b> (перемикач нижче): S1 шортить слабкі монети й у фазі C4; поки EMA50 BTC не вище EMA200, стоп C4 за мінімумом 40 свічок 4H; C4 до 30 днів; Спот лише коли EMA200 BTC росте
       </div>
     </div>
 
@@ -1042,6 +1043,10 @@
       <div class="switch-row">
         <span style="font-weight:700">🐢 Ризик Turtle-C4 за спокоєм BTC: від половини до ×1.5 числа вище (2% → 1–3%); якщо денний хід BTC понад 4.5%, нові C4 не відкриваються</span>
         <input type="checkbox" id="setC4Calm" checked />
+      </div>
+      <div class="switch-row">
+        <span style="font-weight:700">📉 Правила для довгого спаду: S1 шортить слабкі монети й тоді, коли BTC вище EMA50; у ведмежому ринку стоп C4 за мінімумом 40 свічок 4H замість 60; C4 до 30 днів замість 60; Спот лише коли EMA200 BTC росте</span>
+        <input type="checkbox" id="setDecline" checked />
       </div>
       <div class="grid2">
         <div>
@@ -1338,6 +1343,10 @@ function fmtP(p) {
   if (a >= 1) return p.toFixed(4);
   return p.toFixed(Math.min(14, Math.max(6, Math.ceil(-Math.log10(a)) + 4)));
 }
+
+// How many 4H candles the stop of Turtle-C4 looks back now: 60, or 40 while EMA50 of BTC is not above EMA200
+function c4TrailBars() { return Number(((typeof appState !== "undefined" && appState && appState.spotBarbell) || {}).c4TrailBars) || 60; }
+function c4TrailText() { return c4TrailBars() === 60 ? "Donchian-10D Low (60×4H)" : `за мінімумом ${c4TrailBars()} свічок 4H`; }
 
 // Narrow variant for the chart axis: 0.0000038891 -> 0.0₅3889
 function fmtAxis(p) {
@@ -1840,7 +1849,7 @@ function renderState() {
     document.getElementById("m3RegimeTitle").textContent = sb.activeBatonUk || "🤖 АВТОНОМНЕ ЯДРО PRO-3: Ініціалізація...";
     document.getElementById("m3RegimeSub").textContent =
       `${sb.phaseNameUk || "Фаза"} • BTC ${Number(sb.distPct || 0) >= 0 ? "+" : ""}${Number(sb.distPct || 0).toFixed(1)}% до EMA50 • ` +
-      `${sb.ema50AboveEma200 ? "EMA50>200" : "EMA50≤200"} • Vol20 ${Number(sb.btcVol20dPct ?? sb.btcVol30dPct ?? 0).toFixed(0)}% [${sb.volRegime || "NORM"}] • ATR ${Number(sb.btcAtr1dPct || 0).toFixed(1)}% • Альти ${sb.nQualSpot || 0}/6`;
+      `${sb.ema50AboveEma200 ? "EMA50>200" : "EMA50≤200"}${sb.btcEma200_1d > 0 ? (sb.ema200Rising ? " • EMA200 росте" : " • EMA200 падає") : ""} • Vol20 ${Number(sb.btcVol20dPct ?? sb.btcVol30dPct ?? 0).toFixed(0)}% [${sb.volRegime || "NORM"}] • ATR ${Number(sb.btcAtr1dPct || 0).toFixed(1)}% • Альти ${sb.nQualSpot || 0}/6`;
     const m3Pill = document.getElementById("m3RegimePill");
     m3Pill.textContent = baton === "SPOT_CC" ? (Number(sb.spotSkippedC4 || 0) > 0 ? "СПОТ ПРОПУСК" : "СПОТ ON") : (baton === "TURTLE_C4" ? "C4 LONG" : (baton === "S1_SHORT" ? "S1 SHORT" : "ПАУЗА"));
     m3Pill.className = "badge " + (isBullBaton ? "LONG" : (baton === "S1_SHORT" ? "SHORT" : "SESS"));
@@ -1855,7 +1864,7 @@ function renderState() {
       ? `📊 CLEAN C+ PRO v2: ⏸ ЦИКЛ ПРОПУЩЕНО (відкритих угод C4 на старті: ${spSkip})`
       : spOn
       ? `📊 CLEAN C+ PRO v2: 🟢 АКТИВНИЙ (${sb.spotAllocPct || 75}% капіталу • ${100 - (sb.spotAllocPct || 75)}% USDT резерв)`
-      : `📊 CLEAN C+ PRO v2: 🛡️ USDT EARN (очікування +6%..+15% & E50>200 & n≥6)`;
+      : `📊 CLEAN C+ PRO v2: 🛡️ USDT EARN (очікування +6%..+15% & E50>200${set.declineRulesEnabled !== false ? " & E200 росте" : ""} & n≥6)`;
     const exAlert = sb.spotExitAlertsUk ? (" • " + sb.spotExitAlertsUk) : "";
     document.getElementById("spotBarbellSub").textContent = (sb.spotPlanUk || sb.labelUk || "Очікування 1D даних BTC...") + exAlert;
     const sbPill = document.getElementById("spotBarbellPill");
@@ -1865,7 +1874,7 @@ function renderState() {
 
   const engStats = st.engineStats || {};
   const engCfg = [
-    { key: "S1_SHORT",  active: baton === "S1_SHORT" },
+    { key: "S1_SHORT",  active: baton === "S1_SHORT" || !!sb.s1OnWeakCoins, only: baton !== "S1_SHORT" ? "СЛАБКІ МОНЕТИ" : "" },
     { key: "TURTLE_C4", active: baton === "TURTLE_C4" }
   ];
   engCfg.forEach(item => {
@@ -1891,10 +1900,10 @@ function renderState() {
         strEl.textContent = `🛡 ${cl}/3 → ×0.50`;
       } else if (cl === 2) {
         strEl.className = "ec-streak warn";
-        strEl.textContent = `SL 2/3 • АКТИВНИЙ`;
+        strEl.textContent = `SL 2/3 • ${item.only || "АКТИВНИЙ"}`;
       } else {
         strEl.className = "ec-streak";
-        strEl.textContent = `SL ${cl}/3 • АКТИВНИЙ`;
+        strEl.textContent = `SL ${cl}/3 • ${item.only || "АКТИВНИЙ"}`;
       }
     }
   });
@@ -1964,7 +1973,7 @@ function renderState() {
   const beFree = Number(st.openBeUnlocked || 0);
   document.getElementById("rkSlots").textContent = `${st.openSlots || 0}/${effSlots}` + (beFree > 0 && set.beSlotUnlockEnabled !== false ? ` (+${beFree}🔓)` : "");
   const br4 = Number(appState.s1Breadth4h || 0);
-  const minBr4 = Number(set.minS1Breadth4h || 3);
+  const minBr4 = Number(set.minS1Breadth4h || 2);
   const brEl = document.getElementById("rkBreadth");
   if (brEl) {
     brEl.textContent = `${br4}/${minBr4}`;
@@ -2128,11 +2137,11 @@ function renderState() {
           const isS1 = s.strategy === "S1_SHORT" || s.strategy === "S1_4H_SQUEEZE";
           const hasTp = isS1 && Number(s.tpPrice || 0) > 0;
           const thirdLbl = hasTp ? "🎯 TP 6.0R (0%)" : "🐢 Вихід";
-          const thirdVal = hasTp ? fmtP(s.tpPrice) : "Don-10D";
+          const thirdVal = hasTp ? fmtP(s.tpPrice) : `Мін. ${c4TrailBars()}×4H`;
           const thirdCopy = hasTp ? fmtP(s.tpPrice) : fmtP(activeSl);
           const exitDesc = hasTp
             ? `Лімітка <b>TP 6.0R (Maker 0%)</b> на ${fmtP(s.tpPrice)} + вільний Трейл 2.6 ATR1H`
-            : `<b>БЕЗ ФІКС. TP</b> — авто-БУ (+0.1%) на +2.0R + Трейл <b>Donchian-10D Low (60×4H)</b> до 60д`;
+            : `<b>БЕЗ ФІКС. TP</b> — авто-БУ (+0.1%) на +2.0R + Трейл <b>${c4TrailText()}</b> до ${Math.round((s.maxHoldHours || 1440) / 24)}д`;
           return `<div class="lvl-grid">
             <div class="lvl-pill" onclick="callBridge('copyToClipboard','${fmtP(ePx)}')"><div class="l-top"><span>⚡ РИНОК</span><span>📋</span></div><div class="l-val" style="color:var(--blue)">${fmtP(ePx)}</div></div>
             <div class="lvl-pill" onclick="callBridge('copyToClipboard','${fmtP(activeSl)}')"><div class="l-top"><span>${slTitle}</span><span>📋</span></div><div class="l-val" style="color:var(--red)">${fmtP(activeSl)}</div></div>
@@ -2252,7 +2261,7 @@ const SETTINGS_FIELDS = [
   ["setDailyLossOn", "c", s => s.dailyLossCapEnabled !== false], ["setDailyLossR", "v", s => num(s.dailyLossCapR, 4).toFixed(1)],
   ["setDailyLossPct", "v", s => num(s.dailyLossCapPct, 10).toFixed(1)], ["setMacroGuard", "c", s => s.macroNewsGuardEnabled !== false],
   ["setSleepGuard", "c", s => !!s.sleepGuardEnabled], ["setNightAlarm", "c", s => s.nightAlarmEnabled !== false], ["setSafeProfile", "c", s => !!s.safeProfileEnabled],
-  ["setC4Calm", "c", s => s.c4CalmRiskEnabled !== false], ["setNightStops", "c", s => s.nightStopsFrozen !== false],
+  ["setC4Calm", "c", s => s.c4CalmRiskEnabled !== false], ["setNightStops", "c", s => s.nightStopsFrozen !== false], ["setDecline", "c", s => s.declineRulesEnabled !== false],
   ["setFundingPnl", "c", s => s.fundingInPnlEnabled !== false], ["setAutoBoot", "c", s => s.autoRestartOnBoot !== false],
   ["setScanSec", "v", s => num(s.scanIntervalSec, 60)], ["setPcPort", "v", s => num(s.pcPort, 8765)], ["setWatchlist", "v", s => s.watchlistCsv || ""]
 ];
@@ -2569,7 +2578,7 @@ window.onChartData = function(jsonStr) {
       const trr = Number(sig.targetRr || 0.35);
       const rrEl = document.getElementById("csRrProfile");
       if (sig.strategy === "TURTLE_C4") {
-        rrEl.textContent = "🐢 C4 4H LONG (60д)";
+        rrEl.textContent = `🐢 C4 4H LONG (${Math.round((sig.maxHoldHours || 1440) / 24)}д)`;
         rrEl.className = "badge LONG";
       } else {
         rrEl.textContent = "📉 S1 SHORT TP 6R";
@@ -2583,9 +2592,9 @@ window.onChartData = function(jsonStr) {
       const eLblEl = document.getElementById("csEntryLbl"); if (eLblEl) eLblEl.textContent = "⚡ Ринок Вхід";
       const pLblEl = document.getElementById("csPyrLbl"); if (pLblEl) pLblEl.textContent = isS1C ? "🎯 TP 6.0R (0%)" : "🐢 Трейл вихід";
       document.getElementById("csMaker").textContent = fmtP(ePxC);
-      document.getElementById("csTp").textContent = (isS1C && Number(sig.tpPrice || 0) > 0) ? fmtP(sig.tpPrice) : "Don-10D Low";
+      document.getElementById("csTp").textContent = (isS1C && Number(sig.tpPrice || 0) > 0) ? fmtP(sig.tpPrice) : `Мін. ${c4TrailBars()}×4H`;
       document.getElementById("csSl").textContent = fmtP(sig.activeSlPrice > 0 ? sig.activeSlPrice : sig.slPrice);
-      document.getElementById("csTpReason").textContent = sig.tpReason || (isS1C ? "TP 6.0R + Трейл 2.6 ATR" : "БЕЗ ФІКС. TP • BE @ +2R • Don-10D Low");
+      document.getElementById("csTpReason").textContent = sig.tpReason || (isS1C ? "TP 6.0R + Трейл 2.6 ATR" : "БЕЗ ФІКС. TP • BE @ +2R • " + c4TrailText());
       document.getElementById("csSlReason").textContent = sig.slReason || "ATR";
       const gEl = document.getElementById("csRmGrade");
       gEl.textContent = sig.riskGrade || "B STANDARD";
@@ -3608,6 +3617,7 @@ function saveSettingsForm() {
     safeProfileEnabled: document.getElementById("setSafeProfile").checked,
     c4CalmRiskEnabled: document.getElementById("setC4Calm").checked,
     nightStopsFrozen: document.getElementById("setNightStops").checked,
+    declineRulesEnabled: document.getElementById("setDecline").checked,
     fundingInPnlEnabled: document.getElementById("setFundingPnl").checked,
     autoRestartOnBoot: document.getElementById("setAutoBoot").checked,
     scanIntervalSec: parseInt(document.getElementById("setScanSec").value, 10) || 60,
