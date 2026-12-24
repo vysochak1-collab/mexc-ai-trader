@@ -2,6 +2,7 @@ name: "Build & Release MEXC AI Trader APK"
 
 # The version is read from app/build.gradle.kts and the text from RELEASE_NOTES.md,
 # so this file does not have to be edited for a new version.
+# A new version can be uploaded as unpacked files or as the archive mexc-ai-trader-vXX.YY.zip itself.
 
 on:
   push:
@@ -22,6 +23,41 @@ jobs:
     steps:
       - name: "Checkout repository"
         uses: actions/checkout@v4
+
+      - name: "Unpack the program archive if it is newer than the files"
+        run: |
+          version_of() {
+            local major minor
+            major=$(sed -n 's/^val versionMajor *= *\([0-9][0-9]*\).*/\1/p' "$1")
+            minor=$(sed -n 's/^val versionMinor *= *\([0-9][0-9]*\).*/\1/p' "$1")
+            echo $(( ${major:-0} * 1000 + ${minor:-0} ))
+          }
+          BEST=0
+          if [ -f app/build.gradle.kts ]; then BEST=$(version_of app/build.gradle.kts); fi
+          ROOT=""
+          ARCHIVE=""
+          N=0
+          while IFS= read -r -d '' ZIP; do
+            N=$((N + 1))
+            DIR="$RUNNER_TEMP/archive$N"
+            mkdir -p "$DIR"
+            unzip -q -o "$ZIP" -d "$DIR" || [ $? -eq 1 ] || { echo "::error::Архів $ZIP пошкоджено, завантажте його ще раз"; exit 1; }
+            GRADLE=$(find "$DIR" -path '*/app/build.gradle.kts' | head -1)
+            if [ -z "$GRADLE" ]; then continue; fi
+            V=$(version_of "$GRADLE")
+            if [ "$V" -gt "$BEST" ]; then
+              BEST=$V
+              ROOT=$(dirname "$(dirname "$GRADLE")")
+              ARCHIVE=$ZIP
+            fi
+          done < <(find . -maxdepth 1 -name '*.zip' -print0)
+          if [ -n "$ROOT" ]; then
+            rm -rf app backtest pc-client
+            cp -a "$ROOT"/. .
+            echo "Збираю з архіву $ARCHIVE"
+          else
+            echo "Збираю з файлів репозиторію"
+          fi
 
       - name: "Read app version"
         id: ver
