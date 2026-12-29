@@ -1,4 +1,6 @@
-# Бектестер v28.16
+# Бектестер
+Крипто-частина: правила v28.16 (у v28.17–v28.20 не змінювалися). Акції: правила v28.19 (у v28.20 не змінювалися). Звіти: `звіти-v28.11-v28.17.md` (крипто), `звіт-v28.18.md`, `звіт-v28.19.md`, `звіт-v28.20.md` (акції).
+
 1. `export.py`: збирає CSV/Parquet у `real.bin`, `v1.bin`, `v2.bin`, `v3.bin` (шляхи на початку файла змініть під себе).
 2. `gcc -O3 -march=native sim.c -o sim -lm`
 3. Повний прогін 2021–2026 так, як торгує програма: `echo "test start=447072 end=499656 label=1 win1d=499 win1da=149 brstrict=1 vault=1 fundmk=1 hwmshift=1 spskip=2 s1risk=1.364 c4risk=.909 c4at=2.4 c4atmax=4.5 slpt=3 slky=1 slh0=0 slh1=8 sqzmin=3 brmin=2 trb=40 bdef=1 spsl=1 c4hold=720 s1x=2" | ./sim real.bin`
@@ -14,3 +16,5 @@
 10. `Parity.java` + `cmp.py`: звірка сигналів `sim.c` зі скомпільованим Kotlin-кодом програми.
 11. `app_loop/`: справжній код програми проходить ті самі роки зі штучним годинником (`prepare.py`, `AppInLoopTest.kt`); угоди порівнюються з `sim.c` (з `slipx=0`).
 12. Розбір угод: `feat.py` (ознаки на вході), `ana.py`, `path.py`, `spot.py`, `held.py`/`held2.py`. Папку з `real.bin` для `feat.py` задає змінна `BT`, в інших файлах змініть `W=`.
+13. Вкладка «Акції»: `stocks_data.py` збирає денні свічки акцій у `d.bin`, `stocks_reports.py` дати квартальних звітів у `rep.bin`, `gcc -O3 -o stocks stocks.c -lm`, далі `./stocks d.bin uni=1 seed=1` (акції S&P 500 по днях) або `uni=2` (усе, що є на MEXC). Без параметрів це правила v28.19, `rep=0 mshare=1 fshare=1` дає v28.18. Параметри: `lvl` вхід, `take`, `stop`, `rsimax`, `trend`, `atrmin`, `gap`, `maxd`, `slots`, `perday`, `size`, `cap`, `weak`, `rep` звіти, `many`, `few`, `mshare`, `fshare` розмір за кількістю акцій; для досліджень `be`, `tr` пересувати SL увечері (таблиця у звіті v28.20), `opt`; `trades=1` пише `trades.csv`, `daily=1` пише `equity.csv`. `reinvest.py` рахує реінвест з `trades.csv`. Таблиці у звітах v28.18 і v28.19. `StockParity.java` звіряє скомпільовані правила програми (`StockEngine.kt`) з `stocks.c` угода в угоду, разом зі звітами й розміром: симулятор запустити з `uni=2 armed=9999 slots=9999 perday=9999 cost=0 slip=0 trades=1`.
+14. «Ордерфлоу + BOS»: `gcc -O3 -march=native -o smc smc.c -lm`, `python3 smc_grid.py real.bin` (324 варіанти на 40 монетах). Правила описані на початку `smc.c`, формат даних інших ринків там само.

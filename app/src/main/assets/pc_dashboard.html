@@ -121,6 +121,7 @@
     <span class="badge" id="pcScan">Статус: --</span>
   </div>
 
+  <div id="pcStocks" style="margin-bottom:13px"></div>
   <div class="grid" id="pcSignalsGrid"></div>
 </div>
 
@@ -391,10 +392,11 @@ function buildMiniWidgetHtml(sig) {
       <span>🕒 <b style="color:#FBBF24">${sig.session}</b> • BTC r=${Number(sig.btcCorr24 || 0).toFixed(2)} • <b>${statusTag}</b></span>
     </div>
     <div style="font-size:13px;font-weight:700;margin-bottom:6px">Live ціна: ${fmtP(livePx)}</div>
+    <div data-act="copy" data-val="${Number(sig.marginUsdt || 0).toFixed(2)}" data-lbl="Маржа" style="cursor:pointer;color:#FBBF24;font-weight:900;font-size:18px;margin-bottom:6px">💰 ${sig.userEntered ? "Маржа" : "Ставити"}: $${Number(sig.marginUsdt || 0).toFixed(2)} 📋</div>
     <div data-act="copy" data-val="${Number(sig.positionSizeUsdt || 0).toFixed(2)}" data-lbl="Позиція" style="cursor:pointer;background:rgba(251,191,36,0.12);border:1px solid rgba(251,191,36,0.38);padding:6px 9px;border-radius:8px;margin-bottom:6px;font-family:monospace;font-size:11.5px">
       <div style="display:flex;justify-content:space-between;color:#FBBF24;font-weight:800">
         <span>⚖️ ${sig.aiLeverage || 5}x • ${sig.riskGrade || "B"}</span>
-        <span>Маржа $${Number(sig.marginUsdt || 0).toFixed(1)} | Поз $${Number(sig.positionSizeUsdt || 0).toFixed(1)} 📋</span>
+        <span>Позиція $${Number(sig.positionSizeUsdt || 0).toFixed(1)} 📋</span>
       </div>
       <div style="display:flex;justify-content:space-between;color:#94A3B8;margin-top:3px;font-size:10.5px">
         <span style="color:#FF5263">SL -$${Number(sig.riskUsdt || 0).toFixed(2)} (${Number(sig.riskPct || 0).toFixed(2)}%)</span>
@@ -504,6 +506,33 @@ function updateMiniWidgets(force = false) {
   }
 }
 
+/* v28.18: signals and positions of the "Акції" tab, read only: entries and exits are recorded on the phone */
+let lastStocksHash = "", seenStockIds = null;
+function renderPcStocks(force) {
+  const S = state && state.stocks, box = document.getElementById("pcStocks");
+  if (!box) return;
+  const all = (S && S.trades) || [];
+  const can = all.filter(t => t.canEnter), own = all.filter(t => t.own && !t.ownExitAt);
+  const ids = can.map(t => t.id);
+  if (seenStockIds === null) seenStockIds = new Set(ids);
+  ids.filter(i => !seenStockIds.has(i)).forEach(i => { seenStockIds.add(i); playPcChime("sniper"); });
+  const px = (v, t) => Number(v || 0).toFixed(Math.max(2, Number(t.scale || 2)));
+  const usd = v => (Number(v || 0) < 0 ? "−$" : "$") + Math.abs(Number(v || 0)).toFixed(2);
+  const lvl = (l, v, c, t) => `<div class="lvl" data-act="copy" data-val="${px(v, t)}" data-lbl="${l}"><span>${l}</span><b style="color:${c}">${px(v, t)} 📋</b></div>`;
+  const head = (t, right) => `<div style="display:flex;justify-content:space-between;align-items:center"><div><b style="font-size:16px">${t.ticker}</b> <span class="badge ${t.side > 0 ? "LONG" : "SHORT"}">${t.side > 0 ? "LONG" : "SHORT"} ${t.leverage}x</span></div>${right}</div>`;
+  const html = can.map(t => `<div class="card sig-card ${t.side > 0 ? "LONG" : "SHORT"}">${head(t, `<b>${Number(t.price) > 0 ? px(t.price, t) : ""}</b>`)}
+      <div class="lvl" style="border-color:rgba(251,191,36,0.38);background:rgba(251,191,36,0.14)" data-act="copy" data-val="${Number(t.marginUsd || 0).toFixed(2)}" data-lbl="Маржа USDT"><span style="color:var(--amber);font-weight:800">💰 Ставити (маржа)</span><b style="color:var(--amber);font-size:17px">${usd(t.marginUsd)} 📋</b></div>
+      ${lvl("⚡ РИНОК", t.entry, "var(--blue)", t)}${lvl("🛑 SL", t.stop, "var(--red)", t)}${lvl("🎯 TP", t.take, "var(--green)", t)}
+      <div style="margin-top:7px;color:var(--muted);font-size:12px">Вхід ${t.side > 0 ? "не дорожче" : "не дешевше"} ${px(t.validTo, t)}, позиція ${usd(t.sizeUsd)}, на стопі −${usd(t.riskUsd)}</div>
+      <button class="btn-mexc" style="width:100%;margin-top:10px" data-act="mexc" data-mexc="${t.symbol}">🚀 MEXC</button></div>`).join("") +
+    own.map(t => { const c = Number(t.ownPct || 0) >= 0 ? "var(--green)" : "var(--red)", ask = Number(t.closeAsked || 0) > 0 && Number(t.closeAsked) >= Number(t.exitDay || 0);
+      return `<div class="card sig-card ACTIVE_USER ${t.side > 0 ? "LONG" : "SHORT"}">${head(t, `<b style="color:${c}">${Number(t.ownPct || 0).toFixed(2)}% (${usd(t.ownUsd)})</b>`)}
+      ${ask ? `<div style="margin-top:8px;padding:8px 10px;border-radius:9px;border:1px solid var(--red);color:var(--red);font-weight:800">🔔 За правилами угода закінчилась: закрий позицію</div>` : `<div style="margin-top:8px;font-size:12.5px;line-height:1.45"><b>${(t.guide || {}).title || ""}</b><br>${(t.guide || {}).way || ""}${(t.guide || {}).evening ? `<br>🌙 ${t.guide.evening}` : ""}</div>`}
+      ${lvl("Зараз", t.price, "var(--text)", t)}${lvl("🛑 SL", t.ownStop, "var(--red)", t)}${lvl("🎯 TP", t.ownTake, "var(--green)", t)}</div>`; }).join("");
+  const full = html ? `<div style="font-weight:800;margin:0 0 8px">📈 Акції <span style="color:var(--muted);font-weight:600;font-size:12px">Вхід і вихід записуй на телефоні, вкладка «Акції»</span></div><div class="grid">${html}</div>` : "";
+  if (force || full !== lastStocksHash) { lastStocksHash = full; box.innerHTML = full; }
+}
+
 function renderDashboard(force = false) {
   if (!state) return;
   if (isMiniMode) { updateMiniWidgets(force); return; }
@@ -579,6 +608,7 @@ function renderDashboard(force = false) {
   document.getElementById("pcScan").textContent = state.lastScanStatus || "--";
 
   if (!pointerActive || force) {
+    renderPcStocks(force);
     const sigs = (state.signals || []).slice(0, 18);
     const gridHash = exCodePc + "#" + sigs.map(s => `${s.id}:${s.status}:${s.makerFilled}:${s.userEntered}:${s.aiLeverage}:${Number(s.positionSizeUsdt||0).toFixed(1)}:${fmtP(s.livePrice)}:${Number(s.livePnlPct||0).toFixed(2)}:${fmtP(s.tp1Price)}:${fmtP(s.tp2Price)}:${s.pyramid1AlertSent}:${s.pyramid2AlertSent}:${s.pyramidTriggered}:${s.pyramid2Triggered}:${s.tradeAdvisory||""}:${s.entryTimingStatus||""}:${s.entryTimingLabel||""}`).join("|");
     if (force || gridHash !== lastGridHash) {
@@ -612,8 +642,12 @@ function renderDashboard(force = false) {
             <span class="badge">🔗 BTC r=${Math.max(Number(s.btcCorr24 || 0), Number(s.btcCorr72 || 0)).toFixed(2)} • β-${Number(s.btcBetaDown || s.btcBeta24 || 1).toFixed(1)}</span>
             <span class="badge">OI ${Number(s.oiDeltaPct || 0) >= 0 ? "+" : ""}${Number(s.oiDeltaPct || 0).toFixed(1)}%</span>
           </div>
+          <div class="lvl" style="border-color:rgba(251,191,36,0.38);background:rgba(251,191,36,0.14)" data-act="copy" data-val="${Number(s.marginUsdt || 0).toFixed(2)}" data-lbl="Маржа USDT">
+            <span style="color:var(--amber);font-weight:800">💰 ${s.userEntered ? "Маржа угоди" : "Ставити (маржа)"}</span>
+            <b style="color:var(--amber);font-size:17px">$${Number(s.marginUsdt || 0).toFixed(2)} 📋</b>
+          </div>
           <div class="lvl" style="border-color:rgba(251,191,36,0.38);background:rgba(251,191,36,0.08)" data-act="copy" data-val="${Number(s.positionSizeUsdt || 0).toFixed(2)}" data-lbl="Позиція USDT">
-            <span style="color:var(--amber)">⚖️ <b>${s.aiLeverage || 5}x</b> • ${s.riskGrade || "B"} • Маржа $${Number(s.marginUsdt || 0).toFixed(2)}</span>
+            <span style="color:var(--amber)">⚖️ <b>${s.aiLeverage || 5}x</b> • ${s.riskGrade || "B"}</span>
             <b style="color:var(--blue)">Поз $${Number(s.positionSizeUsdt || 0).toFixed(1)} 📋</b>
           </div>
           <div style="display:flex;justify-content:space-between;font-size:11px;font-family:monospace;margin-top:4px;padding:0 4px">

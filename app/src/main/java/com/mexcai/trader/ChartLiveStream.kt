@@ -44,6 +44,7 @@ class ChartLiveStream(
     @Volatile private var currentSymbol: String = ""
     @Volatile private var currentExchange: String = ExchangeConfig.MEXC
     @Volatile private var connectedExchange: String = ExchangeConfig.MEXC
+    @Volatile private var onlyThere: Boolean = false
     @Volatile private var socket: WebSocket? = null
     @Volatile private var lastMsgMs: Long = 0L
     @Volatile private var lastEmitMs: Long = 0L
@@ -51,7 +52,8 @@ class ChartLiveStream(
     private var pingTask: ScheduledFuture<*>? = null
     private var reconnectTask: ScheduledFuture<*>? = null
 
-    fun subscribe(symbol: String, exchange: String = AppRuntime.activeExchange()) {
+    /** [onlyThere]: a stock contract exists on this exchange alone (v28.20), so no backup exchange is tried and the choice of the exchange for crypto does not matter. */
+    fun subscribe(symbol: String, exchange: String = AppRuntime.activeExchange(), onlyThere: Boolean = false) {
         val norm = symbol.trim().uppercase(Locale.US).replace("_", "")
         val normEx = ExchangeConfig.normalize(exchange)
         if (!norm.endsWith("USDT")) return
@@ -63,6 +65,7 @@ class ChartLiveStream(
             }
             currentSymbol = norm
             currentExchange = normEx
+            this.onlyThere = onlyThere
             active.set(true)
             primaryFails.set(0)
             lastEmitMs = 0L
@@ -123,7 +126,7 @@ class ChartLiveStream(
         reconnectTask?.cancel(false)
 
         val fails = primaryFails.get()
-        val targetEx = if (fails >= 2 && (fails % 4 != 0)) {
+        val targetEx = if (!onlyThere && fails >= 2 && (fails % 4 != 0)) {
             if (primaryEx == ExchangeConfig.BINANCE) ExchangeConfig.BYBIT else ExchangeConfig.BINANCE
         } else {
             primaryEx
@@ -181,7 +184,7 @@ class ChartLiveStream(
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
-                if (webSocket !== socket || !active.get() || currentSymbol != targetSym || AppRuntime.activeExchange() != primaryEx) return
+                if (webSocket !== socket || !active.get() || currentSymbol != targetSym || !onlyThere && AppRuntime.activeExchange() != primaryEx) return
                 val now = System.currentTimeMillis()
                 lastMsgMs = now
                 try {

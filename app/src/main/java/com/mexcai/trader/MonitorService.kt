@@ -36,6 +36,7 @@ class MonitorService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var trackerJob: Job? = null
     private var scanJob: Job? = null
+    private var stockJob: Job? = null
     private var pcServer: PcBridgeServer? = null
     private var wsClient: MexcWebSocketClient? = null
     private var wakeLock: PowerManager.WakeLock? = null
@@ -161,6 +162,8 @@ class MonitorService : Service() {
         trackerJob = scope.launch {
             while (isActive && AppRuntime.scannerRunning.get()) {
                 val wsOnline = wsClient?.isConnected() == true
+                // v28.20: renewed here as well, so a stream that is down for more than 12 hours does not let the phone fall asleep
+                acquireWakeLockSafe()
                 try {
                     if (wsOnline) {
                         runLowPowerHousekeeping(reconcileCandles = !startupReconciled)
@@ -170,6 +173,15 @@ class MonitorService : Service() {
                 } catch (_: Exception) {
                 }
                 delay(if (wsClient?.isConnected() == true) 60_000L else 15_000L)
+            }
+        }
+
+        // v28.18: the "Акції" tab lives in its own loop, a slow crypto scan does not delay it and the other way round
+        stockJob?.cancel()
+        stockJob = scope.launch {
+            while (isActive && AppRuntime.scannerRunning.get()) {
+                val wait = try { AppRuntime.stocks.step() } catch (_: Exception) { 30_000L }
+                delay(wait.coerceIn(3_000L, 60_000L))
             }
         }
 
@@ -1442,6 +1454,8 @@ class MonitorService : Service() {
         wsClient?.stop()
         trackerJob?.cancel()
         scanJob?.cancel()
+        stockJob?.cancel()
+        AppRuntime.stocks.stopped()
         pcServer?.stop()
         AppRuntime.lastScanStatus = "Сканер зупинено"
         AppRuntime.notifyListeners()
@@ -1473,6 +1487,7 @@ class MonitorService : Service() {
             nm.createNotificationChannel(fgChan)
             nm.createNotificationChannel(sniperChan)
             nm.createNotificationChannel(stdChan)
+            nm.createNotificationChannel(NotificationChannel(CH_STOCK_LIVE, "Акції: супровід відкритої позиції", NotificationManager.IMPORTANCE_LOW))
             NightAlarm.ensureChannel(this)
         }
     }
@@ -1503,11 +1518,10 @@ class MonitorService : Service() {
             this, s.id.hashCode(), openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val marginStr = String.format(Locale.US, "%.1f", s.marginUsdt)
-        val sizeStr = String.format(Locale.US, "%.0f", s.positionSizeUsdt)
         val engTag = RiskManager.engineShortTag(s.strategy)
         val tpTxt = if (s.tpPrice > 0.0) " • TP ${PriceFmt.fmt(s.tpPrice)}" else ""
-        val text = "${if (s.entryTimingStatus == "PLACE_NOW") "🎯 Вхід зараз" else "Вхід"} ≈ ${PriceFmt.fmt(s.makerEntryPrice)} • SL ${PriceFmt.fmt(s.effectiveSlPrice())}$tpTxt\nМаржа $$marginStr • Позиція $$sizeStr\nВихід: ${s.tpReason}"
+        // The first line is all that a collapsed notification shows, so it says how much money to put
+        val text = "💰 Маржа ${s.stakeText()} = позиція ${PriceFmt.usd(s.positionSizeUsdt)}\n${if (s.entryTimingStatus == "PLACE_NOW") "🎯 Вхід зараз" else "Вхід"} ≈ ${PriceFmt.fmt(s.makerEntryPrice)} • SL ${PriceFmt.fmt(s.effectiveSlPrice())}$tpTxt\nРизик ${PriceFmt.usd(s.riskUsdt)} • Вихід: ${s.tpReason}"
         // The tested entry is valid for 90 min after the 4H close, then the notification disappears by itself
         val entryWindowEndMs = NightAlarm.entryValidUntil(s.createdAt)
         val notif = NotificationCompat.Builder(this, CH_SIGNALS)
@@ -1585,6 +1599,7 @@ class MonitorService : Service() {
         const val CH_FOREGROUND = "mexc_ai_fg"
         const val CH_SIGNALS = "mexc_ai_signals"
         const val CH_SIGNALS_STD = "mexc_ai_signals_std"
+        const val CH_STOCK_LIVE = "mexc_ai_stock_live"
         const val FG_NOTIF_ID = 1001
         const val ACTION_START = "com.mexcai.trader.START"
         const val ACTION_STOP = "com.mexcai.trader.STOP"

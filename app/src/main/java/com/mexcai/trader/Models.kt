@@ -128,6 +128,12 @@ object PriceFmt {
     }
 
     fun fmt(p: Double): String = String.format(Locale.US, "%.${decimals(p)}f", if (p.isFinite()) p else 0.0)
+
+    /** Money: cents matter for small sums only. */
+    fun usd(v: Double): String {
+        val x = if (v.isFinite()) v else 0.0
+        return String.format(Locale.US, if (kotlin.math.abs(x) >= 1000.0) "$%.0f" else "$%.2f", x)
+    }
 }
 
 object AssetFilter {
@@ -351,6 +357,12 @@ data class SignalRecord(
 ) {
     fun effectiveBtcCorr(): Double = maxOf(btcCorr24, btcCorr72)
     fun effectiveSlPrice(): Double = if (activeSlPrice > 0.0) activeSlPrice else slPrice
+
+    /** What to type on the exchange: the margin in dollars and the leverage. Empty until the size is known. */
+    fun stakeText(): String = if (marginUsdt > 0.0) "${PriceFmt.usd(marginUsdt)} × ${aiLeverage}x" else ""
+
+    /** The trade is not opened by the user yet and the tested 90 minutes for the entry are not over. */
+    fun entryIsOpen(): Boolean = !userEntered && status == "TRACKING" && entryTimingStatus != "CHASE_GUARD"
 
     fun canonicalEngine(): String = when (strategy) {
         "S1_SHORT", "S1_4H_SQUEEZE" -> "S1_SHORT"

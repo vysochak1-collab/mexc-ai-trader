@@ -14,6 +14,9 @@ import android.os.IBinder
 import android.os.Looper
 import android.provider.Settings
 import android.util.TypedValue
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -36,6 +39,7 @@ class FloatingSignalService : Service() {
     private var titleText: TextView? = null
     private var metaText: TextView? = null
     private var livePriceText: TextView? = null
+    private var marginRow: TextView? = null
     private var riskRow: TextView? = null
     private var entryRow: TextView? = null
     private var tp1Row: TextView? = null
@@ -51,6 +55,8 @@ class FloatingSignalService : Service() {
     private var toggleBtn: TextView? = null
 
     private var currentSignal: SignalRecord? = null
+    /** v28.20: set instead of [currentSignal] while a stock is on the screen. */
+    private var currentStock: StockTrade? = null
 
     private val stateListener: () -> Unit = {
         mainHandler.post { refreshOverlayData() }
@@ -137,6 +143,8 @@ class FloatingSignalService : Service() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, 0, dp(8), 0)
+            // With a large phone font the name wraps to the next line; before, the buttons were pushed off the screen
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
 
         toggleBtn = TextView(this).apply {
@@ -225,22 +233,34 @@ class FloatingSignalService : Service() {
             setPadding(0, dp(3), 0, dp(5))
         }
 
-        riskRow = makeCopyableRow("#FBBF24") {
+        // v28.17: the sum to put stands on a row of its own; it was lost in the middle of a long line
+        marginRow = makeCopyableRow("#FBBF24") {
+            currentStock?.let { copyText(String.format(Locale.US, "%.2f", it.marginUsd), "Маржа (USDT)") }
+            currentSignal?.let { if (it.marginUsdt > 0.0) copyText(String.format(Locale.US, "%.2f", it.marginUsdt), "Маржа (USDT)") }
+        }.apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        riskRow = makeCopyableRow("#E2E8F0") {
+            currentStock?.let { copyText(String.format(Locale.US, "%.2f", it.sizeUsd), "Розмір позиції (USDT)") }
             currentSignal?.let {
                 val sz = String.format(Locale.US, "%.2f", it.positionSizeUsdt)
                 copyText(sz, "Розмір позиції (USDT)")
             }
         }
         entryRow = makeCopyableRow("#38BDF8") {
+            currentStock?.let { copyText(StockFmt.px(if (it.own) it.ownEntry else it.entry, it.scale), "Вхід") }
             currentSignal?.let { copyText(fmtPrice(it.makerEntryPrice), "Вхід") }
         }
         tp1Row = makeCopyableRow("#FBBF24") {
+            currentStock?.let { if (it.exitLevel > 0.0) copyText(StockFmt.px(it.exitLevel, it.scale), "Вечірній рівень") }
             currentSignal?.let { if (it.tp1Price > 0.0) copyText(fmtPrice(it.tp1Price), "TP1") }
         }.apply { visibility = View.GONE }
         tp2Row = makeCopyableRow("#38BDF8") {
             currentSignal?.let { if (it.tp2Price > 0.0) copyText(fmtPrice(it.tp2Price), "TP2") }
         }.apply { visibility = View.GONE }
         tpRow = makeCopyableRow("#00E676") {
+            currentStock?.let { copyText(StockFmt.px(if (it.own) it.ownTake else it.take, it.scale), "Take Profit") }
             currentSignal?.let {
                 // Turtle-C4 has no fixed take profit; copying "0" as one was misleading
                 if (it.tpPrice > 0.0) copyText(fmtPrice(it.tpPrice), "Take Profit")
@@ -248,6 +268,7 @@ class FloatingSignalService : Service() {
             }
         }
         slRow = makeCopyableRow("#F87171") {
+            currentStock?.let { copyText(StockFmt.px(if (it.own) it.ownStop else it.stop, it.scale), "Stop Loss") }
             currentSignal?.let { copyText(fmtPrice(it.effectiveSlPrice()), "Stop Loss") }
         }
 
@@ -301,6 +322,7 @@ class FloatingSignalService : Service() {
                 marginEnd = dp(6)
             }
             setOnClickListener {
+                currentStock?.let { t -> stockAction { AppRuntime.stocks.confirmEntry(t.id, 0.0) } }
                 val sig = currentSignal ?: return@setOnClickListener
                 val live = if (ExchangeConfig.normalize(sig.exchange) == AppRuntime.activeExchange()) (AppRuntime.getTicker(sig.symbol)?.lastPrice ?: sig.entryPrice) else sig.entryPrice
                 AppRuntime.ioExecutor.execute {
@@ -334,6 +356,7 @@ class FloatingSignalService : Service() {
             background = roundedBg("#EF4444", "#F87171", 9)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             setOnClickListener {
+                currentStock?.let { t -> stockAction { AppRuntime.stocks.confirmExit(t.id, 0.0) } }
                 val sig = currentSignal ?: return@setOnClickListener
                 val live = if (ExchangeConfig.normalize(sig.exchange) == AppRuntime.activeExchange()) (AppRuntime.getTicker(sig.symbol)?.lastPrice ?: sig.entryPrice) else sig.entryPrice
                 AppRuntime.ioExecutor.execute {
@@ -357,12 +380,13 @@ class FloatingSignalService : Service() {
 
         body.addView(metaText)
         body.addView(livePriceText)
+        body.addView(marginRow)
         body.addView(riskRow)
         body.addView(entryRow)
-        body.addView(tp1Row)
-        body.addView(tp2Row)
         body.addView(tpRow)
         body.addView(slRow)
+        body.addView(tp1Row)
+        body.addView(tp2Row)
         body.addView(partialTpBtn)
         body.addView(btnRow)
 
@@ -441,15 +465,105 @@ class FloatingSignalService : Service() {
         }
     }
 
+    /** The answer of the "Акції" tab is shown over the exchange, and the widget is renewed at once. The desk takes a fresh price by itself. */
+    private fun stockAction(action: () -> String) {
+        AppRuntime.ioExecutor.execute {
+            val msg = try { action() } catch (e: Exception) { "Помилка: ${e.message}" }
+            mainHandler.post {
+                if (msg.isNotBlank()) Toast.makeText(this@FloatingSignalService, msg, Toast.LENGTH_LONG).show()
+                refreshOverlayData()
+            }
+        }
+    }
+
+    private fun showPager() {
+        val (at, total) = AppRuntime.getOverlayPositionInfo()
+        pagerTxt?.text = "$at/$total"
+        val v = if (total > 1) View.VISIBLE else View.GONE
+        prevBtn?.visibility = v
+        pagerTxt?.visibility = v
+        nextBtn?.visibility = v
+    }
+
+    /** The second line has its own colour. */
+    private fun twoLines(first: String, second: String, colorHex: String): CharSequence = SpannableStringBuilder(first).apply {
+        if (second.isNotEmpty()) {
+            append("\n")
+            append(second, ForegroundColorSpan(Color.parseColor(colorHex)), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+
+    private fun showButtons(enter: Boolean, exit: Boolean) {
+        enterBtn?.visibility = if (enter) View.VISIBLE else View.GONE
+        exitBtn?.visibility = if (exit) View.VISIBLE else View.GONE
+        (enterBtn?.layoutParams as? LinearLayout.LayoutParams)?.marginEnd = if (exit) dp(6) else 0
+    }
+
+    /** v28.20: a stock, signal or open position, in the same rows as a crypto signal. */
+    private fun showStock(t: StockTrade) {
+        val desk = AppRuntime.stocks
+        val now = System.currentTimeMillis()
+        val live = desk.priceOf(t.symbol)
+        val p = { v: Double -> StockFmt.px(v, t.scale) }
+        val base = if (t.own) t.ownEntry else t.entry
+        val late = !t.own && live > 0.0 && t.side * (live - t.validTo) > 0.0
+        val g = if (t.ownOpen) desk.guide(t, live, now) else null
+
+        titleText?.text = twoLines("${t.ticker} ${StockTexts.dirMark(t.side)} ${t.leverage}x", "💰 ${if (t.own) "Маржа" else "Ставити"} ${PriceFmt.usd(t.marginUsd)}", "#FBBF24")
+        metaText?.text = if (g != null) {
+            val tone = when (g.code) { StockGuide.CLOSE, StockGuide.CHECK, StockGuide.NEAR_STOP -> "#F87171"; StockGuide.NEAR_TAKE -> "#FBBF24"; else -> "#00E676" }
+            twoLines("📈 АКЦІЇ MEXC • ✅ В УГОДІ, ${if (g.held == 0) "день входу" else "сесія ${g.held} з ${StockEngine.MAX_SESSIONS}"}", g.title, tone)
+        } else {
+            twoLines("📈 АКЦІЇ MEXC • ${t.name.ifBlank { t.symbol.removeSuffix("_USDT") }}",
+                if (late) "⛔ Не доганяй: чекай повернення до ${p(t.validTo)}" else "⚡ РИНКОВИЙ ВХІД ЗАРАЗ, до ${StockTexts.time(t.validUntil)}", if (late) "#F87171" else "#00E676")
+        }
+
+        val pct = if (live <= 0.0) 0.0 else if (t.own) t.ownPct(live) else t.side * (live / base - 1.0) * 100.0
+        livePriceText?.text = when {
+            !AppRuntime.scannerRunning.get() -> "⚠️ Сканер вимкнено: ціна не оновлюється"
+            live <= 0.0 -> "Live: немає ціни"
+            t.own -> "Live: ${p(live)}  (${StockTexts.pct2(pct)} • ${if (pct >= 0.0) "+" else "-"}${PriceFmt.usd(abs(t.ownUsd(live)))})"
+            else -> "Live: ${p(live)}  (${StockTexts.pct2(pct)})"
+        }
+        livePriceText?.setTextColor(Color.parseColor(if (late || !AppRuntime.scannerRunning.get()) "#FBBF24" else if (pct >= 0.0) "#00E676" else "#F87171"))
+
+        marginRow?.visibility = View.VISIBLE
+        marginRow?.text = "💰 Маржа: ${PriceFmt.usd(t.marginUsd)}  📋"
+        riskRow?.text = "⚖️ ${t.leverage}x | Позиція ${PriceFmt.usd(t.sizeUsd)} | ${StockTexts.qty(t)}  📋" + if (t.tooSmall) "\n⚠️ Менше за мінімальний ордер" else ""
+        entryRow?.text = if (t.own) "⚡ Вхід: ${p(t.ownEntry)}  📋"
+            else "⚡ РИНОК: ${p(t.entry)}, ${if (t.side > 0) "не дорожче" else "не дешевше"} ${p(t.validTo)}  📋"
+        val stop = if (t.own) t.ownStop else t.stop
+        val take = if (t.own) t.ownTake else t.take
+        fun money(price: Double) = if (t.own) t.ownUsd(price) else t.sizeUsd * t.side * (price / base - 1.0)
+        tpRow?.text = "🎯 TP (лімітка): ${p(take)}  +${PriceFmt.usd(abs(money(take)))}  📋"
+        slRow?.text = "🛑 SL (Stop-Market): ${p(stop)}  -${PriceFmt.usd(abs(money(stop)))}  📋"
+        tp1Row?.visibility = if (g != null && g.eveningShort.isNotBlank()) View.VISIBLE else View.GONE
+        tp1Row?.text = "🌙 ${g?.eveningShort.orEmpty()}" + if (t.exitLevel > 0.0) "  📋" else ""
+        tp2Row?.visibility = View.GONE
+        partialTpBtn?.visibility = View.GONE
+        showButtons(enter = !t.own, exit = t.own)
+    }
+
     private fun refreshOverlayData() {
-        val sig = AppRuntime.getTopSignalForOverlay()
+        val item = AppRuntime.getOverlayItem()
+        val sig = item?.signal
         currentSignal = sig
+        currentStock = item?.stock
+        showPager()
+        // Nothing to show: no empty rows and no buttons that would do nothing
+        val rows = if (item == null) View.GONE else View.VISIBLE
+        tpRow?.visibility = rows
+        slRow?.visibility = rows
+        item?.stock?.let { showStock(it); return }
+        showButtons(enter = sig != null, exit = sig != null)
         if (sig == null) {
             titleText?.text = "⚡ ${ExchangeConfig.displayName(AppRuntime.activeExchange())} AI • Очікування"
             metaText?.text = "Сесія: ${AppRuntime.brain.detectCurrentSession()}"
             livePriceText?.text = "Активних сигналів поки немає"
+            livePriceText?.setTextColor(Color.parseColor("#E2E8F0"))
+            marginRow?.visibility = View.GONE
             riskRow?.text = "Депозит: $${String.format(Locale.US, "%.0f", AppRuntime.prefs.load().depositUsdt)} • Очікування"
-            entryRow?.text = "Запустіть сканер у додатку"
+            entryRow?.text = if (AppRuntime.scannerRunning.get()) AppRuntime.stocks.waitText().ifBlank { "Сканер працює, чекаю на сигнал" } else "Запустіть сканер у додатку"
             tp1Row?.visibility = View.GONE
             tp2Row?.visibility = View.GONE
             partialTpBtn?.visibility = View.GONE
@@ -476,7 +590,9 @@ class FloatingSignalService : Service() {
         } else sig
         currentSignal = sized
 
-        titleText?.text = "${sized.symbol} $dirTag ${sized.aiLeverage}x (${sized.canonicalEngine()})"
+        // Two lines: the second one is the sum to put, seen in the collapsed widget as well
+        val stake = if (sized.marginUsdt > 0.0) "💰 ${if (sized.entryIsOpen()) "Ставити" else "Маржа"} ${PriceFmt.usd(sized.marginUsdt)}" else ""
+        titleText?.text = twoLines("${sized.symbol} $dirTag ${sized.aiLeverage}x", stake, "#FBBF24")
 
         val statusBadge = when {
             sized.userEntered -> "✅ В УГОДІ"
@@ -499,7 +615,6 @@ class FloatingSignalService : Service() {
         livePriceText?.text = "Live: ${fmtPrice(live)}  (${sign}${String.format(Locale.US, "%.2f", pnlPct)}% • ${uSign}$${String.format(Locale.US, "%.2f", kotlin.math.abs(pnlUsdt))})"
         livePriceText?.setTextColor(Color.parseColor(if (pnlPct >= 0) "#00E676" else "#F87171"))
 
-        val mStr = String.format(Locale.US, "%.2f", sized.marginUsdt)
         val sStr = String.format(Locale.US, "%.1f", sized.positionSizeUsdt)
         val rkStr = String.format(Locale.US, "%.2f", sized.riskUsdt)
         val totalQty = sized.positionQty.coerceAtLeast(0.0)
@@ -509,7 +624,9 @@ class FloatingSignalService : Service() {
             q >= 1.0 -> String.format(Locale.US, "%.3f", q)
             else -> String.format(Locale.US, "%.4f", q)
         }
-        riskRow?.text = "⚖️ ${sized.aiLeverage}x | Маржа $$mStr | Поз $$sStr | ${fmtQ(totalQty)} шт | SL -$$rkStr 📋"
+        marginRow?.visibility = if (sized.marginUsdt > 0.0) View.VISIBLE else View.GONE
+        marginRow?.text = "💰 Маржа: $${String.format(Locale.US, "%.2f", sized.marginUsdt)}  📋"
+        riskRow?.text = "⚖️ ${sized.aiLeverage}x | Позиція $$sStr | ${fmtQ(totalQty)} шт | SL -$$rkStr 📋"
         entryRow?.text = "${if (sized.marketEntry) "⚡ РИНОК (${ExchangeConfig.takerFeeLabel(sized.exchange, sized.symbol)})" else "💰 ЛІМІТКА (0%)"}: ${fmtPrice(sized.makerEntryPrice)}  📋"
         tp1Row?.visibility = View.GONE
         tp2Row?.visibility = View.GONE
@@ -531,12 +648,6 @@ class FloatingSignalService : Service() {
             "🐢 БЕЗ TP • BE @ +2.0R • Трейл: мін. ${AppRuntime.spotBarbell.c4TrailBars}×4H"
         }
         tpRow?.text = exitTxt
-        val (pIdx, pTot) = AppRuntime.getOverlayPositionInfo()
-        pagerTxt?.text = "$pIdx/$pTot"
-        val showNav = pTot > 1
-        prevBtn?.visibility = if (showNav) View.VISIBLE else View.GONE
-        pagerTxt?.visibility = if (showNav) View.VISIBLE else View.GONE
-        nextBtn?.visibility = if (showNav) View.VISIBLE else View.GONE
         val slTag = when {
             sized.trailingSlActive -> "SL (📈 Трейл)"
             sized.slMovedToBe -> "SL (БУ)"

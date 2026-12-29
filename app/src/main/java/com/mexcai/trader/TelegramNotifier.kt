@@ -151,6 +151,7 @@ class TelegramNotifier {
             append("<b>✅ ПІДТВЕРДЖЕНО ВХІД: ${s.symbol} (${s.direction})</b>\n")
             append("🎯 Двигун: <code>${s.canonicalEngine()}</code> | 🕒 ${s.session}\n")
             append("💵 Ціна входу: <code>${fmtPrice(s.userEntryPrice)}</code>\n")
+            if (s.marginUsdt > 0.0) append("💰 Маржа: <code>$${fmt(s.marginUsdt, 2)}</code> × ${s.aiLeverage}x = позиція <code>$${fmt(s.positionSizeUsdt, 2)}</code>\n")
             append("🛑 SL: <code>${fmtPrice(s.effectiveSlPrice())}</code> | Ризик: <b>-$${fmt(s.riskUsdt, 2)}</b> (${fmt(s.riskPct, 2)}%)")
         }
         sendHtml(settings, msg)

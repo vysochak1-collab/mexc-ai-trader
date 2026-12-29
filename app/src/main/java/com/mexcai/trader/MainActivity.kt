@@ -39,6 +39,36 @@ class MainActivity : AppCompatActivity() {
     private var chartLiveStream: ChartLiveStream? = null
     @Volatile private var chartTabVisible: Boolean = false
     @Volatile private var lastChartWsPushMs: Long = 0L
+    @Volatile private var chartSymbol: String = ""
+
+    /** The live price of the chart. v28.20: a stock contract exists on MEXC only, whatever exchange is chosen for the coins. */
+    private fun streamChart(symbol: String) {
+        val norm = symbol.uppercase(Locale.US).replace("_", "")
+        val stock = AppRuntime.stocks.chartOf(norm) != null
+        chartSymbol = norm
+        // Bybit refuses the whole subscription of the scanner when it does not know one name in it
+        AppRuntime.activeChartSymbol = if (stock && AppRuntime.activeExchange() != ExchangeConfig.MEXC) "" else norm
+        chartLiveStream?.subscribe(norm, if (stock) ExchangeConfig.MEXC else AppRuntime.activeExchange(), onlyThere = stock)
+    }
+
+    /** v28.20: candles of a stock contract. The entry, the stop and the take the page draws from the "Акції" tab itself, so they are always the present ones. */
+    private fun loadStockChart(stock: StockDesk.StockChart, norm: String, interval: String) {
+        val minutes = when (interval) { "15m" -> 15; "4h" -> 240; "1d" -> 1_440; else -> 60 }
+        val candles = AppRuntime.stocks.chartCandles(stock.symbol, minutes)
+        val tick = AppRuntime.stocks.freshTick(stock.symbol)
+        sendJsEvent("onChartData", JSONObject().apply {
+            put("ok", candles.isNotEmpty())
+            if (candles.isEmpty()) put("error", "MEXC не віддала свічки ${stock.ticker}")
+            put("symbol", norm)
+            put("interval", interval)
+            put("stock", stock.symbol)
+            put("ticker", stock.ticker)
+            put("scale", stock.scale)
+            put("candles", JSONArray().also { a -> candles.forEach { a.put(it.toJson()) } })
+            put("livePrice", tick?.price ?: candles.lastOrNull()?.close ?: 0.0)
+            put("change24hPct", (tick?.change24h ?: 0.0) * 100.0)
+        }.toString())
+    }
 
     private val stateListener: () -> Unit = {
         runOnUiThread { pushStateToJs() }
@@ -139,6 +169,7 @@ class MainActivity : AppCompatActivity() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     pushStateToJs()
+                    openRequestedTab(intent)
                 }
             }
             addJavascriptInterface(AndroidBridge(), "AndroidBridge")
@@ -151,6 +182,23 @@ class MainActivity : AppCompatActivity() {
         AppRuntime.chartTickListeners.add(chartTickListener)
         // v28.12: look for a new version when the app is opened, also when the scanner is off
         AppRuntime.ioExecutor.execute { AppRuntime.checkForUpdate(force = false) }
+    }
+
+    /** A notification of the "Акції" tab opens that tab, also when the app is already running. */
+    private fun openRequestedTab(from: Intent?) {
+        val tab = from?.getStringExtra(EXTRA_TAB) ?: return
+        from.removeExtra(EXTRA_TAB)
+        if (tab != "stocks") return
+        try {
+            webView?.evaluateJavascript("if(window.goTab){goTab('stocks');}", null)
+        } catch (_: Exception) {
+        }
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        openRequestedTab(intent)
     }
 
     private fun requestInitialPermissions() {
@@ -192,11 +240,9 @@ class MainActivity : AppCompatActivity() {
         AppRuntime.ioExecutor.execute {
             AppRuntime.checkAndApplyMonthlyHwmCompound()
             AppRuntime.checkAndApplyAnnualVaultTransfer()
+            AppRuntime.stocks.settle()
         }
-        val sym = AppRuntime.activeChartSymbol
-        if (chartTabVisible && sym.isNotBlank()) {
-            chartLiveStream?.subscribe(sym, AppRuntime.activeExchange())
-        }
+        if (chartTabVisible && chartSymbol.isNotBlank()) streamChart(chartSymbol)
     }
 
     override fun onPause() {
@@ -281,10 +327,7 @@ class MainActivity : AppCompatActivity() {
                             })
                         } catch (_: Exception) {}
                     }
-                    if (chartTabVisible) {
-                        val curSym = AppRuntime.activeChartSymbol.ifBlank { "ETHUSDT" }
-                        chartLiveStream?.subscribe(curSym, updated.exchange)
-                    }
+                    if (chartTabVisible) streamChart(chartSymbol.ifBlank { "ETHUSDT" })
                 }
             }
         }
@@ -515,9 +558,8 @@ class MainActivity : AppCompatActivity() {
             AppRuntime.ioExecutor.execute {
                 try {
                     val norm = symbol.uppercase(Locale.US).replace("_", "")
-                    AppRuntime.activeChartSymbol = norm
                     chartTabVisible = true
-                    chartLiveStream?.subscribe(norm, AppRuntime.activeExchange())
+                    streamChart(norm)
                     if (AppRuntime.scannerRunning.get()) {
                         try {
                             startService(Intent(this@MainActivity, MonitorService::class.java).apply {
@@ -525,6 +567,7 @@ class MainActivity : AppCompatActivity() {
                             })
                         } catch (_: Exception) {}
                     }
+                    AppRuntime.stocks.chartOf(norm)?.let { loadStockChart(it, norm, interval); return@execute }
                     val chartEx = AppRuntime.activeExchange()
                     val candles = AppRuntime.api.fetchKlines(norm, interval, 210, bypassCache = true, exchange = chartEx)
                     val c1h = if (interval == "1h" && candles.size >= 200) candles else AppRuntime.api.fetchKlines(norm, "1h", 210, exchange = chartEx)
@@ -645,9 +688,7 @@ class MainActivity : AppCompatActivity() {
         fun setChartStreamActive(symbol: String, active: Boolean) {
             chartTabVisible = active
             if (active && symbol.isNotBlank()) {
-                val norm = symbol.uppercase(Locale.US).replace("_", "")
-                AppRuntime.activeChartSymbol = norm
-                chartLiveStream?.subscribe(norm, AppRuntime.activeExchange())
+                streamChart(symbol)
             } else if (!active) {
                 chartLiveStream?.stop()
             }
@@ -658,6 +699,14 @@ class MainActivity : AppCompatActivity() {
             AppRuntime.ioExecutor.execute {
                 try {
                     val norm = symbol.uppercase(Locale.US).replace("_", "")
+                    val stock = AppRuntime.stocks.chartOf(norm)
+                    if (stock != null) {
+                        AppRuntime.stocks.freshTick(stock.symbol)?.let {
+                            sendJsEvent("onLivePriceTick", JSONObject().put("ok", true).put("symbol", norm).put("livePrice", it.price)
+                                .put("change24hPct", it.change24h * 100.0).put("ts", System.currentTimeMillis()).toString())
+                        }
+                        return@execute
+                    }
                     val fresh = AppRuntime.api.fetchLiveTicker(norm)
                     if (fresh != null) {
                         AppRuntime.updateSingleTicker(norm, fresh)
@@ -732,8 +781,11 @@ class MainActivity : AppCompatActivity() {
                 if (signalId.isNotBlank()) {
                     AppRuntime.selectedOverlaySignalId = signalId
                 }
-                val targetSig = AppRuntime.getTopSignalForOverlay()
-                val ex = ExchangeConfig.normalize(if (signalId.isNotBlank() && targetSig != null) targetSig.exchange else AppRuntime.activeExchange())
+                // v28.20: the widget shows stocks as well, and those are traded on MEXC only
+                val shown = AppRuntime.getOverlayItem()
+                val targetSig = shown?.signal
+                val ex = if (shown?.stock != null) ExchangeConfig.MEXC
+                    else ExchangeConfig.normalize(if (signalId.isNotBlank() && targetSig != null) targetSig.exchange else AppRuntime.activeExchange())
                 val exName = ExchangeConfig.displayName(ex)
                 if (!Settings.canDrawOverlays(this@MainActivity)) {
                     Toast.makeText(
@@ -754,8 +806,12 @@ class MainActivity : AppCompatActivity() {
                 }
                 startService(ovIntent)
 
-                val topSym = AppRuntime.getTopSignalForOverlay()?.symbol ?: "BTCUSDT"
-                val pairDisplay = ExchangeConfig.formatPairSymbol(ex, topSym)
+                val topSym = shown?.stock?.symbol ?: targetSig?.symbol ?: "BTCUSDT"
+                val pairDisplay = shown?.stock?.let { "${it.ticker}: назву ${it.symbol.removeSuffix("_USDT")} скопійовано, встав її в пошук ф'ючерсів" } ?: ExchangeConfig.formatPairSymbol(ex, topSym)
+                // MEXC has no link that opens a contract inside its app, so the name goes to the clipboard for the search there
+                shown?.stock?.let {
+                    (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("MEXC", it.symbol.removeSuffix("_USDT")))
+                }
                 var launched = false
 
                 for (pkg in ExchangeConfig.androidPackages(ex)) {
@@ -989,6 +1045,66 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        // ---- v28.18: the "Акції" tab ----
+
+        private fun stockAction(action: () -> String) {
+            AppRuntime.ioExecutor.execute {
+                val msg = try { action() } catch (e: Exception) { "Помилка: ${e.message}" }
+                AppRuntime.notifyListeners()
+                if (msg.isNotBlank()) runOnUiThread {
+                    if (!isFinishing && !isDestroyed) Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun stockSettings(json: String) = stockAction { AppRuntime.stocks.updateSettings(json); "" }
+
+        @JavascriptInterface
+        fun stockSafe(usd: Double) = stockAction { AppRuntime.stocks.setSafe(usd); "" }
+
+        /** A headline of the tab opens in the browser. Only links of the news list are let through. */
+        @JavascriptInterface
+        fun stockNews(url: String) {
+            if (AppRuntime.stocks.trades.none { t -> t.news.any { it.url == url } }) return
+            runOnUiThread {
+                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: Exception) {}
+            }
+        }
+
+        @JavascriptInterface
+        fun stockEnter(id: String, price: Double) = stockAction { AppRuntime.stocks.confirmEntry(id, price) }
+
+        @JavascriptInterface
+        fun stockExit(id: String, price: Double) = stockAction { AppRuntime.stocks.confirmExit(id, price) }
+
+        @JavascriptInterface
+        fun stockUndo(id: String) = stockAction { AppRuntime.stocks.undoEntry(id) }
+
+        @JavascriptInterface
+        fun stockRebuild() = stockAction { AppRuntime.stocks.rebuildPlan(); AppRuntime.stocks.errorText }
+
+        /** MEXC has no link that opens a contract inside its app, so the name goes to the clipboard for the search there. */
+        @JavascriptInterface
+        fun stockOpenMexc(contract: String) {
+            val name = contract.uppercase(Locale.US).filter { it.isLetterOrDigit() || it == '_' }
+            runOnUiThread {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("MEXC", name.removeSuffix("_USDT")))
+                val app = ExchangeConfig.androidPackages(ExchangeConfig.MEXC).firstNotNullOfOrNull { packageManager.getLaunchIntentForPackage(it) }
+                try {
+                    if (app != null) {
+                        startActivity(app.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
+                        Toast.makeText(this@MainActivity, "Назву ${name.removeSuffix("_USDT")} скопійовано: встав її в пошук ф'ючерсів", Toast.LENGTH_LONG).show()
+                    } else {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://futures.mexc.com/exchange/$name")))
+                    }
+                } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, "Не вдалося відкрити MEXC. Контракт: $name", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+
         @JavascriptInterface
         fun openBatterySettings() {
             runOnUiThread {
@@ -1015,5 +1131,9 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    companion object {
+        const val EXTRA_TAB = "open_tab"
     }
 }

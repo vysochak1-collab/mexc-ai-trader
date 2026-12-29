@@ -318,7 +318,7 @@
     position: fixed; bottom: 0; left: 0; right: 0; height: 68px; z-index: 60;
     background: var(--navbar-bg); backdrop-filter: blur(14px);
     border-top: 1px solid var(--border);
-    display: grid; grid-template-columns: repeat(4, 1fr);
+    display: grid; grid-template-columns: repeat(5, 1fr);
     padding: 4px 6px;
   }
   .nav-btn {
@@ -328,6 +328,51 @@
   }
   .nav-btn.active { color: var(--blue); background: var(--blue-soft); }
   .nav-icon { font-size: 18px; line-height: 1; }
+  .nav-btn { position: relative; min-width: 0; white-space: nowrap; }
+  .nav-count {
+    display: none; position: absolute; top: 3px; left: calc(50% + 7px); min-width: 16px; height: 16px; padding: 0 4px;
+    border-radius: 999px; background: var(--red); color: #FFFFFF; font-size: 10px; line-height: 16px; font-weight: 900; text-align: center;
+  }
+  .nav-count.show { display: block; }
+
+  /* v28.18: the "Акції" tab */
+  .st-line { font-size: 12px; line-height: 1.45; margin-top: 6px; }
+  .st-head { font-weight: 900; font-size: 13px; margin: 13px 2px 7px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .st-head .muted { font-weight: 600; text-align: right; }
+  .st-lv {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; align-items: center;
+    padding: 9px 2px; border-top: 1px solid var(--border);
+  }
+  .st-lv:first-child { border-top: none; }
+  .st-lv .st-tk { font-weight: 900; font-size: 14px; display: flex; align-items: center; gap: 6px; }
+  .st-lv .st-px { font-family: ui-monospace, monospace; font-weight: 800; font-size: 14px; text-align: right; cursor: pointer; white-space: nowrap; }
+  .st-lv .st-sub { font-size: 11px; color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
+  .st-lv .st-r { font-size: 11px; color: var(--muted); text-align: right; white-space: nowrap; }
+  .st-lv.off { opacity: 0.55; }
+  /* v28.20: a level with its stop and take, the same pills as on the crypto cards */
+  .st-lv2 { padding: 10px 0 9px; border-top: 1px solid var(--border); }
+  .st-lv2:first-child { border-top: none; }
+  .st-lv2 .st-tk { font-weight: 900; font-size: 14px; display: flex; align-items: center; gap: 6px; }
+  .st-lv2 .st-sub { font-size: 11px; color: var(--muted); text-align: right; min-width: 0; }
+  .st-lv2 .lvl-grid { margin-top: 7px; }
+  .st-psub { font-size: 10px; font-weight: 700; color: var(--muted); margin-top: 1px; white-space: nowrap; }
+  .st-track { position: relative; height: 8px; border-radius: 99px; margin: 12px 7px 0; background: linear-gradient(90deg, var(--red-soft), var(--surface-deep) 60%, var(--green-soft)); border: 1px solid var(--border); }
+  .st-track i { position: absolute; top: -4px; width: 2px; height: 14px; margin-left: -1px; background: var(--amber); }
+  .st-track b { position: absolute; top: -4px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; border: 2.5px solid var(--card); }
+  .st-ends { position: relative; height: 14px; margin: 5px 1px 0; font-size: 10px; font-weight: 800; color: var(--muted); }
+  .st-ends span { position: absolute; white-space: nowrap; }
+  .st-near { color: var(--amber) !important; font-weight: 800; }
+  .st-alert {
+    margin-top: 9px; padding: 9px 11px; border-radius: 11px; font-size: 12.5px; font-weight: 800; line-height: 1.4;
+    background: var(--red-soft); border: 1.5px solid var(--red); color: var(--text);
+  }
+  .st-note { margin-top: 8px; font-size: 12px; line-height: 1.45; color: var(--muted); }
+  .st-note b { color: var(--text); }
+  .st-news { margin-top: 7px; font-size: 11.5px; line-height: 1.4; cursor: pointer; color: var(--text); }
+  .st-news span { color: var(--muted); white-space: nowrap; }
+  .st-rules { font-size: 12.5px; line-height: 1.5; }
+  .st-rules p { margin: 8px 0 0; }
+  .st-more summary { cursor: pointer; font-weight: 800; font-size: 12.5px; padding: 4px 0; color: var(--blue); }
   .muted { color: var(--muted); font-size: 11px; }
   .mono { font-family: ui-monospace, monospace; }
 
@@ -367,6 +412,20 @@
   .rm-tile:active { border-color: var(--amber); }
   .rm-tile .rt-l { font-size: 9px; color: var(--muted); font-weight: 700; display: flex; justify-content: space-between; }
   .rm-tile .rt-v { font-family: ui-monospace, monospace; font-size: 11.5px; font-weight: 800; margin-top: 2px; }
+  /* v28.17: how much money to put, the first thing on a card */
+  .stk-l { font-size: 10.5px; color: var(--amber); font-weight: 800; white-space: nowrap; }
+  .stk-v { font-family: ui-monospace, monospace; font-size: 22px; font-weight: 900; color: var(--amber); line-height: 1.15; white-space: nowrap; }
+  .stk-v small { font-size: 13px; }
+  .stk-lev { font-family: ui-monospace, monospace; font-size: 22px; font-weight: 900; color: var(--text); line-height: 1.15; }
+  .stake-strip {
+    display: none; margin-bottom: 8px; padding: 9px 11px; border-radius: 13px;
+    background: linear-gradient(135deg, var(--amber-soft), var(--blue-soft)); border: 1.5px solid var(--amber);
+  }
+  .stake-strip .stk-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 7px; }
+  .stake-strip .stk-row + .stk-row { margin-top: 7px; border-top: 1px solid var(--border); }
+  .stake-strip .stk-name { min-width: 0; font-size: 13.5px; font-weight: 900; cursor: pointer; }
+  .stake-strip .stk-sub { font-size: 10.5px; color: var(--muted); font-weight: 700; margin-top: 1px; }
+  .stake-strip .stk-v { cursor: pointer; text-align: right; }
   .badge.GRADE-A { color: #FFFFFF; background: var(--green); border-color: var(--green); }
   .badge.GRADE-B { color: var(--blue); background: var(--blue-soft); border-color: var(--border-bright); }
   .badge.GRADE-C { color: var(--amber); background: var(--amber-soft); border-color: rgba(245,158,11,0.45); }
@@ -564,7 +623,7 @@
   <div class="brand">
     <div class="brand-logo">⚡</div>
     <span id="brandTitleTxt">MEXC AI</span>
-    <span class="ver-chip" id="verLbl">v28.16</span>
+    <span class="ver-chip" id="verLbl">v28.18</span>
   </div>
   <div class="row" style="gap:5px">
     <button class="theme-toggle-btn" id="themeQuickBtn" onclick="toggleBothThemes()" title="Темна / Світла тема">🌙</button>
@@ -594,10 +653,19 @@
     </div>
   </div>
 
+  <!-- v28.17: how much to put on every signal that can still be entered -->
+  <div class="stake-strip" id="stakeStrip"></div>
+
+  <!-- v28.18: something to do on the "Акції" tab -->
+  <div class="spot-barbell-bar BULL" id="stHintBar" style="margin-bottom:8px;display:none">
+    <div style="min-width:0;flex:1;font-weight:900;font-size:12px" id="stHintTxt"></div>
+    <button class="btn-green btn-sm" onclick="goTab('stocks')">Відкрити</button>
+  </div>
+
   <!-- New version found on GitHub Releases -->
   <div class="spot-barbell-bar BULL" id="updateBar" style="margin-bottom:8px;display:none">
     <div style="min-width:0;flex:1;font-weight:900;font-size:11.5px" id="updateBarTxt">⬆️ Доступна нова версія</div>
-    <button class="btn-green btn-sm" onclick="switchTab('sys', document.querySelectorAll('.nav-btn')[3])">Відкрити</button>
+    <button class="btn-green btn-sm" onclick="goTab('sys')">Відкрити</button>
   </div>
 
   <!-- -15R Drawdown Alarm Banner -->
@@ -731,7 +799,7 @@
     <div class="risk-chip" id="rkShieldChip">🛡 DD-Brake: <b id="rkShield" style="color:var(--green)">OK (1.0×)</b></div>
     <div class="risk-chip">🛑 День: <b id="rkDailyLoss" style="color:var(--green)">0.0R</b></div>
     <div class="risk-chip">📰 Макро: <b id="rkMacro" style="color:var(--green)">OK</b></div>
-    <div class="risk-chip">🚫 Акції/ETF: <b id="rkTradFi" style="color:var(--green)">БЛОК</b></div>
+    <div class="risk-chip">🚫 Акції у скані крипто: <b id="rkTradFi" style="color:var(--green)">НІ</b></div>
     <div class="risk-chip">🔌 Потік: <b id="rkWs" style="color:var(--muted)">OFF</b></div>
     <div class="risk-chip">⚡ RAM: <b id="rkRam" style="color:var(--purple)">-- MB</b></div>
   </div>
@@ -756,6 +824,100 @@
   </div>
 
   <div id="signalsList"></div>
+</div>
+
+<!-- TAB: STOCKS (v28.18) -->
+<div id="tab-stocks" class="tab-page">
+  <div class="card">
+    <div class="between">
+      <div class="card-title" style="margin-bottom:0">📈 Акції США на MEXC</div>
+      <label class="row" style="margin:0;gap:6px;font-size:12px;color:var(--text)">Сигнали
+        <input type="checkbox" id="stOn" style="width:20px;height:20px;margin:0;accent-color:var(--green)" onchange="stSave({ enabled: this.checked })" /></label>
+    </div>
+    <div class="st-line" id="stStatus"></div>
+    <div class="st-line" id="stMarket"></div>
+    <div class="st-line" id="stDay"></div>
+    <div class="st-line" id="stBusy" style="display:none"></div>
+  </div>
+
+  <div id="stSignals"></div>
+  <div id="stPositions"></div>
+
+  <div class="st-head" style="margin-bottom:1px"><span id="stLevelsTitle">🎯 Рівні</span></div>
+  <div class="muted" id="stLevelsSub" style="margin:0 2px 7px"></div>
+  <div class="card" style="padding:4px 12px" id="stLevels"></div>
+
+  <div class="st-head"><span>💰 Гроші на акції</span></div>
+  <div class="card">
+    <div class="reinv-pills" id="stPotPills">
+      <button class="reinv-btn" data-own="0" onclick="stPot(false)">Спільні з крипто ⭐</button>
+      <button class="reinv-btn" data-own="1" onclick="stPot(true)">Окремий депозит</button>
+    </div>
+    <div class="cap-grid3" style="margin-top:9px">
+      <div class="cap-tile"><div class="ct-lbl">💵 У роботі</div><div class="ct-val" style="color:var(--blue)" id="stWork"></div></div>
+      <div class="cap-tile" id="stSafeTile" onclick="stEditSafe()"><div class="ct-lbl" id="stSafeLbl">🏦 У Сейфі</div><div class="ct-val" style="color:var(--green)" id="stSafe"></div></div>
+      <div class="cap-tile"><div class="ct-lbl">📅 Акції за місяць</div><div class="ct-val" id="stMonth"></div></div>
+    </div>
+    <div id="stOwnMoney" style="display:none">
+      <div class="between" style="margin-top:10px">
+        <div style="font-weight:800;font-size:12.5px;min-width:0">Робочий депозит (USDT)</div>
+        <div class="dep-input-wrap">
+          <input id="stDeposit" class="dep-input" type="number" step="10" min="10" />
+          <button class="btn-green btn-sm" onclick="stSaveDeposit()">💾 OK</button>
+        </div>
+      </div>
+      <div class="between" style="margin-top:10px">
+        <div style="font-weight:800;font-size:12.5px;white-space:nowrap">Реінвест</div>
+        <div class="reinv-pills" id="stShare" style="flex:1;max-width:262px">
+          <button class="reinv-btn" data-share="25" onclick="stSave({ reinvestPct: 25 })">25%</button>
+          <button class="reinv-btn" data-share="40" onclick="stSave({ reinvestPct: 40 })">40% ⭐</button>
+          <button class="reinv-btn" data-share="60" onclick="stSave({ reinvestPct: 60 })">60%</button>
+          <button class="reinv-btn" data-share="100" onclick="stSave({ reinvestPct: 100 })">100%</button>
+        </div>
+      </div>
+    </div>
+    <div class="muted" style="margin-top:8px;line-height:1.45" id="stDepSub"></div>
+    <div class="between" style="margin-top:11px;border-top:1px solid var(--border);padding-top:11px">
+      <div style="font-weight:800;font-size:12.5px;white-space:nowrap">Одна позиція</div>
+      <div class="reinv-pills" id="stSizePills" style="flex:1;max-width:250px">
+        <button class="reinv-btn" data-size="10" onclick="stSave({ sizePct: 10 })">10%</button>
+        <button class="reinv-btn" data-size="15" onclick="stSave({ sizePct: 15 })">15% ⭐</button>
+        <button class="reinv-btn" data-size="20" onclick="stSave({ sizePct: 20 })">20%</button>
+      </div>
+    </div>
+    <div class="muted" style="margin-top:7px;line-height:1.45" id="stSizeSub"></div>
+    <div class="switch-row">
+      <div><div style="font-weight:800;font-size:12.5px">Шорти, коли ринок падає</div><div class="muted">Лише коли S&amp;P 500 нижче за 200-денну середню</div></div>
+      <input type="checkbox" id="stShorts" onchange="stSave({ shorts: this.checked })" />
+    </div>
+  </div>
+
+  <div class="st-head"><span>📒 Результати</span><span class="muted">після комісій</span></div>
+  <div class="grid4" style="margin-bottom:9px">
+    <div class="kpi-box"><div class="kpi-val" id="stKpiN" style="color:var(--purple)">0</div><div class="kpi-lbl">угод за правилами</div></div>
+    <div class="kpi-box"><div class="kpi-val" id="stKpiWr" style="color:var(--green)">–</div><div class="kpi-lbl">виграшних</div></div>
+    <div class="kpi-box"><div class="kpi-val" id="stKpiDep">–</div><div class="kpi-lbl">до депозиту</div></div>
+    <div class="kpi-box"><div class="kpi-val" id="stKpiOwn">–</div><div class="kpi-lbl" id="stKpiOwnLbl">мої угоди</div></div>
+  </div>
+  <div id="stCompare"></div>
+  <div id="stVirtual"></div>
+  <div id="stHistory"></div>
+
+  <details class="card st-more" style="margin-top:11px">
+    <summary>Правила цієї вкладки</summary>
+    <div class="st-rules">
+      <p><b>LONG: відкуп просідання.</b> Беремо сильну акцію (ціна вища за 200-денну середню на 5% і більше), рухливу (ATR від 2,5% ціни), яка різко впала за два дні (RSI2 не вище 15). Купуємо наступного дня на 1 ATR нижче вчорашнього закриття.</p>
+      <p><b>SHORT: продаж відскоку.</b> Те саме дзеркально і лише тоді, коли S&amp;P 500 нижчий за свою 200-денну середню і щойно відскочив.</p>
+      <p><b>Коли заходити.</b> Тільки в години біржі США: 16:30–22:45 за Києвом. Вночі та у вихідні програма сигналів не дає, хоча MEXC працює.</p>
+      <p><b>Вихід.</b> TP (тейк) 0,75 ATR і SL (стоп) 4 ATR став одразу на біржі. Якщо TP не спрацював, о 22:45 програма скаже закрити, коли ціна вища за 5-денну середню або за вчорашній максимум (для шорту навпаки). Найдовше тримаємо 10 сесій.</p>
+      <p><b>Супровід.</b> Після «Зайшов» програма показує, що робити зараз, скільки до SL і TP і за якої ціни закривати ввечері. Щовечора приходить «тримаємо далі» або «закрий по ринку», а біля стопа попередження. SL не пересуваємо: на 22 роках історії підтягнутий стоп заробляв менше, а стоп у нуль нічого не додавав.</p>
+      <p><b>Коли не заходимо.</b> Акція відкрилась далеко за рівнем (новина), спред понад 0,3%, фандинг понад 0,1% проти нас, за день уже 4 нові угоди або відкрито 8.</p>
+      <p><b>Новини.</b> Не заходимо, якщо квартальний звіт виходить до наступної сесії або одразу після неї: на історії такі угоди майже нічого не заробили й давали найбільші втрати. Інші новини компаній за 22 роки угодам не шкодили, тому програма їх лише показує.</p>
+      <p><b>Розмір.</b> Звичайна позиція 15% депозиту, на стопі втрата не більша за 3%. Коли під правила підходить 20 акцій і більше, падає весь ринок, і такі відскоки найкращі: позиція 20%. Коли підходить 6 і менше: 10%. Якщо S&amp;P 500 нижчий за 200-денну середню, розмір удвічі менший. Плече підібране так, щоб ліквідація була далі за стоп.</p>
+      <p><b>Реінвест.</b> Як у крипто: 1-го числа частина нового прибутку лишається в роботі, решта йде в Сейф, а 1 січня частина Сейфу повертається в роботу.</p>
+      <p><b>Ця вкладка окрема.</b> Вона не займає слоти крипто-стратегій і не впливає на їхній ризик та журнал. Спільним може бути лише депозит.</p>
+    </div>
+  </details>
 </div>
 
 <!-- TAB 2: REAL-TIME CHART -->
@@ -804,6 +966,9 @@
       <span class="badge" id="csSetupBadge">Перевірка сетапу...</span>
     </div>
 
+    <!-- v28.20: signal, position or level of a stock. For a stock it stands in the place of the crypto card and its buttons -->
+    <div id="chartStockBox" style="display:none;margin-top:9px"></div>
+    <div id="chartCoinBox">
     <!-- 3-Core Strategy & Session Card -->
     <div class="chart-strat-box" id="chartStratBox" style="display:none">
       <div class="between">
@@ -838,14 +1003,16 @@
       </div>
       <div class="rm-box" id="chartRmBox">
         <div class="between">
-          <span style="font-weight:800;font-size:11.5px;color:var(--amber)">⚖️ AI Ризик-Менеджмент</span>
-          <div class="row" style="gap:4px">
+          <div style="cursor:pointer" onclick="copyTextEl('csRmMargin')">
+            <div class="stk-l">💰 Ставити (маржа) 📋</div>
+            <div class="stk-v">$<span id="csRmMargin">--</span></div>
+          </div>
+          <div style="text-align:right">
             <span class="badge GRADE-B" id="csRmGrade">--</span>
-            <span class="badge SESS" id="csRmLev">--x</span>
+            <div class="stk-lev" id="csRmLev" style="margin-top:2px">--x</div>
           </div>
         </div>
-        <div class="rm-grid">
-          <div class="rm-tile" onclick="copyTextEl('csRmMargin')"><div class="rt-l"><span>Маржа ($)</span><span>📋</span></div><div class="rt-v" style="color:var(--amber)" id="csRmMargin">--</div></div>
+        <div class="rm-grid" style="grid-template-columns:repeat(2,1fr)">
           <div class="rm-tile" onclick="copyTextEl('csRmSize')"><div class="rt-l"><span>Позиція ($)</span><span>📋</span></div><div class="rt-v" style="color:var(--blue)" id="csRmSize">--</div></div>
           <div class="rm-tile" onclick="copyTextEl('csRmQty')"><div class="rt-l"><span>К-сть монет</span><span>📋</span></div><div class="rt-v" style="color:var(--text)" id="csRmQty">--</div></div>
         </div>
@@ -868,6 +1035,7 @@
     <button class="btn-amber btn-full" id="chartExchangeOverlayBtn" style="margin-top:7px" onclick="openMexcOverlayFromChart()">
       🚀 Відкрити MEXC + Плаваючий віджет
     </button>
+    </div>
   </div>
 </div>
 
@@ -1191,10 +1359,11 @@
 
 <!-- BOTTOM NAV -->
 <div class="navbar">
-  <button class="nav-btn active" onclick="switchTab('signals', this)"><span class="nav-icon">📡</span>Сигнали</button>
-  <button class="nav-btn" onclick="switchTab('chart', this)"><span class="nav-icon">📊</span>Графік</button>
-  <button class="nav-btn" onclick="switchTab('ai', this)"><span class="nav-icon">🧠</span>ШІ+Журнал</button>
-  <button class="nav-btn" onclick="switchTab('sys', this)"><span class="nav-icon">⚙️</span>ПК / OTA</button>
+  <button class="nav-btn active" data-tab="signals" onclick="switchTab('signals', this)"><span class="nav-icon">📡</span>Сигнали</button>
+  <button class="nav-btn" data-tab="stocks" onclick="switchTab('stocks', this)"><span class="nav-icon">📈</span>Акції<span class="nav-count" id="stNavCount"></span></button>
+  <button class="nav-btn" data-tab="chart" onclick="switchTab('chart', this)"><span class="nav-icon">📊</span>Графік</button>
+  <button class="nav-btn" data-tab="ai" onclick="switchTab('ai', this)"><span class="nav-icon">🧠</span>ШІ+Журнал</button>
+  <button class="nav-btn" data-tab="sys" onclick="switchTab('sys', this)"><span class="nav-icon">⚙️</span>ПК / OTA</button>
 </div>
 
 <script>
@@ -1351,6 +1520,7 @@ function c4TrailText() { return c4TrailBars() === 60 ? "Donchian-10D Low (60×4H
 // Narrow variant for the chart axis: 0.0000038891 -> 0.0₅3889
 function fmtAxis(p) {
   p = Number(p || 0);
+  if (chartData && chartData.stock) return stPx(p, chartData.scale);
   const a = Math.abs(p);
   if (a >= 0.01 || a === 0) return a >= 1 ? fmtP(p) : p.toFixed(5);
   const zeros = Math.floor(-Math.log10(a));
@@ -1390,13 +1560,14 @@ function openPriceModal(cfg) {
   document.getElementById("pmTitle").textContent = cfg.title;
   document.getElementById("pmSubtitle").textContent = cfg.subtitle;
   const inp = document.getElementById("pmPriceInput");
-  inp.value = fmtP(cfg.defaultPrice);
+  const pf = cfg.fmt || fmtP;
+  inp.value = pf(cfg.defaultPrice);
   const btn = document.getElementById("pmConfirmBtn");
   btn.className = cfg.btnClass || "btn-green";
   btn.textContent = cfg.btnLabel || "✅ Підтвердити";
   const pills = document.getElementById("pmQuickPills");
   pills.innerHTML = (cfg.quickPrices || []).map(q =>
-    `<button class="btn-ghost btn-sm" onclick="document.getElementById('pmPriceInput').value='${fmtP(q.val)}'">${q.lbl}: ${fmtP(q.val)}</button>`
+    `<button class="btn-ghost btn-sm" onclick="document.getElementById('pmPriceInput').value='${pf(q.val)}'">${q.lbl}: ${pf(q.val)}</button>`
   ).join("");
   document.getElementById("priceModalBackdrop").classList.add("show");
   setTimeout(() => { inp.focus(); inp.select(); }, 60);
@@ -1724,11 +1895,14 @@ function copyTextEl(id) {
   }
 }
 
+function goTab(name) { switchTab(name, document.querySelector(`.nav-btn[data-tab="${name}"]`)); }
+
 function switchTab(name, btn) {
   document.querySelectorAll(".tab-page").forEach(p => p.classList.remove("active"));
   document.getElementById("tab-" + name).classList.add("active");
   document.querySelectorAll(".nav-btn").forEach(b => b.classList.remove("active"));
   if (btn) btn.classList.add("active");
+  if (name === "stocks") renderStocks();
   if (name === "chart") {
     const sym = document.getElementById("chartSymbol").value || (chartData && chartData.symbol) || "ETHUSDT";
     callBridge("setChartStreamActive", sym, true);
@@ -1946,9 +2120,10 @@ function renderState() {
   const wkInp = document.getElementById("weeklyProfitInput");
   const btnEditWk = document.getElementById("btnEditLastWk");
   const curWkUsdt = Number(wk.currentWeekUserUsdt || 0);
+  const stPotNow = ((appState.stocks || {}).ownDeposit ? null : (appState.stocks || {}).pot) || {}, stUsdt = Number(stPotNow.monthUsd || 0), stTrades = Number(stPotNow.monthTrades || 0);
   if (wkTitleEl) {
     const signW = curWkUsdt >= 0 ? "+" : "";
-    wkTitleEl.textContent = `📅 Місяць ${wk.currentWeekKey || "--"}: ${signW}$${curWkUsdt.toFixed(2)} (${wk.currentWeekUserTrades || 0} уг. • ${curShare}% HWM ${wk.enabled !== false ? "ON" : "OFF"})`;
+    wkTitleEl.textContent = `📅 Місяць ${wk.currentWeekKey || "--"}: ${signW}$${curWkUsdt.toFixed(2)}${stTrades > 0 ? ` • акції ${stUsdt >= 0 ? "+" : "-"}$${Math.abs(stUsdt).toFixed(2)}` : ""} (${wk.currentWeekUserTrades || 0} уг. • ${curShare}% HWM ${wk.enabled !== false ? "ON" : "OFF"})`;
   }
   if (wkMetaEl) {
     const annTag = (set.annualVaultTransferEnabled !== false && Number(set.annualVaultTransferPct ?? 70) > 0)
@@ -1963,7 +2138,7 @@ function renderState() {
     }
   }
   if (wkInp && document.activeElement !== wkInp) {
-    wkInp.value = curWkUsdt !== 0 ? curWkUsdt.toFixed(2) : "0.00";
+    wkInp.value = (curWkUsdt + stUsdt).toFixed(2);
   }
   if (btnEditWk) {
     btnEditWk.style.display = wk.lastSettledKey ? "inline-flex" : "none";
@@ -2034,8 +2209,7 @@ function renderState() {
 
   const tfEl = document.getElementById("rkTradFi");
   if (tfEl) {
-    const dynTf = Number(appState.dynamicTradFiCount || 0);
-    tfEl.textContent = set.excludeTradFi !== false ? (dynTf > 0 ? `БЛОК (+${dynTf})` : "БЛОК") : "УВІМКН";
+    tfEl.textContent = set.excludeTradFi !== false ? "НІ" : "ТАК";
     tfEl.style.color = set.excludeTradFi !== false ? "var(--green)" : "var(--red)";
   }
 
@@ -2062,24 +2236,12 @@ function renderState() {
   }
   renderUpdateStatus();
 
-  const sel = document.getElementById("chartSymbol");
-  const wl = (set.watchlistCsv || "ETHUSDT,SOLUSDT,XRPUSDT,DOGEUSDT,SUIUSDT").split(",").filter(Boolean);
-  const wlKey = wl.join(",");
-  if (sel.dataset.wlKey !== wlKey) {
-    const prevVal = sel.value;
-    sel.innerHTML = "";
-    wl.forEach(sym => {
-      const opt = document.createElement("option");
-      opt.value = sym; opt.textContent = sym;
-      sel.appendChild(opt);
-    });
-    if (prevVal && wl.includes(prevVal)) sel.value = prevVal;
-    sel.dataset.wlKey = wlKey;
-  }
+  fillChartSymbols((set.watchlistCsv || "ETHUSDT,SOLUSDT,XRPUSDT,DOGEUSDT,SUIUSDT").split(",").filter(Boolean));
 
   const list = document.getElementById("signalsList");
   const now = Date.now();
   const sigs = (appState.signals || []).filter(s => s.status === "TRACKING" || s.status === "ACTIVE_USER");
+  renderStakeStrip(sigs);
   if (sigs.length === 0) {
     list.innerHTML = `<div class="card muted" style="text-align:center;padding:24px;line-height:1.6">
       Активних сигналів зараз немає.<br/>Натисніть <b>▶ Старт</b> або <b>🔎 Скан</b> — автопілот <b>PRO-3</b> сам перемикає <b>S1_SHORT</b>, <b>4H Turtle-C4</b>, <b>CLEAN C+ Спот</b> та <b>Шторм-щит</b>.
@@ -2107,7 +2269,7 @@ function renderState() {
       const activeSl = Number(s.activeSlPrice || 0) > 0 ? Number(s.activeSlPrice) : Number(s.slPrice || 0);
       const slTitle = s.trailingSlActive ? "SL (Трейл)" : (s.slMovedToBe ? "SL (БУ)" : "SL");
 
-      return `<div class="sig-card ${s.direction} ${s.status}">
+      return `<div class="sig-card ${s.direction} ${s.status}" id="card_${s.id}">
         <div class="between">
           <div class="row" style="gap:5px;flex-wrap:wrap">
             <b style="font-size:15.5px">${s.symbol}</b>
@@ -2123,6 +2285,28 @@ function renderState() {
           </div>
         </div>
         <div class="conf-bar-wrap"><div class="conf-bar-fill" style="width:${Math.min(100, Math.max(15, aiPct))}%;background:${barCol}"></div></div>
+        <div class="rm-box">
+          <div class="between">
+            <div style="cursor:pointer" onclick="callBridge('copyToClipboard','${Number(s.marginUsdt || 0).toFixed(2)}')">
+              <div class="stk-l">💰 ${s.userEntered ? "Маржа вашої угоди" : "Ставити (маржа)"} 📋</div>
+              <div class="stk-v">$${Number(s.marginUsdt || 0).toFixed(2)}</div>
+            </div>
+            <div style="text-align:right">
+              <div class="stk-l" style="color:var(--muted)">⚖️ Плече</div>
+              <div class="stk-lev">${s.aiLeverage || 5}x</div>
+            </div>
+          </div>
+          <div class="rm-grid" style="grid-template-columns:repeat(2,1fr)">
+            <div class="rm-tile" onclick="callBridge('copyToClipboard','${Number(s.positionSizeUsdt || 0).toFixed(2)}')"><div class="rt-l"><span>Позиція ($)</span><span>📋</span></div><div class="rt-v" style="color:var(--blue)">$${Number(s.positionSizeUsdt || 0).toFixed(1)}</div></div>
+            <div class="rm-tile" onclick="callBridge('copyToClipboard','${fmtQty(s.positionQty)}')"><div class="rt-l"><span>К-сть монет</span><span>📋</span></div><div class="rt-v" style="color:var(--text)">${fmtQty(s.positionQty)}</div></div>
+          </div>
+          <div class="between muted" style="margin-top:5px;font-family:ui-monospace,monospace">
+            <span style="color:var(--red)">SL: -$${Number(s.riskUsdt || 0).toFixed(2)}</span>
+            <span style="color:var(--green)">Трейл орієнт.: +$${Number(s.estProfitUsdt || 0).toFixed(2)}</span>
+            <span>Лікв: ~${fmtP(s.estLiqPrice)}</span>
+          </div>
+          <div class="muted" style="margin-top:4px">Ризик <b>${Number(s.riskPct || 0).toFixed(2)}%</b>${s.aiRiskReason ? ` • ${s.aiRiskReason}` : ""}</div>
+        </div>
         <div class="row" style="margin-top:7px;gap:5px;flex-wrap:wrap">
           <span class="badge">🏛 ${exchangeDisplayName(s.exchange || activeExchangeCode)}</span>
           <span class="badge SESS">🕒 ${s.session}</span>
@@ -2154,22 +2338,6 @@ function renderState() {
         })()}
         ${s.tradeAdvisory ? `<div class="lvl-row" style="margin-top:5px;font-size:11px;padding:6px 8px;border-color:${s.tradeAdvisory.includes("⚠️") ? "rgba(255,82,99,0.55)" : "rgba(0,230,118,0.38)"}"><b style="color:${s.tradeAdvisory.includes("⚠️") ? "var(--red)" : "var(--green)"}">${s.tradeAdvisory}</b></div>` : ""}
         ${s.belowMinNotional ? `<div class="muted" style="margin-top:4px;color:var(--amber)">⚠️ Позиція &lt;$5 (мін. ліміт ${exchangeDisplayName()}) — збільште депозит або ризик%</div>` : ""}
-        <div class="rm-box">
-          <div class="between">
-            <span style="font-weight:800;font-size:11px;color:var(--amber)">⚖️ Плече: <b style="font-size:13px;color:var(--text)">${s.aiLeverage || 5}x</b></span>
-            <span class="muted">Ризик <b>${Number(s.riskPct || 0).toFixed(2)}%</b>${s.aiRiskReason ? ` • ${s.aiRiskReason}` : ""}</span>
-          </div>
-          <div class="rm-grid">
-            <div class="rm-tile" onclick="callBridge('copyToClipboard','${Number(s.marginUsdt || 0).toFixed(2)}')"><div class="rt-l"><span>Маржа ($)</span><span>📋</span></div><div class="rt-v" style="color:var(--amber)">$${Number(s.marginUsdt || 0).toFixed(2)}</div></div>
-            <div class="rm-tile" onclick="callBridge('copyToClipboard','${Number(s.positionSizeUsdt || 0).toFixed(2)}')"><div class="rt-l"><span>Позиція ($)</span><span>📋</span></div><div class="rt-v" style="color:var(--blue)">$${Number(s.positionSizeUsdt || 0).toFixed(1)}</div></div>
-            <div class="rm-tile" onclick="callBridge('copyToClipboard','${fmtQty(s.positionQty)}')"><div class="rt-l"><span>К-сть</span><span>📋</span></div><div class="rt-v" style="color:var(--text)">${fmtQty(s.positionQty)}</div></div>
-          </div>
-          <div class="between muted" style="margin-top:5px;font-family:ui-monospace,monospace">
-            <span style="color:var(--red)">SL: -$${Number(s.riskUsdt || 0).toFixed(2)}</span>
-            <span style="color:var(--green)">Трейл орієнт.: +$${Number(s.estProfitUsdt || 0).toFixed(2)}</span>
-            <span>Лікв: ~${fmtP(s.estLiqPrice)}</span>
-          </div>
-        </div>
         <div class="grid2" style="margin-top:9px">
           <button class="btn-amber sig-ex-btn" data-sig-ex="${s.exchange || activeExchangeCode}" onclick="openMexcOverlay('${s.id}')">🚀 ${exchangeDisplayName(s.exchange || activeExchangeCode)} + Віджет</button>
           <button class="btn-blue" onclick="openSignalChart('${s.symbol}')">📊 Графік</button>
@@ -2224,7 +2392,9 @@ function renderState() {
     exBd.innerHTML = exHtml;
   }
 
-  if (chartData && chartData.symbol) {
+  if (chartData && chartData.stock) {
+    if (document.getElementById("tab-chart").classList.contains("active")) { stChartShow(); scheduleChartDraw(); }
+  } else if (chartData && chartData.symbol) {
     const freshAct = (appState.signals || []).find(s => s.symbol === chartData.symbol && s.status === "ACTIVE_USER");
     if (freshAct) {
       chartData.activeTrade = freshAct;
@@ -2242,6 +2412,7 @@ function renderState() {
   }
   renderJournal();
   drawEquitySparkline();
+  renderStocks();
 
   if (appState.settings) syncSettingsForm(appState.settings);
 }
@@ -2379,14 +2550,36 @@ function drawEquitySparkline() {
   ctx.fillText(`Live Equity: ${lastVal >= 0 ? "+" : ""}${lastVal.toFixed(2)}R`, 10, 16);
 }
 
-function openSignalChart(sym) {
+function openSignalChart(sym, name) {
   const sel = document.getElementById("chartSymbol");
   if (![...sel.options].some(o => o.value === sym)) {
-    const o = document.createElement("option"); o.value = sym; o.textContent = sym; sel.appendChild(o);
+    const o = document.createElement("option"); o.value = sym; o.textContent = name || sym; sel.appendChild(o);
   }
   sel.value = sym;
-  switchTab("chart", document.querySelectorAll(".nav-btn")[1]);
+  goTab("chart");
   requestChartLoad();
+}
+
+/* v28.20: coins of the list, then the stocks that have a position, a signal or a level. What is on the screen stays chosen. */
+function fillChartSymbols(coins) {
+  const sel = document.getElementById("chartSymbol"), S = (appState || {}).stocks || {}, shares = new Map();
+  const add = x => { if (x.symbol) shares.set(x.symbol.replace("_", ""), x.ticker); };
+  (S.trades || []).filter(t => (t.own && !t.ownExitAt) || t.canEnter || t.lateEntry).forEach(add);
+  ((S.plan || {}).levels || []).forEach(add);
+  const key = coins.join(",") + "|" + [...shares.keys()].join(",");
+  if (sel.dataset.wlKey === key) return;
+  const prev = sel.value, prevTxt = sel.selectedOptions.length ? sel.selectedOptions[0].textContent : prev;
+  sel.innerHTML = "";
+  const group = (label, list) => {
+    const g = document.createElement("optgroup"); g.label = label;
+    list.forEach(([v, txt]) => { const o = document.createElement("option"); o.value = v; o.textContent = txt; g.appendChild(o); });
+    sel.appendChild(g);
+  };
+  group("Крипто", coins.map(c => [c, c]));
+  if (shares.size) group("Акції", [...shares]);
+  if (prev && ![...sel.options].some(o => o.value === prev)) { const o = document.createElement("option"); o.value = prev; o.textContent = prevTxt; sel.appendChild(o); }
+  if (prev) sel.value = prev;
+  sel.dataset.wlKey = key;
 }
 
 function requestChartLoad() {
@@ -2400,6 +2593,7 @@ function requestChartLoad() {
     chartData = null;
     clearActiveTradeBanner();
     document.getElementById("chartStratBox").style.display = "none";
+    stChartBox("");
     document.getElementById("csSetupBadge").textContent = "Перевірка сетапу...";
     document.getElementById("csSetupBadge").className = "badge";
     document.getElementById("liveSymLbl").textContent = sym;
@@ -2413,13 +2607,13 @@ function requestChartLoad() {
 function updateLivePriceHud(price, change24hPct, tsMs) {
   if (!price || price <= 0) return;
   const sym = (chartData && chartData.symbol) || document.getElementById("chartSymbol").value || "ETHUSDT";
-  document.getElementById("liveSymLbl").textContent = sym;
+  document.getElementById("liveSymLbl").textContent = chartName() || sym;
   const bigEl = document.getElementById("livePriceBig");
   const lastCandle = chartData && chartData.candles && chartData.candles.length
     ? chartData.candles[chartData.candles.length - 1]
     : null;
   const isUp = lastCandle ? price >= lastCandle.o : (Number(change24hPct || 0) >= 0);
-  bigEl.textContent = fmtP(price);
+  bigEl.textContent = chartPx(price);
   bigEl.style.color = isUp ? "var(--green)" : "var(--red)";
 
   const chg = Number(change24hPct || 0);
@@ -2433,9 +2627,12 @@ function updateLivePriceHud(price, change24hPct, tsMs) {
     srcLbl + t.toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
   if (chartData) {
-    document.getElementById("chartLiveInfo").textContent = `${chartData.symbol} (${chartData.interval}) • ${fmtP(price)}`;
+    document.getElementById("chartLiveInfo").textContent = `${chartName()} (${chartData.interval}) • ${chartPx(price)}`;
   }
 }
+
+const chartPx = p => chartData && chartData.stock ? stPx(p, chartData.scale) : fmtP(p);
+const chartName = () => !chartData ? "" : chartData.stock ? `${chartData.ticker} (акція)` : chartData.symbol;
 
 let lastWsChartTickMs = 0;
 let lastLiveSource = "";
@@ -2538,8 +2735,16 @@ window.onChartData = function(jsonStr) {
       if (chartData.livePrice < lastC.l) lastC.l = chartData.livePrice;
     }
 
-    const sig = chartData.activeTrade || chartData.evaluatedSignal;
     updateLivePriceHud(chartData.livePrice, chartData.change24hPct || 0, Date.now());
+    if (chartData.stock) {
+      clearActiveTradeBanner();
+      stChartShow();
+      scheduleChartDraw();
+      startChartLivePolling();
+      return;
+    }
+    stChartBox("");
+    const sig = chartData.activeTrade || chartData.evaluatedSignal;
     document.getElementById("chartSessBadge").textContent = `Сесія: ${chartData.currentSession}`;
 
     const sb = document.getElementById("csSetupBadge");
@@ -2842,6 +3047,392 @@ window.onTradeActionResult = function(jsonStr) {
   } catch (_) {}
 };
 
+/** The sums to put, on top of the main screen: signals the user has not entered yet and still can enter. */
+/* ---------- v28.18: stocks ---------- */
+const stUsd = v => { const x = Number(v || 0); return "$" + Math.abs(x).toFixed(Math.abs(x) >= 1000 ? 0 : 2); };
+const stSigned = v => (Number(v || 0) < 0 ? "−" : "+") + stUsd(v);
+const stPct = (v, d) => { const x = Number(v || 0); return (x < 0 ? "−" : "+") + Math.abs(x).toFixed(d ?? 1) + "%"; };
+const stPx = (p, scale) => Number(p || 0).toFixed(Math.max(2, Math.min(8, Number(scale ?? 2))));
+const stTime = ms => new Date(ms).toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit" });
+const stEsc = t => String(t || "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const stDay = n => { const v = Number(n || 0); return new Date(Math.floor(v / 10000), Math.floor(v / 100) % 100 - 1, v % 100); };
+const stDayTxt = n => stDay(n).toLocaleDateString("uk-UA", { weekday: "short", day: "2-digit", month: "2-digit" });
+const stPlural = (n, one, few, many) => { const a = Math.abs(n) % 100, b = a % 10; return a > 10 && a < 20 ? many : b === 1 ? one : b >= 2 && b <= 4 ? few : many; };
+
+function stSave(o) { callBridge("stockSettings", JSON.stringify(o)); }
+
+function stSaveDeposit() {
+  const el = document.getElementById("stDeposit");
+  const v = parseFloat(el.value);
+  el.blur();
+  if (!isFinite(v) || v < 10) { alert("Мінімальний депозит: $10"); return; }
+  stSave({ depositUsdt: v });
+}
+
+function stPot(own) {
+  const S = (appState || {}).stocks || {}; if (!!S.ownDeposit === own) return;
+  if (own) { if (confirm(`Вести акції окремо, з депозитом $${Math.round(Number(S.deposit || 0))}? Суму можна змінити. Сейф і реінвест будуть свої. Депозит крипто лишиться як є: якщо це ті самі гроші, зменш його сам.`)) stSave({ depositUsdt: Math.max(10, Number(S.deposit || 10)) }); }
+  else if (confirm("Повернути акції до спільного з крипто депозиту? Сума Сейфу акцій збережеться.")) stSave({ depositUsdt: 0 });
+}
+
+/* A sum typed by hand: 450,5 and 450.5 are the same, 1,250 and 1 250,00 are thousands */
+function stSum(raw) {
+  let s = String(raw).replace(/[\s$]/g, ""); const c = s.lastIndexOf(","), d = s.lastIndexOf(".");
+  if (c >= 0 && d >= 0) s = c > d ? s.replace(/\./g, "").replace(",", ".") : s.replace(/,/g, "");
+  else if (c >= 0) s = /^\d{1,3}(,\d{3})+$/.test(s) ? s.replace(/,/g, "") : s.replace(",", ".");
+  return /^\d+(\.\d*)?$/.test(s) ? parseFloat(s) : NaN;
+}
+
+function stEditSafe() {
+  const S = (appState || {}).stocks || {}; if (!S.ownDeposit) return;
+  const raw = prompt("Сума у Сейфі акцій (USDT, поза ризиком):", Number((S.pot || {}).safe || 0).toFixed(2)); if (raw === null) return;
+  const v = stSum(raw); if (!isFinite(v) || v < 0) { alert("Введи суму від 0 USDT"); return; }
+  callBridge("stockSafe", v);
+}
+
+function stFind(id) { return (((appState || {}).stocks || {}).trades || []).find(t => t.id === id); }
+
+function stEnter(id) {
+  const t = stFind(id); if (!t) return;
+  const live = Number(t.price || 0) > 0 ? Number(t.price) : Number(t.entry);
+  openPriceModal({
+    title: `✅ ${t.ticker}: вхід у ${t.side > 0 ? "лонг" : "шорт"}`, subtitle: "За якою ціною відкрито позицію на MEXC?",
+    defaultPrice: live, fmt: p => stPx(p, t.scale), btnLabel: "✅ Записати вхід",
+    quickPrices: [{ lbl: "Зараз", val: live }, { lbl: "Сигнал", val: Number(t.entry) }],
+    onConfirm: px => callBridge("stockEnter", id, px)
+  });
+}
+
+function stExit(id) {
+  const t = stFind(id); if (!t) return;
+  const live = Number(t.price || 0) > 0 ? Number(t.price) : Number(t.ownEntry);
+  openPriceModal({
+    title: `🏁 ${t.ticker}: вихід`, subtitle: "За якою ціною закрито позицію на MEXC?",
+    defaultPrice: live, fmt: p => stPx(p, t.scale), btnLabel: "🏁 Записати вихід", btnClass: "btn-red",
+    quickPrices: [{ lbl: "Зараз", val: live }, { lbl: "Тейк", val: Number(t.ownTake) }, { lbl: "Стоп", val: Number(t.ownStop) }],
+    onConfirm: px => callBridge("stockExit", id, px)
+  });
+}
+
+function stUndo(id) {
+  const t = stFind(id);
+  if (t && confirm(`${t.ticker}: зняти позначку «Зайшов»?\n\nРоби це, лише якщо позицію на біржі не відкрито.`)) callBridge("stockUndo", id);
+}
+
+const stSide = side => `<span class="badge ${side > 0 ? "LONG" : "SHORT"}">${side > 0 ? "LONG" : "SHORT"}</span>`;
+const stPill = (lbl, val, col, sub) => `<div class="lvl-pill" onclick="callBridge('copyToClipboard','${val}')"><div class="l-top"><span>${lbl}</span><span>📋</span></div><div class="l-val" style="color:${col}">${val}</div>${sub ? `<div class="st-psub">${sub}</div>` : ""}</div>`;
+/* v28.20: entry, stop and take of a level, a signal or a position, always in this order and with the distance from the entry */
+const stPills = (x, entry, stop, take, lbl) => {
+  const far = v => stPct((x.side > 0 ? v / entry - 1 : 1 - v / entry) * 100, 1);
+  return `<div class="lvl-grid">${stPill(lbl, stPx(entry, x.scale), "var(--blue)")}${stPill("🛑 SL", stPx(stop, x.scale), "var(--red)", far(stop))}${stPill("🎯 TP", stPx(take, x.scale), "var(--green)", far(take))}</div>`;
+};
+const stContract = t => String(t.symbol || "").replace("_USDT", "");
+const stChartBtn = t => `<button class="btn-blue" onclick="openStockChart('${t.symbol}','${t.ticker}')">📊 Графік</button>`;
+const stCopyBtn = (t, v) => `<button class="btn-ghost" onclick="callBridge('copyToClipboard','${stPx(v, t.scale)}')">📋 Копія SL</button>`;
+function openStockChart(contract, ticker) { openSignalChart(contract.replace("_", ""), ticker); }
+
+/* v28.19: the next quarterly report and fresh headlines (Yahoo Finance, in English) */
+function stNewsBlock(t, S) {
+  const near = !!t.reportNear;
+  const rep = t.report ? `<div class="st-note" ${near ? 'style="color:var(--amber)"' : ""}>📅 Квартальний звіт: <b>${stEsc(t.report)}</b>${near && t.own ? ". Ціна може різко стрибнути, перевір стоп на біржі." : ""}</div>` : "";
+  const list = (t.news || []).map((n, k) => `<div class="st-news" onclick="stNewsOpen('${t.id}',${k})">📰 ${stEsc(n.title)} <span>${stEsc(n.source)}, ${stAgo(n.at, S.now)}</span></div>`).join("");
+  return rep + list;
+}
+function stNewsOpen(id, k) { const t = stFind(id); if (t && t.news && t.news[k]) callBridge("stockNews", t.news[k].url); }
+function stNum(v) { return String(Math.round(Number(v || 0) * 10) / 10).replace(".", ","); }
+function stAgo(ms, now) { const h = Math.max(0, Math.round((Number(now || Date.now()) - ms) / 3600000)); return h < 1 ? "щойно" : h < 24 ? `${h} год тому` : `${Math.round(h / 24)} дн тому`; }
+
+/* The sum to put, the leverage and the size: the same box as on the crypto card */
+function stStakeBox(t) {
+  const own = !!t.own, e = Number(own ? t.ownEntry : t.entry), sl = Number(own ? t.ownStop : t.stop), tp = Number(own ? t.ownTake : t.take);
+  const money = v => stUsd(Number(t.sizeUsd || 0) * (v / e - 1)), q = Number(t.shares || 0), qty = q.toFixed(q >= 100 ? 0 : q >= 1 ? 2 : 3);
+  const margin = Number(t.marginUsd || 0).toFixed(2), size = Number(t.sizeUsd || 0).toFixed(2);
+  return `<div class="rm-box">
+    <div class="between">
+      <div style="cursor:pointer" onclick="callBridge('copyToClipboard','${margin}')"><div class="stk-l">💰 ${own ? "Маржа твоєї угоди" : "Ставити (маржа)"} 📋</div><div class="stk-v">${stUsd(margin)}</div></div>
+      <div style="text-align:right"><div class="stk-l" style="color:var(--muted)">⚖️ Плече</div><div class="stk-lev">${t.leverage}x</div></div>
+    </div>
+    <div class="rm-grid" style="grid-template-columns:repeat(2,1fr)">
+      <div class="rm-tile" onclick="callBridge('copyToClipboard','${size}')"><div class="rt-l"><span>Позиція ($)</span><span>📋</span></div><div class="rt-v" style="color:var(--blue)">${stUsd(size)}</div></div>
+      <div class="rm-tile" onclick="callBridge('copyToClipboard','${qty}')"><div class="rt-l"><span>К-сть акцій</span><span>📋</span></div><div class="rt-v" style="color:var(--text)">${qty}${Number(t.lots) > 0 ? ` <span style="color:var(--muted);font-weight:700">${t.lots} конт.</span>` : ""}</div></div>
+    </div>
+    <div class="between muted" style="margin-top:5px;font-family:ui-monospace,monospace">
+      <span style="color:var(--red)">SL: −${money(sl)}</span><span style="color:var(--green)">TP: +${money(tp)}</span>${Number(t.liq) > 0 ? `<span>Лікв: ~${stPx(t.liq, 2)}</span>` : ""}
+    </div>
+  </div>`;
+}
+
+function stSignalCard(t, S, onChart) {
+  const late = !!t.lateEntry, px = Number(t.price || 0), diff = px > 0 ? t.side * (px / t.entry - 1) * 100 : 0;
+  return `<div class="sig-card ${t.side > 0 ? "LONG" : "SHORT"}">
+    <div class="between">
+      <div class="row" style="gap:5px;flex-wrap:wrap;min-width:0"><b style="font-size:15.5px">${t.ticker}</b>${stSide(t.side)}<span class="badge">📈 Акція</span></div>
+      <div style="text-align:right;flex-shrink:0"><b class="mono" style="font-size:14px">${px > 0 ? stPx(px, t.scale) : "—"}</b>${px > 0 ? `<div style="font-size:11.5px;font-weight:800;color:${diff >= 0 ? "var(--green)" : "var(--red)"}">${stPct(diff, 2)}</div>` : ""}</div>
+    </div>
+    <div class="muted" style="margin-top:3px">${stEsc(t.name)}${t.name ? " • " : ""}на MEXC: <b style="color:var(--text)">${stContract(t)}</b></div>
+    ${stStakeBox(t)}
+    <div class="entry-timing-banner ${late ? "CHASE_GUARD" : "PLACE_NOW"}"><span>${late ? `⛔ НЕ ДОГАНЯЙ: чекай ${stPx(t.validTo, t.scale)}` : `⚡ ВХІД ЗАРАЗ, до ${stTime(t.validUntil)}`}</span><span style="font-size:10.5px;white-space:nowrap">${late ? `до ${stTime(t.validUntil)}` : `${t.side > 0 ? "не дорожче" : "не дешевше"} ${stPx(t.validTo, t.scale)}`}</span></div>
+    ${stPills(t, Number(t.entry), Number(t.stop), Number(t.take), "⚡ РИНОК")}
+    <div class="lvl-meta-box">
+      <div class="lvl-meta-line"><span style="color:var(--green);font-weight:800;flex-shrink:0">📈 Вихід:</span><span style="color:var(--text)">лімітка <b>TP ${stPx(t.take, t.scale)}</b> або порада програми перед закриттям біржі, починаючи з наступної сесії</span></div>
+      <div class="lvl-meta-line"><span style="color:var(--red);font-weight:800;flex-shrink:0">🛑 Стоп:</span><span style="color:var(--muted)">Stop-Market ${stPx(t.stop, t.scale)}, став одразу після входу</span></div>
+    </div>
+    ${t.tooSmall ? `<div class="st-note" style="color:var(--amber)">⚠️ Позиція менша за мінімальний ордер цього контракту. Збільш депозит або розмір позиції.</div>` : ""}
+    ${stNewsBlock(t, S)}
+    <div class="grid2" style="margin-top:9px">
+      <button class="btn-amber" onclick="openMexcOverlay('${t.id}')">🚀 MEXC + Віджет</button>${onChart ? stCopyBtn(t, t.stop) : stChartBtn(t)}
+      <button class="btn-green" style="grid-column:1/-1" onclick="stEnter('${t.id}')">✅ Зайшов</button>
+    </div>
+  </div>`;
+}
+
+/* v28.20: how the user's price differs from the price of the signal, in words */
+const stGap = v => Math.abs(Number(v || 0)) < 0.005 ? "та сама ціна" : `${v > 0 ? "краще" : "гірше"} на ${Math.abs(v).toFixed(2)}%`;
+const stBad = code => code === "CLOSE" || code === "CHECK" || code === "NEAR_STOP";
+const stTone = code => stBad(code) ? "tone-warn" : code === "NEAR_TAKE" ? "tone-tp1" : "tone-hold";
+const stGuideWhy = (t, g) => (g.code === "CLOSE" ? "За правилами угода закінчилась. Закрий позицію по ринку, зніми SL і TP та натисни «Вийшов»."
+  : g.code === "NEAR_STOP" ? `${stEsc(g.way)}. Перевір, що Stop-Market стоїть на біржі. Стоп не рухаємо.` : stEsc(g.way)).replace(/-\$/g, "−$");
+
+/* v28.20: the open position with what to do now, where the price is between the stop and the take, and what will happen in the evening */
+function stOwnCard(t, S, onChart) {
+  const pct = Number(t.ownPct || 0), col = pct >= 0 ? "var(--green)" : "var(--red)", g = t.guide || {}, px = Number(t.price || 0);
+  const at = Math.round(1000 * Number(g.place || 0)) / 10, en = Math.round(1000 * Number(g.entryPlace || 0)) / 10;
+  return `<div class="sig-card ACTIVE_USER ${t.side > 0 ? "LONG" : "SHORT"}">
+    <div class="between">
+      <div class="row" style="gap:5px;flex-wrap:wrap;min-width:0"><b style="font-size:15.5px">${t.ticker}</b>${stSide(t.side)}<span class="badge">${t.leverage}x</span><span class="badge SESS">✅ Моя угода</span></div>
+      <div style="text-align:right;flex-shrink:0"><b style="font-size:16px;color:${col}">${stSigned(t.ownUsd)}</b><div style="color:${col};font-weight:800">${stPct(pct, 2)}</div></div>
+    </div>
+    <div class="entry-banner show ${stTone(g.code)}" style="margin:9px 0 0;cursor:default">
+      <div class="eb-head"><span class="eb-verdict" style="font-size:12.5px">${stEsc(g.title)}</span><span class="muted">${g.held ? `сесія ${g.held} з 10` : "день входу"}</span></div>
+      <div class="eb-reason">${stGuideWhy(t, g)}</div>
+      ${g.evening ? `<div class="eb-reason">🌙 ${stEsc(g.evening)}</div>` : ""}
+    </div>
+    <div class="st-track"><i style="left:${en}%"></i>${px > 0 ? `<b style="left:${at}%;background:${col}"></b>` : ""}</div>
+    <div class="st-ends"><span style="left:0;color:var(--red)">SL</span><span style="left:${en}%;transform:translateX(-50%);color:var(--amber)">вхід</span><span style="right:0;color:var(--green)">TP</span></div>
+    ${stPills(t, Number(t.ownEntry), Number(t.ownStop), Number(t.ownTake), "👤 Мій вхід")}
+    <div class="st-note">Зараз <b>${px > 0 ? stPx(px, t.scale) : "немає ціни"}</b>. Маржа <b>${stUsd(t.marginUsd)}</b>, позиція <b>${stUsd(t.sizeUsd)}</b>. Сигнал був ${stPx(t.entry, t.scale)}: ${Math.abs(Number(t.entryGapPct || 0)) < 0.005 ? "твоя ціна така сама" : `твій вхід ${stGap(t.entryGapPct)}`}.</div>
+    ${stNewsBlock(t, S)}
+    <div class="grid2" style="margin-top:9px"><button class="btn-amber" onclick="openMexcOverlay('${t.id}')">🚀 MEXC + Віджет</button>${onChart ? stCopyBtn(t, t.ownStop) : stChartBtn(t)}
+      <button class="btn-red" onclick="stExit('${t.id}')">🏁 Вийшов</button><button class="btn-ghost" onclick="stUndo('${t.id}')">↩ Не заходив</button></div>
+  </div>`;
+}
+
+function stLevelGap(l) {
+  const px = Number(l.price || 0), lvl = Number(l.level || 0);
+  return px > 0 && lvl > 0 ? (l.side > 0 ? px / lvl - 1 : 1 - px / lvl) * 100 : null;
+}
+function stLevelState(l, open) {
+  const gap = stLevelGap(l);
+  if (l.state === "DONE") return "✅ сигнал уже був";
+  if (l.state === "GAP") return "🚫 " + stEsc(l.note);
+  if (l.state === "BUSY") return "угода вже відкрита";
+  if (l.state === "REPORT") return "📅 " + stEsc(l.note);
+  return (gap === null ? "немає ціни" : gap <= 0 ? (open ? "на рівні" : "за рівнем, чекаємо відкриття") : `ще ${gap.toFixed(1)}% до входу`) + (l.note ? " • " + stEsc(l.note) : "");
+}
+
+function stLevelRow(l, open, onChart) {
+  const lvl = Number(l.level || 0), gap = stLevelGap(l), wait = l.state === "WAIT";
+  const near = wait && gap !== null && gap <= Number(l.atr || 0) / lvl * 25;
+  return `<div class="st-lv2 ${wait ? "" : "off"}">
+    <div class="between"><div class="st-tk">${l.ticker}${stSide(l.side)}</div><div class="st-sub ${near ? "st-near" : ""}">${stLevelState(l, open)}</div></div>
+    ${wait ? stPills(l, lvl, Number(l.stop), Number(l.take), "🎯 Вхід") + `<div class="between" style="margin-top:6px"><span class="muted">маржа ${stUsd(l.marginUsd)} × ${l.leverage}, на стопі −${stUsd(l.riskUsd)}</span>${onChart ? "" : `<button class="btn-ghost btn-sm" onclick="openStockChart('${l.symbol}','${l.ticker}')">📊 Графік</button>`}</div>` : ""}
+  </div>`;
+}
+
+function stHistoryRow(t) {
+  const own = !!t.own, pct = Number(own ? t.ownPct : t.rulePct), col = pct >= 0 ? "var(--green)" : "var(--red)";
+  const why = own ? t.ownWhy : t.why;
+  // v28.20: the user's prices against the prices of the signal
+  const cmp = own ? `<div class="st-sub" style="grid-column:1/-1">Сигнал ${stPx(t.entry, t.scale)} → ${t.exitAt ? stPx(t.exit, t.scale) : "ще відкрито"}. Твій вхід: ${stGap(t.entryGapPct)}${t.gapPct === undefined ? "" : `, підсумок: ${Math.abs(t.gapPct) < 0.005 ? "такий самий" : stGap(t.gapPct)}`}</div>` : "";
+  return `<div class="st-lv"><div class="st-tk">${t.ticker}${stSide(t.side)}${own ? '<span class="badge SESS">моя</span>' : ""}</div>
+    <div class="st-px" style="color:${col};cursor:default">${stPct(pct, 1)}${own ? " • " + stSigned(t.ownUsd) : ""}</div>
+    <div class="st-sub">${stDayTxt(t.day)} • ${stEsc(why)}</div><div class="st-r">${stPx(own ? t.ownEntry : t.entry, t.scale)} → ${stPx(own ? t.ownExit : t.exit, t.scale)}</div>${cmp}</div>`;
+}
+
+/* ---------- v28.20: a stock on the chart tab ---------- */
+function stChartOf(contract) {
+  const S = (appState || {}).stocks || {}, list = (S.trades || []).filter(t => t.symbol === contract);
+  return {
+    S, own: list.find(t => t.own && !t.ownExitAt), sig: list.find(t => t.canEnter || t.lateEntry),
+    lvl: ((S.plan || {}).levels || []).find(l => l.symbol === contract), virt: list.find(t => !t.exitAt && !t.own && !t.canEnter && !t.lateEntry)
+  };
+}
+
+function stChartLines() {
+  const x = stChartOf(chartData.stock), t = x.own || x.sig || x.virt, today = Number((x.S.plan || {}).forDate || 0);
+  const three = (l, e, sl, tp) => [{ price: e, col: "mkCol", label: l }, { price: sl, col: "slCol", label: "SL" }, { price: tp, col: "tpCol", label: "TP" }];
+  if (x.own) {
+    const g = t.guide || {}, out = three("IN", t.ownEntry, t.ownStop, t.ownTake);
+    out[0].col = "inCol"; out[0].dark = true;
+    if (g.code !== "CLOSE" && Number(t.exitLevel) > 0 && Number(t.exitDay) === today) out.push({ price: Number(t.exitLevel), col: "tp2Col", label: "ВЕЧІР" });
+    return out;
+  }
+  if (t) return three("ВХ", t.entry, t.stop, t.take);
+  return x.lvl && x.lvl.state === "WAIT" ? three("РІВЕНЬ", x.lvl.level, x.lvl.stop, x.lvl.take) : [];
+}
+
+/* The place under the chart: the card of a stock, or (empty) the crypto card with its buttons */
+function stChartBox(h) {
+  const box = document.getElementById("chartStockBox");
+  box.style.display = h ? "" : "none";
+  document.getElementById("chartCoinBox").style.display = h ? "none" : "";
+  if (box._html !== h) { box._html = h; box.innerHTML = h; }
+}
+
+function stChartShow() {
+  const x = stChartOf(chartData.stock), S = x.S, sb = document.getElementById("csSetupBadge"), t = x.own || x.sig || x.virt;
+  const say = (txt, cls) => { sb.textContent = txt; sb.className = "badge " + cls; };
+  document.getElementById("chartSessBadge").textContent = S.sessionOpen ? `Біржа США до ${stTime(S.closeMs)}` : "Біржа США закрита";
+  let card;
+  if (x.own) { const g = t.guide || {}; say(g.title || "✅ Твоя позиція відкрита", stBad(g.code) ? "LOSS" : "WIN"); card = stOwnCard(t, S, true); }
+  else if (x.sig) { say(t.canEnter ? `⚡ Вхід до ${stTime(t.validUntil)}` : "⛔ Не доганяй", t.canEnter ? "WIN" : "LOSS"); card = stSignalCard(t, S, true); }
+  else {
+    const l = x.lvl, wait = l && l.state === "WAIT";
+    say(x.virt ? "Час для входу минув" : wait ? "⏳ Чекаю рівень" : "Сигналу немає", "");
+    card = `<div class="card" style="margin:0;padding:11px 12px">` + (x.virt
+      ? `<div class="between"><div class="row" style="gap:6px"><b style="font-size:15px">${t.ticker}</b>${stSide(t.side)}</div><b style="color:${Number(t.rulePct) >= 0 ? "var(--green)" : "var(--red)"}">${stPct(t.rulePct, 2)}</b></div>${stPills(t, Number(t.entry), Number(t.stop), Number(t.take), "⚡ Вхід")}<div class="st-note">Сигнал був ${stDayTxt(t.day)} о ${stTime(t.openedAt)}, ти в нього не заходив. Програма веде його сама для статистики.</div>`
+      : wait ? `${stLevelRow(l, S.sessionOpen, true)}<div class="st-note">Це ще не сигнал. Коли в години біржі США ціна дійде до рівня, прийде «⚡» з сумою, стопом і тейком.</div>`
+      : `<div class="st-note" style="margin:0">${l ? `<b>${chartData.ticker}</b>: ${stLevelState(l, S.sessionOpen)}.` : `Для <b>${chartData.ticker}</b> на цю сесію рівня немає.`}</div>`)
+      + `<button class="btn-amber btn-full" style="margin-top:9px" onclick="callBridge('stockOpenMexc','${chartData.stock}')">🚀 Відкрити MEXC</button></div>`;
+  }
+  stChartBox(card);
+}
+
+let stOpenDetails = { virtual: false, levels: false };
+
+function renderStocks() {
+  const S = (appState || {}).stocks; if (!S) return;
+  const P = S.plan || {}, cfg = S.settings || {}, trades = S.trades || [], all = P.levels || [];
+  const el = id => document.getElementById(id);
+  // The state comes about once a second: a part of the page is rebuilt only when its text has changed
+  const html = (id, h) => { const e = el(id); if (e._html !== h) { e._html = h; e.innerHTML = h; } };
+  const own = trades.filter(t => t.own && !t.ownExitAt);
+  const enter = trades.filter(t => t.canEnter || t.lateEntry).sort((a, b) => (a.lateEntry ? 1 : 0) - (b.lateEntry ? 1 : 0) || b.openedAt - a.openedAt);
+  const virt = trades.filter(t => !t.exitAt && !t.own && !t.canEnter && !t.lateEntry);
+  const ask = own.filter(t => Number(t.closeAsked || 0) > 0 && Number(t.closeAsked) >= Number(t.exitDay || 0));
+  const can = enter.filter(t => t.canEnter);
+
+  const n = can.length + ask.length, cnt = el("stNavCount");
+  cnt.textContent = String(n); cnt.className = "nav-count" + (n > 0 ? " show" : "");
+  const hint = el("stHintBar");
+  // v28.20: the signals are in the strip of sums above, together with the crypto ones; here is only what has to be done with open positions
+  hint.style.display = own.length ? "flex" : "none";
+  if (own.length) {
+    const sum = own.reduce((a, t) => a + Number(t.ownUsd || 0), 0), worry = own.filter(t => ["NEAR_STOP", "CHECK"].includes((t.guide || {}).code));
+    el("stHintTxt").textContent = ask.length ? `🔔 Акції, закрити: ${ask.map(t => t.ticker).join(", ")}`
+      : worry.length ? `${worry[0].guide.title}: ${worry.map(t => t.ticker).join(", ")}`
+      : `👤 Акції, відкрито: ${own.map(t => t.ticker).join(", ")} (${stSigned(sum)})`;
+  }
+
+  // The rest is drawn when the tab is open
+  if (!el("tab-stocks").classList.contains("active")) return;
+
+  if (document.activeElement !== el("stOn")) el("stOn").checked = cfg.enabled !== false;
+  el("stShorts").checked = cfg.shorts !== false;
+  document.querySelectorAll("#stSizePills .reinv-btn").forEach(b => b.classList.toggle("active", Number(b.dataset.size) === Number(cfg.sizePct)));
+  const sepMoney = !!S.ownDeposit, pot = S.pot || {}, set = appState.settings || {}, dep = el("stDeposit");
+  document.querySelectorAll("#stPotPills .reinv-btn").forEach(b => b.classList.toggle("active", (b.dataset.own === "1") === sepMoney));
+  document.querySelectorAll("#stShare .reinv-btn").forEach(b => b.classList.toggle("active", Number(b.dataset.share) === Number(cfg.reinvestPct || 40)));
+  el("stOwnMoney").style.display = sepMoney ? "block" : "none";
+  if (document.activeElement !== dep) dep.value = String(Math.round(Number(S.deposit || 0) * 100) / 100);
+  el("stWork").textContent = "$" + Number(S.deposit || 0).toFixed(0);
+  el("stSafe").textContent = "$" + Number(sepMoney ? pot.safe : set.vaultUsdt || 0).toFixed(0);
+  el("stSafeLbl").textContent = sepMoney ? "🏦 У Сейфі ✏️" : "🏦 У Сейфі";
+  el("stSafeTile").style.cursor = sepMoney ? "pointer" : "default";
+  el("stMonth").textContent = stSigned(pot.monthUsd || 0); el("stMonth").style.color = Number(pot.monthUsd || 0) >= 0 ? "var(--green)" : "var(--red)";
+  const keep = Math.round(Number(sepMoney ? cfg.reinvestPct || 40 : set.weeklyCompoundSharePct ?? 40)), back = Math.round(Number(pot.yearlyPct || 0));
+  html("stDepSub", (sepMoney ? "" : "Депозит, Сейф і реінвест ті самі, що на вкладці «Сигнали». ") + `1‑го числа ${sepMoney ? "" : "результат акцій додається до крипто: "}${keep}% нового прибутку лишається в роботі${keep < 100 ? `, ${100 - keep}% іде в Сейф` : ""}${back > 0 ? `. 1 січня ${back}% Сейфу повертається в роботу` : ""}.` + (sepMoney && pot.monthKey && (pot.lastToWork || pot.lastToSafe) ? ` За ${pot.monthKey}: у роботу ${stSigned(pot.lastToWork)}, у Сейф ${stUsd(pot.lastToSafe)}.` : ""));
+  const part = Number(cfg.sizePct || 15);
+  const weakK = P.base && P.weak ? 0.5 : 1, lk = Number(P.longShare || 1), dayPct = part * lk * weakK;
+  html("stSizeSub", `Звичайна позиція до <b>${stUsd(Number(S.deposit || 0) * part / 100)}</b>, на стопі втрата не більша за <b>${stUsd(Number(S.deposit || 0) * part * 0.2 / 100)}</b> (${(part * 0.2).toFixed(0)}% депозиту). Одночасно до 8 лонгів і 8 шортів.`);
+  const cand = Number(P.longs ?? -1);
+  html("stDay", (!P.base || cand < 0 ? "" : cand === 0 ? "📊 Під правила лонга не підійшла жодна акція." : `📊 Під правила лонга ${stPlural(cand, "підійшла", "підійшло", "підійшло")} ${cand} ${stPlural(cand, "акція", "акції", "акцій")}: ${cand >= 20 ? "багато, сильний день" : cand <= 6 ? "мало" : "звичайно"}. Позиція ${stNum(dayPct)}% депозиту${lk !== 1 || weakK !== 1 ? ` замість ${stNum(part)}%` : ""}.`) + (P.base && cand > 0 && !P.reportsKnown ? `<br><span style="color:var(--amber)">⚠️ Дати квартальних звітів отримати не вдалося. Перевір їх перед входом.</span>` : ""));
+
+  // Session and market
+  const now = Number(S.now || Date.now());
+  let st;
+  if (!appState.scannerRunning) st = "⚠️ <b>Сканер вимкнено.</b> Натисни «▶ Старт» на вкладці «Сигнали», інакше не буде ні сигналів по акціях, ні супроводу позицій.";
+  else if (cfg.enabled === false) st = "Сигнали по акціях вимкнено.";
+  else if (S.sessionOpen) {
+    const m = Math.max(0, Math.floor((S.closeMs - now) / 60000));
+    st = `🟢 Біржа США <b>відкрита до ${stTime(S.closeMs)}</b> (ще ${m >= 60 ? Math.floor(m / 60) + " год " : ""}${m % 60} хв)${S.shortDay ? ", сьогодні короткий день" : ""}.`;
+  } else {
+    const d = new Date(S.openMs), t0 = new Date(now), days = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(t0.getFullYear(), t0.getMonth(), t0.getDate())) / 86400000);
+    const when = days <= 0 ? "сьогодні" : days === 1 ? "завтра" : d.toLocaleDateString("uk-UA", { weekday: "long", day: "numeric", month: "long" });
+    st = `⚪ Біржа США закрита. Відкриється <b>${when} о ${stTime(S.openMs)}</b>.`;
+  }
+  html("stStatus", st);
+  const dist = Math.abs(Number(P.spyDistance || 0) * 100).toFixed(1).replace(".", ",");
+  html("stMarket", !P.base ? "" : (P.weak
+    ? `📉 S&amp;P 500 на ${dist}% <b>нижчий</b> за 200-денну середню: лонги половинним розміром, ${cfg.shorts === false ? "шорти вимкнено" : (P.shortsAllowed ? "шорти дозволені" : "шортів поки немає (ринок ще не відскочив)")}.`
+    : `📈 S&amp;P 500 на ${dist}% <b>вищий</b> за 200-денну середню: торгуємо лонги, шортів немає.`));
+  const busy = el("stBusy");
+  busy.style.display = S.busy || S.error ? "block" : "none";
+  html("stBusy", S.busy ? `⏳ ${stEsc(S.busy)}…` : S.error ? `<span style="color:var(--amber)">⚠️ ${stEsc(S.error)}</span>` : "");
+
+  // Signals and positions
+  html("stSignals", enter.length ? `<div class="st-head"><span>⚡ Сигнали зараз</span><span class="muted">${enter.length}</span></div>` + enter.map(t => stSignalCard(t, S)).join("") : "");
+  html("stPositions", own.length ? `<div class="st-head"><span>👤 Мої позиції</span><span class="muted">${own.length}</span></div>` + own.map(t => stOwnCard(t, S)).join("") : "");
+
+  // Levels
+  const order = l => l.state !== "WAIT" ? 1e6 : (Number(l.price || 0) > 0 ? (l.side > 0 ? l.price / l.level - 1 : 1 - l.price / l.level) : 1e5);
+  const lv = all.slice().sort((a, b) => order(a) - order(b));
+  el("stLevelsTitle").textContent = P.forDate ? `🎯 Рівні на ${stDayTxt(P.forDate)}` : "🎯 Рівні";
+  el("stLevelsSub").textContent = P.base ? `За закриттям ${stDayTxt(P.base)}. Переглянуто ${P.checked} ${stPlural(P.checked, "акцію", "акції", "акцій")}. Сигнал прийде, коли ціна дійде до входу.` : "";
+  const first = lv.slice(0, 6), rest = lv.slice(6);
+  html("stLevels", (lv.length
+    ? first.map(l => stLevelRow(l, S.sessionOpen)).join("") + (rest.length ? `<details class="st-more" ${stOpenDetails.levels ? "open" : ""} ontoggle="stOpenDetails.levels=this.open"><summary>Ще ${rest.length}</summary>${rest.map(l => stLevelRow(l, S.sessionOpen)).join("")}</details>` : "")
+    : `<div class="muted" style="padding:16px 4px;text-align:center;line-height:1.5">${P.base ? "На цю сесію рівнів немає: жодна акція не підійшла за правилами. Так буває часто, коли ринок спокійно росте." : (S.busy ? "Рівні готуються…" : "Рівнів ще немає.")}</div>`) +
+    `<div style="padding:9px 0 8px"><button class="btn-ghost btn-full btn-sm" onclick="callBridge('stockRebuild')" ${S.busy ? "disabled" : ""}>🔄 Оновити рівні</button></div>`);
+
+  // Results
+  const k = S.stats || {}, cntN = Number(k.ruleCount || 0), ownN = Number(k.ownCount || 0);
+  el("stKpiN").textContent = String(cntN);
+  el("stKpiWr").textContent = cntN ? Math.round(100 * Number(k.ruleWins || 0) / cntN) + "%" : "–";
+  el("stKpiDep").textContent = cntN ? stPct(k.ruleDepositPct, 1) : "–";
+  el("stKpiDep").style.color = Number(k.ruleDepositPct || 0) >= 0 ? "var(--green)" : "var(--red)";
+  el("stKpiOwn").textContent = ownN ? stSigned(k.ownUsd) : "–";
+  el("stKpiOwn").style.color = Number(k.ownUsd || 0) >= 0 ? "var(--green)" : "var(--red)";
+  el("stKpiOwnLbl").textContent = ownN ? `мої: ${ownN} ${stPlural(ownN, "угода", "угоди", "угод")}` : "мої угоди";
+  const gapN = Number(k.gapCount || 0), gapV = Number(k.gapAvgPct || 0);
+  html("stCompare", gapN ? `<div class="card" style="padding:9px 12px;font-size:12px;line-height:1.45">📏 Мої ціни проти цін сигналів: у середньому <b style="color:${gapV >= 0 ? "var(--green)" : "var(--red)"}">${stPct(gapV, 2)}</b> на угоду (${gapN} ${stPlural(gapN, "угода", "угоди", "угод")}). ${Math.abs(gapV) < 0.05 ? "Майже без різниці." : gapV < 0 ? "Входиш або виходиш трохи гірше за сигнал." : "Входиш або виходиш трохи краще за сигнал."}</div>` : "");
+  html("stVirtual", virt.length ? `<details class="card st-more" style="padding:8px 12px" ${stOpenDetails.virtual ? "open" : ""} ontoggle="stOpenDetails.virtual=this.open"><summary>Програма веде без тебе: ${virt.length}</summary>${virt.map(t => {
+    const c = Number(t.rulePct || 0) >= 0 ? "var(--green)" : "var(--red)";
+    return `<div class="st-lv"><div class="st-tk">${t.ticker}${stSide(t.side)}</div><div class="st-px" style="color:${c};cursor:default">${stPct(t.rulePct, 1)}</div><div class="st-sub">сигнал ${stDayTxt(t.day)}, ${stTime(t.openedAt)}</div><div class="st-r">${stPx(t.entry, t.scale)} → ${stPx(t.price, t.scale)}</div></div>`;
+  }).join("")}</details>` : "");
+  const closed = trades.filter(t => t.own ? t.ownExitAt : t.exitAt).sort((a, b) => Math.max(b.ownExitAt, b.exitAt) - Math.max(a.ownExitAt, a.exitAt)).slice(0, 20);
+  html("stHistory", closed.length ? `<div class="card" style="padding:4px 12px">${closed.map(stHistoryRow).join("")}</div>` : `<div class="card muted" style="text-align:center">Закритих угод ще немає.</div>`);
+}
+
+function renderStakeStrip(sigs) {
+  const box = document.getElementById("stakeStrip");
+  if (!box) return;
+  const open = sigs.filter(s => !s.userEntered && s.status === "TRACKING" && s.entryTimingStatus !== "CHASE_GUARD" && Number(s.marginUsdt || 0) > 0);
+  const shares = (((appState || {}).stocks || {}).trades || []).filter(t => t.canEnter);
+  box.style.display = open.length || shares.length ? "block" : "none";
+  if (!open.length && !shares.length) { box.innerHTML = ""; return; }
+  // the entry is valid for 90 minutes after the close of the 4H candle
+  const until = !open.length ? "" : "вхід до " + new Date(Math.floor(Number(open[0].createdAt || 0) / 14400000) * 14400000 + 5400000)
+    .toLocaleTimeString("uk-UA", { timeZone: "Europe/Kyiv", hour: "2-digit", minute: "2-digit" });
+  // v28.20: the signals of the stock tab stand in the same strip
+  box.innerHTML = `<div class="between"><span class="stk-l" style="font-size:11.5px">💰 Скільки ставити (маржа)</span><span class="muted">${until}</span></div>` +
+    open.map(s => `<div class="stk-row">
+      <div class="stk-name" onclick="scrollToCard('${s.id}')">${s.symbol} <span style="color:${s.direction === "LONG" ? "var(--green)" : "var(--red)"}">${s.direction}</span> ${s.aiLeverage || 5}x
+        <div class="stk-sub">позиція $${Number(s.positionSizeUsdt || 0).toFixed(0)} • стоп: -$${Number(s.riskUsdt || 0).toFixed(2)}</div></div>
+      <div class="stk-v" onclick="callBridge('copyToClipboard','${Number(s.marginUsdt).toFixed(2)}')">$${Number(s.marginUsdt).toFixed(2)} <small>📋</small></div>
+    </div>`).join("") +
+    shares.map(t => `<div class="stk-row">
+      <div class="stk-name" onclick="goTab('stocks')">📈 ${t.ticker} <span style="color:${t.side > 0 ? "var(--green)" : "var(--red)"}">${t.side > 0 ? "LONG" : "SHORT"}</span> ${t.leverage}x
+        <div class="stk-sub">вхід ${stPx(t.entry, t.scale)} до ${stTime(t.validUntil)} • SL ${stPx(t.stop, t.scale)} • TP ${stPx(t.take, t.scale)}</div></div>
+      <div class="stk-v" onclick="callBridge('copyToClipboard','${Number(t.marginUsd || 0).toFixed(2)}')">${stUsd(t.marginUsd)} <small>📋</small></div>
+    </div>`).join("");
+}
+
+function scrollToCard(id) {
+  const el = document.getElementById("card_" + id);
+  if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
 function quickEnter(id) {
   const sig = (appState.signals || []).find(s => s.id === id);
   if (!sig) return;
@@ -3001,11 +3592,12 @@ function drawChart() {
     lo = Math.min(lo, livePrice);
     hi = Math.max(hi, livePrice);
   }
-  const sig = chartData.activeTrade || chartData.evaluatedSignal;
+  const lines = chartData.stock ? stChartLines() : null;
+  const sig = lines ? null : chartData.activeTrade || chartData.evaluatedSignal;
   // Auto-include TP/SL only when they are within a reasonable factor of visible candles so zoom stays sharp
-  if (sig && chartYScale === 1.0 && Math.abs(chartYShift) < 1e-6) {
+  if ((sig || lines) && chartYScale === 1.0 && Math.abs(chartYShift) < 1e-6) {
     const span0 = (hi - lo) || hi * 0.02;
-    [sig.slPrice, sig.tpPrice, sig.makerEntryPrice].forEach(lvl => {
+    (lines ? lines.map(l => l.price) : [sig.slPrice, sig.tpPrice, sig.makerEntryPrice]).forEach(lvl => {
       if (lvl > 0 && lvl > lo - span0 * 1.4 && lvl < hi + span0 * 1.4) {
         lo = Math.min(lo, lvl);
         hi = Math.max(hi, lvl);
@@ -3194,6 +3786,7 @@ function drawChart() {
     rightTags.push({ y: clampedY, color, label, price, txtCol: txtCol || th.tagTextLight });
   }
 
+  if (lines) lines.forEach(l => queueLevel(Number(l.price), th[l.col], l.label, l.dark ? th.tagTextDark : th.tagTextLight));
   if (sig) {
     const ePxD = Number(sig.userEntryPrice || sig.makerEntryPrice || sig.entryPrice || 0);
     const sDistD = Math.max(Math.abs(ePxD - Number(sig.slPrice || ePxD)), ePxD * 0.005);

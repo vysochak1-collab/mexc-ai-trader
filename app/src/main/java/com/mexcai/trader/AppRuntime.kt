@@ -23,6 +23,9 @@ object AppRuntime {
         private set
     lateinit var updater: GitHubUpdater
         private set
+    /** v28.18: the "Акції" tab with its own trades, deposit and rules. */
+    lateinit var stocks: StockDesk
+        private set
     val api = MarketApiClient()
     val telegram = TelegramNotifier()
 
@@ -74,6 +77,14 @@ object AppRuntime {
             brain = AiBrainEngine(appCtx)
             journal = SignalJournal(appCtx)
             updater = GitHubUpdater(appCtx)
+            stocks = StockDesk(
+                file = java.io.File(appCtx.filesDir, "stocks.json"),
+                data = StockApi(),
+                out = StockNotifier(appCtx),
+                mainDeposit = { prefs.load().depositUsdt },
+                yearlyReturn = { prefs.load().let { if (it.annualVaultTransferEnabled) it.annualVaultTransferPct.coerceIn(0.0, 100.0) / 100.0 else 0.0 } },
+                quote = ::streamedStockTick
+            )
             initialized = true
         }
     }
@@ -175,6 +186,17 @@ object AppRuntime {
         }
     }
 
+    /**
+     * Price of a stock contract from the common list of MEXC, null when it is older than 30 s or the list belongs to another exchange.
+     * v28.20: also while the stream is down, since the list is then renewed every 15 s by a single request for all contracts.
+     */
+    private fun streamedStockTick(contract: String): StockTick? {
+        if (activeExchange() != ExchangeConfig.MEXC) return null
+        val t = latestTickers[contract.replace("_", "")] ?: return null
+        if (t.lastPrice <= 0.0 || System.currentTimeMillis() - t.priceTsMs > 30_000L) return null
+        return StockTick(t.lastPrice, 0.0, 0.0, t.volume24h, t.fundingRate, t.priceTsMs)
+    }
+
     fun getTicker(symbol: String): TickerSnapshot? =
         latestTickers[symbol] ?: latestTickers[ExchangeConfig.toLinearContractSymbol(symbol)]
 
@@ -219,7 +241,7 @@ object AppRuntime {
         }
     }
 
-    fun getOverlaySignalList(): List<SignalRecord> {
+    private fun openOverlaySignals(): List<SignalRecord> {
         if (!initialized) return emptyList()
         val list = ArrayList<SignalRecord>()
         val seen = HashSet<String>()
@@ -229,38 +251,47 @@ object AppRuntime {
         pinnedOverlayPreview?.let { prev ->
             if (seen.add(prev.id)) list.add(0, prev)
         }
-        if (list.isEmpty()) {
-            journal.getRecentSignals(1).firstOrNull()?.let { list.add(it) }
-        }
         return list
     }
 
-    fun getOverlayPositionInfo(): Pair<Int, Int> {
-        val list = getOverlaySignalList()
-        if (list.isEmpty()) return Pair(0, 0)
-        val idx = list.indexOfFirst { it.id == selectedOverlaySignalId }.let { if (it >= 0) it else 0 }
-        return Pair(idx + 1, list.size)
+    fun getOverlaySignalList(): List<SignalRecord> {
+        if (!initialized) return emptyList()
+        return openOverlaySignals().ifEmpty { journal.getRecentSignals(1) }
     }
 
-    fun cycleOverlaySignal(delta: Int): SignalRecord? {
-        val list = getOverlaySignalList()
-        if (list.isEmpty()) return null
-        val curIdx = list.indexOfFirst { it.id == selectedOverlaySignalId }.let { if (it >= 0) it else 0 }
-        val nextIdx = ((curIdx + delta) % list.size + list.size) % list.size
-        val picked = list[nextIdx]
-        selectedOverlaySignalId = picked.id
-        notifyListeners()
-        return picked
+    /** v28.20: one page of the floating widget, a crypto signal or a stock. */
+    class OverlayItem(val id: String, val signal: SignalRecord?, val stock: StockTrade?)
+
+    /** Crypto first, then the stocks. The last closed crypto signal is shown only when there is nothing else at all. */
+    private fun overlayItems(): List<OverlayItem> {
+        if (!initialized) return emptyList()
+        val shares = stocks.overlayTrades().map { OverlayItem(it.id, null, it) }
+        val coins = if (shares.isEmpty()) getOverlaySignalList() else openOverlaySignals()
+        return coins.map { OverlayItem(it.id, it, null) } + shares
     }
 
-    fun getTopSignalForOverlay(): SignalRecord? {
-        if (!initialized) return null
-        val list = getOverlaySignalList()
-        if (list.isEmpty()) return null
-        return list.firstOrNull { it.id == selectedOverlaySignalId }
-            ?: list.firstOrNull { it.status == "ACTIVE_USER" }
-            ?: list.firstOrNull { it.status == "TRACKING" }
+    private fun shownItem(list: List<OverlayItem>): OverlayItem? =
+        list.firstOrNull { it.id == selectedOverlaySignalId }
+            ?: list.firstOrNull { it.signal?.status == "ACTIVE_USER" }
+            ?: list.firstOrNull { it.stock?.ownOpen == true }
+            ?: list.firstOrNull { it.signal?.status == "TRACKING" }
+            ?: list.firstOrNull { it.stock != null }
             ?: list.firstOrNull()
+
+    /** The page of the widget that is on the screen, null when there is nothing to show. */
+    fun getOverlayItem(): OverlayItem? = shownItem(overlayItems())
+
+    fun getOverlayPositionInfo(): Pair<Int, Int> {
+        val list = overlayItems()
+        val shown = shownItem(list) ?: return Pair(0, 0)
+        return Pair(list.indexOf(shown) + 1, list.size)
+    }
+
+    fun cycleOverlaySignal(delta: Int) {
+        val list = overlayItems()
+        val shown = shownItem(list) ?: return
+        selectedOverlaySignalId = list[((list.indexOf(shown) + delta) % list.size + list.size) % list.size].id
+        notifyListeners()
     }
 
     fun clearJournalPreserveSettings(): Int {
@@ -385,10 +416,13 @@ object AppRuntime {
         if (!settings.weeklyAutoCompoundEnabled) return Pair(false, "")
         val summary = journal.getMonthlyProfitSummary()
         if (summary.prevMonthKey == settings.lastWeeklyCompoundKey) return Pair(false, "")
-        if (summary.prevMonthUserTrades <= 0 || kotlin.math.abs(summary.prevMonthUserUsdt) <= 0.01) return Pair(false, "")
+        // v28.19: while the "Акції" tab uses the same deposit, its result of the month is a part of the same settlement
+        val fromStocks = stocks.monthResult(summary.prevMonthKey, ownPot = false)
+        val monthUsdt = summary.prevMonthUserUsdt + fromStocks.usd
+        if (summary.prevMonthUserTrades + fromStocks.trades <= 0 || kotlin.math.abs(monthUsdt) <= 0.01) return Pair(false, "")
 
         val share = settings.weeklyCompoundSharePct.coerceIn(25.0, 100.0) / 100.0
-        val tentativeEq = (settings.depositUsdt + summary.prevMonthUserUsdt).coerceIn(10.0, 10_000_000.0)
+        val tentativeEq = (settings.depositUsdt + monthUsdt).coerceIn(10.0, 10_000_000.0)
         val hwm = maxOf(settings.hwmDepositUsdt, 10.0)
 
         var toVault: Double
@@ -422,7 +456,8 @@ object AppRuntime {
             newHwmUsdt = newHwm
         )
         journal.recalculateOpenRiskPlans(updated)
-        val msg = "📅 HWM-перерахунок (${summary.prevMonthKey}, реінвест ${updated.weeklyCompoundSharePct.toInt()}%): у роботу ${if (addedToDep >= 0) "+" else ""}$${String.format(Locale.US, "%.2f", addedToDep)} → $${String.format(Locale.US, "%.2f", updated.depositUsdt)} | у Сейф +$${String.format(Locale.US, "%.2f", toVault)} (Сейф: $${String.format(Locale.US, "%.2f", updated.vaultUsdt)})"
+        val msg = "📅 HWM-перерахунок (${summary.prevMonthKey}, реінвест ${updated.weeklyCompoundSharePct.toInt()}%): у роботу ${if (addedToDep >= 0) "+" else ""}$${String.format(Locale.US, "%.2f", addedToDep)} → $${String.format(Locale.US, "%.2f", updated.depositUsdt)} | у Сейф +$${String.format(Locale.US, "%.2f", toVault)} (Сейф: $${String.format(Locale.US, "%.2f", updated.vaultUsdt)})" +
+            (if (fromStocks.trades > 0) " • з них акції ${if (fromStocks.usd >= 0) "+" else "-"}$${String.format(Locale.US, "%.2f", kotlin.math.abs(fromStocks.usd))}" else "")
         lastScanStatus = msg
         ioExecutor.execute {
             telegram.sendHtml(updated, "<b>$msg</b>\nОновлено базу ризику (${updated.riskLabel()}) на новий місяць.")
@@ -532,7 +567,10 @@ object AppRuntime {
         return info
     }
 
-    fun exportBackup(): String = brain.exportExperienceBundle(journal, prefs.load(), prefs.exportState())
+    fun exportBackup(): String {
+        val bundle = brain.exportExperienceBundle(journal, prefs.load(), prefs.exportState())
+        return try { JSONObject(bundle).put("stocks", stocks.exportJson()).toString(2) } catch (_: Exception) { bundle }
+    }
 
     /**
      * Restores a backup file. On a new installation (no money entered yet) the settings, the deposit, the Safe and the
@@ -556,6 +594,8 @@ object AppRuntime {
                 res
             }
         }
+        // v28.18: trades of the "Акції" tab have their own part in the backup
+        try { JSONObject(raw).optJSONObject("stocks")?.let { stocks.importJson(it, merge) } } catch (_: Exception) {}
         notifyListeners()
         return msg
     }
@@ -861,6 +901,7 @@ object AppRuntime {
             put("coinMemoryPaused", journal.getCoinMemoryPausedJson(settings))
             put("journalStats", stats)
             put("settings", settings.toJson(includeSecrets = includeSecrets))
+            put("stocks", stocks.toJson())
         }
     }
 }
